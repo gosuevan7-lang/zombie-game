@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#080b0f" />
   <title>DEAD SECTOR 2.5D — Tactical Zombie Assault</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -12,11 +16,12 @@
     <canvas id="game" width="320" height="180"></canvas>
   </div>
 
-  <!-- Portrait Rotate Overlay (Mobile Phones) -->
+  <!-- Portrait Rotate Overlay (With Escape Hatch Button!) -->
   <div id="rotate-overlay" class="hidden">
     <div class="rot-icon">📱</div>
     <h2>ROTATE PHONE HORIZONTALLY</h2>
-    <p>DEAD SECTOR 2.5D uses dual-thumb landscape controls for full tactical view.</p>
+    <p>DEAD SECTOR 2.5D plays best in landscape with dual-thumb controls.</p>
+    <button class="btn primary" id="btn-play-portrait">PLAY IN PORTRAIT ANYWAY</button>
   </div>
 
   <!-- A. MAIN MENU SCREEN -->
@@ -47,10 +52,10 @@
         <div class="rank-emblem">SGT</div>
         <div class="rank-meta">
           <b id="menu-callsign-badge">SOLDIER-1 // VANGUARD</b>
-          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0 / 20</span> • 4P CO-OP READY
+          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0 / 20</span> • 4P CO-OP
         </div>
       </div>
-      <div class="build-tag">3 MAPS • 8 CRATE DROPS • 4 BOSSES • 60 FPS STACKED</div>
+      <div class="build-tag">3 MAPS • 8 CRATES • 4 BOSSES</div>
     </div>
   </section>
 
@@ -59,34 +64,38 @@
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">DEPLOYMENT MODE <span>SELECT OPERATION</span></div>
-        <button class="btn" id="btn-play-back">← BACK</button>
       </div>
-      <div class="mode-grid">
-        <div class="mode-card">
-          <div>
-            <h3>SOLO</h3>
-            <p>Drop solo across 3 multi-floor tactical maps with all 4 military classes and 20 escalating waves.</p>
+      <div class="modal-scroll">
+        <div class="mode-grid">
+          <div class="mode-card">
+            <div>
+              <h3>SOLO</h3>
+              <p>Drop solo across 3 multi-floor tactical maps with all 4 classes and 20 escalating waves.</p>
+            </div>
+            <button class="btn primary" id="btn-mode-solo">CONFIGURE SOLO</button>
           </div>
-          <button class="btn primary" id="btn-mode-solo">CONFIGURE SOLO</button>
+          <div class="mode-card">
+            <div>
+              <h3>HOST CO-OP</h3>
+              <p>Generate a 6-character PeerJS room code and host up to 4 players in real-time co-op.</p>
+            </div>
+            <button class="btn cyan-btn" id="btn-mode-host">CREATE 4P LOBBY</button>
+          </div>
+          <div class="mode-card">
+            <div>
+              <h3>JOIN WITH CODE</h3>
+              <p>Enter a squad leader’s 6-character room code to join their active lobby.</p>
+            </div>
+            <div class="join-stack">
+              <input type="text" id="inp-join-code" class="code-input" maxlength="6" placeholder="SEC849" />
+              <button class="btn cyan-btn" id="btn-mode-join">CONNECT</button>
+              <div id="net-status" class="status-note"></div>
+            </div>
+          </div>
         </div>
-        <div class="mode-card">
-          <div>
-            <h3>HOST CO-OP</h3>
-            <p>Generate a 6-character PeerJS room code and host up to 4 players in real-time squad co-op.</p>
-          </div>
-          <button class="btn cyan-btn" id="btn-mode-host">CREATE 4P LOBBY</button>
-        </div>
-        <div class="mode-card">
-          <div>
-            <h3>JOIN WITH CODE</h3>
-            <p>Enter a squad leader’s 6-character room code to join their active staging lobby.</p>
-          </div>
-          <div class="join-stack">
-            <input type="text" id="inp-join-code" class="code-input" maxlength="6" placeholder="SEC849" />
-            <button class="btn cyan-btn" id="btn-mode-join">CONNECT</button>
-            <div id="net-status" class="status-note"></div>
-          </div>
-        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-play-back">← BACK</button>
       </div>
     </div>
   </section>
@@ -96,19 +105,21 @@
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">SOLO DEPLOY <span>MAP &amp; CLASS</span></div>
+      </div>
+      <div class="modal-scroll">
+        <div class="solo-grid">
+          <div>
+            <div class="kicker">SELECT MAP</div>
+            <div id="solo-map-list" class="sel-list"></div>
+          </div>
+          <div>
+            <div class="kicker">SELECT CLASS</div>
+            <div id="solo-class-list" class="sel-list"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
         <button class="btn" id="btn-solo-back">← BACK</button>
-      </div>
-      <div class="solo-grid">
-        <div>
-          <div class="kicker">SELECT MAP</div>
-          <div id="solo-map-list" class="sel-list"></div>
-        </div>
-        <div>
-          <div class="kicker">SELECT CLASS</div>
-          <div id="solo-class-list" class="sel-list"></div>
-        </div>
-      </div>
-      <div class="footer-right">
         <button class="btn primary lg-btn" id="btn-solo-deploy">DEPLOY / START</button>
       </div>
     </div>
@@ -118,37 +129,37 @@
   <section id="scr-lobby" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
-        <div class="sub-title">4-PLAYER CO-OP LOBBY <span id="lobby-role-tag">HOSTING</span></div>
-        <button class="btn" id="btn-lobby-leave">← LEAVE LOBBY</button>
+        <div class="sub-title">4P CO-OP LOBBY <span id="lobby-role-tag">HOSTING</span></div>
+        <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
       </div>
-      <div class="lobby-top">
-        <div class="room-bar">
-          <div>
-            <div class="mini-lbl">SHARE ROOM CODE</div>
-            <div class="room-code-txt" id="lobby-room-code">------</div>
+      <div class="modal-scroll">
+        <div class="lobby-top">
+          <div class="room-bar">
+            <div>
+              <div class="mini-lbl">SHARE ROOM CODE</div>
+              <div class="room-code-txt" id="lobby-room-code">------</div>
+            </div>
+            <button class="btn sm-btn" id="btn-copy-code">COPY</button>
           </div>
-          <button class="btn sm-btn" id="btn-copy-code">COPY</button>
-        </div>
-        <div class="map-preview-card">
-          <button class="icon-btn" id="btn-map-prev">◀</button>
-          <div class="map-meta">
-            <div class="mini-lbl cyan-txt" id="lobby-map-lock">HOST MAP CONTROL</div>
-            <div class="map-nm" id="lobby-map-name">RUINED CITY 3F</div>
-            <div class="map-ds" id="lobby-map-desc">3-Story Compound • Skybridge • W11+ Rain</div>
+          <div class="map-preview-card">
+            <button class="icon-btn" id="btn-map-prev">◀</button>
+            <div class="map-meta">
+              <div class="mini-lbl cyan-txt" id="lobby-map-lock">HOST MAP CONTROL</div>
+              <div class="map-nm" id="lobby-map-name">RUINED CITY 3F</div>
+              <div class="map-ds" id="lobby-map-desc">3-Story Compound • Skybridge • W11+ Rain</div>
+            </div>
+            <button class="icon-btn" id="btn-map-next">▶</button>
           </div>
-          <button class="icon-btn" id="btn-map-next">▶</button>
         </div>
-      </div>
-      <div class="squad-grid" id="lobby-squad-grid"></div>
-      <div class="lobby-bottom">
-        <div>
+        <div class="squad-grid" id="lobby-squad-grid"></div>
+        <div class="lobby-class-wrap">
           <div class="mini-lbl">YOUR CLASS</div>
           <div class="class-pills" id="lobby-class-pills"></div>
         </div>
-        <div class="lobby-deploy-wrap">
-          <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
-          <button class="btn primary lg-btn" id="btn-lobby-deploy">DEPLOY / START</button>
-        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-lobby-leave">← LEAVE</button>
+        <button class="btn primary lg-btn" id="btn-lobby-deploy">DEPLOY / START</button>
       </div>
     </div>
   </section>
@@ -157,19 +168,23 @@
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
-        <div class="sub-title">ARMORY &amp; INTEL <span>QUARTERMASTER DATABASE</span></div>
-        <button class="btn" id="btn-armory-back">← BACK</button>
+        <div class="sub-title">ARMORY &amp; INTEL <span>QUARTERMASTER</span></div>
       </div>
-      <div class="armory-cols">
-        <div class="armory-panel">
-          <div class="kicker">CLASS INTEL</div>
-          <div class="tab-row" id="armory-tabs"></div>
-          <div id="armory-class-body"></div>
+      <div class="modal-scroll">
+        <div class="armory-cols">
+          <div class="armory-panel">
+            <div class="kicker">CLASS INTEL</div>
+            <div class="tab-row" id="armory-tabs"></div>
+            <div id="armory-class-body"></div>
+          </div>
+          <div class="armory-panel">
+            <div class="kicker">FUTURE UPDATES // ARSENAL</div>
+            <div class="blueprint-grid" id="armory-blueprints"></div>
+          </div>
         </div>
-        <div class="armory-panel">
-          <div class="kicker">FUTURE UPDATES // UPCOMING ARSENAL</div>
-          <div class="blueprint-grid" id="armory-blueprints"></div>
-        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-armory-back">← BACK</button>
       </div>
     </div>
   </section>
@@ -181,38 +196,42 @@
         <div class="sub-title">⚙ SETTINGS</div>
         <button class="btn sm-btn" id="btn-settings-fs">⛶ FULLSCREEN</button>
       </div>
-      <div class="set-row">
-        <div><b>AUTO-AIM</b><small>Auto-target nearest zombie on floor / below ledge</small></div>
-        <button class="tog-btn" id="tog-autoaim">OFF</button>
-      </div>
-      <div class="set-row">
-        <div><b>AUTO-FIRE</b><small>Auto-shoot when an enemy is targeted in range</small></div>
-        <button class="tog-btn" id="tog-autofire">OFF</button>
-      </div>
-      <div class="set-row">
-        <div><b>GRAPHICS MODE</b><small>Phone 60FPS simplifies shadows &amp; caps particles</small></div>
-        <button class="tog-btn on" id="tog-gfx">HIGH</button>
-      </div>
-      <div class="set-row">
-        <div><b>MUSIC THEME</b><small id="lbl-now-playing">Auto Dynamic</small></div>
-        <select class="theme-sel" id="sel-music-theme">
-          <option value="auto">AUTO DYNAMIC</option>
-          <option value="industrial">INDUSTRIAL</option>
-          <option value="retro">8-BIT RETRO</option>
-          <option value="ambient">DARK AMBIENT</option>
-        </select>
-      </div>
-      <div class="set-row">
-        <div><b>MUSIC VOLUME</b><small>Custom &amp; synthesized wave/boss tracks</small></div>
-        <div class="vol-wrap"><input type="range" min="0" max="100" value="55" id="rng-music" /><span id="lbl-music">55%</span></div>
-      </div>
-      <div class="set-row">
-        <div><b>SFX VOLUME</b><small>Custom ./audio/ clips + Web Audio fallback</small></div>
-        <div class="vol-wrap"><input type="range" min="0" max="100" value="75" id="rng-sfx" /><span id="lbl-sfx">75%</span></div>
+      <div class="modal-scroll">
+        <div class="set-list">
+          <div class="set-row">
+            <div><b>AUTO-AIM</b><small>Auto-target nearest zombie on floor / below ledge</small></div>
+            <button class="tog-btn" id="tog-autoaim">OFF</button>
+          </div>
+          <div class="set-row">
+            <div><b>AUTO-FIRE</b><small>Auto-shoot when an enemy is targeted in range</small></div>
+            <button class="tog-btn" id="tog-autofire">OFF</button>
+          </div>
+          <div class="set-row">
+            <div><b>GRAPHICS MODE</b><small>Phone 60FPS simplifies shadows &amp; caps particles</small></div>
+            <button class="tog-btn on" id="tog-gfx">HIGH</button>
+          </div>
+          <div class="set-row">
+            <div><b>MUSIC THEME</b><small id="lbl-now-playing">Auto Dynamic</small></div>
+            <select class="theme-sel" id="sel-music-theme">
+              <option value="auto">AUTO DYNAMIC</option>
+              <option value="industrial">INDUSTRIAL</option>
+              <option value="retro">8-BIT RETRO</option>
+              <option value="ambient">DARK AMBIENT</option>
+            </select>
+          </div>
+          <div class="set-row">
+            <div><b>MUSIC VOLUME</b><small>Custom &amp; synthesized wave/boss tracks</small></div>
+            <div class="vol-wrap"><input type="range" min="0" max="100" value="55" id="rng-music" /><span id="lbl-music">55%</span></div>
+          </div>
+          <div class="set-row">
+            <div><b>SFX VOLUME</b><small>Custom ./audio/ clips + Web Audio fallback</small></div>
+            <div class="vol-wrap"><input type="range" min="0" max="100" value="75" id="rng-sfx" /><span id="lbl-sfx">75%</span></div>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn hidden" id="btn-leave-match">LEAVE MATCH</button>
-        <button class="btn primary" id="btn-settings-close">RESUME / CLOSE</button>
+        <button class="btn primary" id="btn-settings-close">CLOSE / RESUME</button>
       </div>
     </div>
   </section>
@@ -222,13 +241,17 @@
     <div class="tac-panel modal-card">
       <div class="sub-header">
         <div class="sub-title">FIELD CONTROLS</div>
-        <button class="btn sm-btn" id="btn-help-back">CLOSE</button>
       </div>
-      <div class="help-body">
-        <p><b>PC:</b> WASD / Arrows Move • Mouse Aim • Left-Click Shoot • Scroll / Q / 1-2 Swap Gun • R Reload • E Skill (or Overclock at Station) • G Frag Grenade • C Place Candle • P Ping Squad • ESC Settings/Pause</p>
-        <p><b>Phone:</b> Dual landscape thumbsticks • FIRE / SWAP / RELOAD / SKILL / FRAG buttons cleanly spaced around the right stick.</p>
-        <p><b>Overclock Station:</b> Spend shared zombie coins ($10/$40/$200) to boost <b>Damage</b>, <b>Fire Rate</b>, and <b>+20% Mag Size per tier</b> (with instant mag refill!).</p>
-        <p><b>Maps &amp; Bosses:</b> 3 Maps (Ruined City 3F, Blackout Bunker, Overgrown Perimeter Outpost). Multi-phase enraged Bosses spawn on Waves 5, 10, 15, and 20!</p>
+      <div class="modal-scroll">
+        <div class="help-body">
+          <p><b>PC:</b> WASD / Arrows Move • Mouse Aim • Left-Click Shoot • Scroll / Q / 1-2 Swap Gun • R Reload • E Skill (or Overclock at Station) • G Frag Grenade • C Place Candle • P Ping Squad • ESC Settings/Pause</p>
+          <p><b>Phone:</b> Touch &amp; drag anywhere on the <b>left 45%</b> of the screen to move; touch &amp; drag anywhere on the <b>right 55%</b> to aim &amp; auto-fire immediately! Tap compact buttons for Reload, Swap, Frag, and Skill.</p>
+          <p><b>Overclock Station:</b> Spend shared zombie coins ($10/$40/$200) to boost <b>Damage</b>, <b>Fire Rate</b>, and <b>+20% Mag Size per tier</b> (with instant mag refill!).</p>
+          <p><b>Maps &amp; Bosses:</b> 3 Maps (Ruined City 3F, Blackout Bunker, Overgrown Perimeter Outpost). Multi-phase enraged Bosses spawn on Waves 5, 10, 15, and 20!</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn primary" id="btn-help-back">← BACK</button>
       </div>
     </div>
   </section>
@@ -243,8 +266,10 @@
         </div>
         <span class="coins-badge lg-coin" id="oc-wallet-lbl">$0</span>
       </div>
-      <div class="oc-tiers" id="oc-tiers-grid"></div>
-      <div class="oc-mag-preview" id="oc-mag-preview"></div>
+      <div class="modal-scroll">
+        <div class="oc-tiers" id="oc-tiers-grid"></div>
+        <div class="oc-mag-preview" id="oc-mag-preview"></div>
+      </div>
       <div class="modal-footer">
         <button class="btn" id="btn-oc-close">CLOSE [ESC]</button>
         <button class="btn primary" id="btn-oc-buy">UPGRADE TIER 1 ($150)</button>
@@ -255,8 +280,10 @@
   <!-- DISCONNECT / RECONNECT MODAL -->
   <section id="scr-disconnect" class="screen hidden">
     <div class="tac-panel modal-card center-card">
-      <h2 class="danger-txt">⚠ CONNECTION LOST</h2>
-      <p id="dc-msg" class="status-note">Lost connection to squad host.</p>
+      <div class="modal-scroll">
+        <h2 class="danger-txt">⚠ CONNECTION LOST</h2>
+        <p id="dc-msg" class="status-note">Lost connection to squad host.</p>
+      </div>
       <div class="modal-footer">
         <button class="btn cyan-btn" id="btn-dc-reconnect">↻ RECONNECT</button>
         <button class="btn primary" id="btn-dc-menu">MAIN MENU</button>
@@ -267,18 +294,24 @@
   <!-- END SCREEN (GAME OVER / VICTORY) -->
   <section id="scr-end" class="screen hidden">
     <div class="tac-panel modal-card center-card" style="max-width:540px;">
-      <h2 id="end-title" class="danger-txt">MIA — OVERRUN</h2>
-      <div id="end-sub" class="mini-lbl">SQUAD SIGNAL LOST</div>
-      <div class="stat-grid">
-        <div class="stat-box"><b id="go-wave">1 / 20</b><small>WAVE</small></div>
-        <div class="stat-box"><b id="go-kills">0</b><small>KILLS</small></div>
-        <div class="stat-box"><b id="go-time">0:00</b><small>TIME</small></div>
+      <div class="sub-header" style="justify-content:center;flex-direction:column;gap:2px;">
+        <h2 id="end-title" class="danger-txt">MIA — OVERRUN</h2>
+        <div id="end-sub" class="mini-lbl">SQUAD SIGNAL LOST</div>
       </div>
-      <table class="score-table">
-        <thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead>
-        <tbody id="end-scoreboard"></tbody>
-      </table>
-      <button class="btn primary" id="btn-redeploy" style="width:100%;">RETURN TO MENU</button>
+      <div class="modal-scroll">
+        <div class="stat-grid">
+          <div class="stat-box"><b id="go-wave">1 / 20</b><small>WAVE</small></div>
+          <div class="stat-box"><b id="go-kills">0</b><small>KILLS</small></div>
+          <div class="stat-box"><b id="go-time">0:00</b><small>TIME</small></div>
+        </div>
+        <table class="score-table">
+          <thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead>
+          <tbody id="end-scoreboard"></tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button class="btn primary" id="btn-redeploy">RETURN TO MENU</button>
+      </div>
     </div>
   </section>
 
@@ -347,7 +380,7 @@
 
   <div id="wave-toast" class="hidden">WAVE 01 // INCOMING</div>
 
-  <!-- MOBILE TOUCH & DESKTOP ACTION CLUSTER -->
+  <!-- FLOATING MOBILE TOUCH STICKS & WELL-SPACED ACTION CLUSTER -->
   <div id="controls-layer" class="hidden">
     <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
     <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
@@ -360,7 +393,6 @@
     </div>
   </div>
 
-  <!-- Script Load Order -->
   <script src="js/config.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/map.js"></script>
