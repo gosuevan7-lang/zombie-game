@@ -9,15 +9,24 @@ window.DS = window.DS || {};
   const input = {
     keys: Object.create(null),
     mouseScreenX: 160, mouseScreenY: 90, mouseDown: false, touchFireHeld: false,
-    joyL: { active:false, id:null, dx:0, dy:0 },
-    joyR: { active:false, id:null, dx:0, dy:0, mag:0 }
+    joyL: { active:false, id:null, ox:0, oy:0, dx:0, dy:0, mag:0 },
+    joyR: { active:false, id:null, ox:0, oy:0, dx:0, dy:0, mag:0 }
   };
 
   let selectedClass = 'assault';
   let selectedMap = 'city';
   let armoryTab = 'assault';
+  let allowPortrait = false;
 
   const ALL_SCREENS = ['scr-menu','scr-play','scr-solo','scr-lobby','scr-armory','scr-settings','scr-help','scr-overclock','scr-disconnect','scr-end'];
+
+  function isAnyModalOpen() {
+    for (const sid of ALL_SCREENS) {
+      const el = document.getElementById(sid);
+      if (el && !el.classList.contains('hidden')) return true;
+    }
+    return false;
+  }
 
   function showScreen(id) {
     for (const sid of ALL_SCREENS) {
@@ -27,6 +36,7 @@ window.DS = window.DS || {};
     if (id === 'scr-menu' || id === 'scr-play' || id === 'scr-solo' || id === 'scr-lobby' || id === 'scr-armory') {
       document.getElementById('hud').classList.add('hidden');
       document.getElementById('controls-layer').classList.add('hidden');
+      resetJoysticks();
     }
     if (DS.audio) DS.audio.play('ui', false);
   }
@@ -54,6 +64,21 @@ window.DS = window.DS || {};
     if (b1) b1.textContent = icon;
     if (b2) b2.textContent = isFullscreen() ? '✕ EXIT FULL' : '⛶ FULLSCREEN';
   }
+  function requestLandscapeFS() {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
+    if (req) {
+      Promise.resolve(req.call(el)).then(() => {
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  }
+  function enterFullscreenIfMobile() {
+    const isMob = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
+    if (isMob && !isFullscreen()) requestLandscapeFS();
+  }
   function toggleFullscreen() {
     DS.audio.ensure();
     if (isFullscreen()) {
@@ -61,17 +86,13 @@ window.DS = window.DS || {};
       if (ex) Promise.resolve(ex.call(document)).catch(() => {});
       if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch {} }
     } else {
-      const el = document.documentElement;
-      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
-      if (req) Promise.resolve(req.call(el)).then(() => {
-        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-      }).catch(() => {});
+      requestLandscapeFS();
     }
   }
 
   function checkOrientation() {
-    const port = window.innerHeight > window.innerWidth && (DS.fx.isTouch || window.innerWidth <= 820);
-    document.getElementById('rotate-overlay').classList.toggle('hidden', !port);
+    const isPort = window.innerHeight > window.innerWidth && (DS.fx.isTouch || window.innerWidth <= 820);
+    document.getElementById('rotate-overlay').classList.toggle('hidden', !isPort || allowPortrait);
   }
 
   function enableTouchUI() {
@@ -79,13 +100,54 @@ window.DS = window.DS || {};
     DS.fx.isTouch = true;
     document.getElementById('joy-left').classList.remove('hidden');
     document.getElementById('joy-right').classList.remove('hidden');
-    document.getElementById('action-btns').classList.remove('desktop-row');
+    document.getElementById('controls-layer').classList.remove('is-desktop');
     syncTouchShootBtn();
     checkOrientation();
   }
   function syncTouchShootBtn() {
     const sb = document.getElementById('btn-shoot-hud');
     if (sb) sb.classList.toggle('hidden', !(DS.fx.isTouch && !DS.settings.autoFire));
+  }
+
+  // Floating dual-thumbstick reset
+  function resetStick(js, zoneId, stickId) {
+    js.active = false; js.id = null; js.dx = 0; js.dy = 0; js.mag = 0;
+    const zEl = document.getElementById(zoneId);
+    const sEl = document.getElementById(stickId);
+    if (zEl) {
+      zEl.classList.remove('active');
+      zEl.style.left = ''; zEl.style.right = ''; zEl.style.top = ''; zEl.style.bottom = '';
+    }
+    if (sEl) sEl.style.transform = 'translate(-50%, -50%)';
+  }
+  function resetJoysticks() {
+    resetStick(input.joyL, 'joy-left', 'stick-left');
+    resetStick(input.joyR, 'joy-right', 'stick-right');
+    input.touchFireHeld = false;
+  }
+
+  function updateFloatingStick(js, zoneId, stickId, cx, cy) {
+    const maxR = 32;
+    let dx = cx - js.ox, dy = cy - js.oy;
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    js.dx = dx / maxR; js.dy = dy / maxR; js.mag = Math.min(1, d / maxR);
+    const sEl = document.getElementById(stickId);
+    if (sEl) sEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  }
+
+  function activateFloatingStick(js, zoneId, stickId, pid, cx, cy) {
+    js.active = true; js.id = pid; js.ox = cx; js.oy = cy; js.dx = 0; js.dy = 0; js.mag = 0;
+    const zEl = document.getElementById(zoneId);
+    if (zEl) {
+      zEl.classList.remove('hidden');
+      zEl.classList.add('active');
+      zEl.style.left = `${cx - 48}px`;
+      zEl.style.top = `${cy - 48}px`;
+      zEl.style.right = 'auto';
+      zEl.style.bottom = 'auto';
+    }
+    updateFloatingStick(js, zoneId, stickId, cx, cy);
   }
 
   function renderSoloSetup() {
@@ -112,7 +174,7 @@ window.DS = window.DS || {};
   function renderLobby() {
     const net = DS.net;
     document.getElementById('lobby-room-code').textContent = net.roomCode;
-    document.getElementById('lobby-role-tag').textContent = net.mode === 'host' ? 'HOSTING SESSION' : 'CONNECTED TO HOST';
+    document.getElementById('lobby-role-tag').textContent = net.mode === 'host' ? 'HOSTING' : 'JOINED';
     const mp = DS.MAPS.find(m => m.id === net.lobbyMap) || DS.MAPS[0];
     document.getElementById('lobby-map-name').textContent = mp.name;
     document.getElementById('lobby-map-desc').textContent = mp.desc;
@@ -128,10 +190,10 @@ window.DS = window.DS || {};
         html += `<div class="slot-card ${m.id === net.localPlayerId ? 'you' : ''}">
           <div class="slot-head"><span>${m.name}</span><span class="badge-ready">${m.isHost ? 'HOST' : 'READY'}</span></div>
           <div class="slot-avatar">${DS.weaponSVG(DS.WEAPONS[cls.primaryKey].svg, m.id === net.localPlayerId ? '#38d2ff' : '#9fb2c7')}</div>
-          <div style="font-size:11px;font-weight:800;color:#fff;">${cls.name}</div>
+          <div style="font-size:10px;font-weight:800;color:#fff;">${cls.name}</div>
         </div>`;
       } else {
-        html += `<div class="slot-card empty"><div class="slot-head"><span>OPEN SLOT ${i + 1}</span></div><div class="slot-avatar"><span class="mini-lbl">WAITING...</span></div></div>`;
+        html += `<div class="slot-card empty"><div class="slot-head"><span>SLOT ${i + 1}</span></div><div class="slot-avatar"><span class="mini-lbl">OPEN</span></div></div>`;
       }
     }
     document.getElementById('lobby-squad-grid').innerHTML = html;
@@ -160,12 +222,12 @@ window.DS = window.DS || {};
     const c = DS.CLASSES[armoryTab], pri = DS.WEAPONS[c.primaryKey];
     const bar = (lbl, v) => `<div class="stat-row"><span>${lbl}</span><div class="stat-bar"><div class="stat-fill" style="width:${v}%"></div></div><span>${v}</span></div>`;
     document.getElementById('armory-class-body').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <div><div style="font-size:15px;font-weight:900;color:#fff;">${c.name}</div><div class="mini-lbl" style="color:var(--amber);">${c.role}</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div><div style="font-size:14px;font-weight:900;color:#fff;">${c.name}</div><div class="mini-lbl" style="color:var(--amber);">${c.role}</div></div>
         <div>${DS.weaponSVG(pri.svg, '#38d2ff')}</div>
       </div>
       ${bar('HEALTH', c.stats.health)}${bar('SPEED', c.stats.speed)}${bar('ARMOR', c.stats.armor)}${bar('RELOAD', c.stats.reload)}
-      <div style="margin-top:8px;padding:8px;border:1px solid var(--border);background:#0c1117;font-size:10px;line-height:1.45;">
+      <div style="margin-top:6px;padding:7px;border:1px solid var(--border);background:#0c1117;font-size:9.5px;line-height:1.4;">
         <div><b style="color:var(--cyan);">PRIMARY:</b> ${pri.name} (${pri.magSize} Mag • ∞)</div>
         <div><b style="color:var(--amber);">SKILL:</b> ${c.skillDesc}</div>
       </div>`;
@@ -200,7 +262,8 @@ window.DS = window.DS || {};
     const open = force !== null ? force : el.classList.contains('hidden');
     el.classList.toggle('hidden', !open);
     DS.fx.paused = (DS.fx.running && DS.net.mode === 'solo') ? open : false;
-    input.mouseDown = false; input.touchFireHeld = false;
+    input.mouseDown = false;
+    resetJoysticks();
     if (open) syncSettingsUI();
   }
 
@@ -214,7 +277,7 @@ window.DS = window.DS || {};
       const td = DS.OVERCLOCK_TIERS[t];
       const cls = curT >= t ? 'done' : (curT + 1 === t ? 'next' : '');
       const mag = Math.round(eff.base.magSize * td.magMult);
-      return `<div class="oc-tier ${cls}"><b>TIER ${t}</b><br/>$${td.cost}<br/><span style="color:var(--muted);font-size:8.5px">${td.label}</span><br/><b style="color:var(--cyan)">MAG: ${mag}</b></div>`;
+      return `<div class="oc-tier ${cls}"><b>TIER ${t}</b><br/>$${td.cost}<br/><span style="color:var(--muted);font-size:8px">${td.label}</span><br/><b style="color:var(--cyan)">MAG: ${mag}</b></div>`;
     }).join('');
     const buyBtn = document.getElementById('btn-oc-buy'), prev = document.getElementById('oc-mag-preview');
     if (curT >= 3) {
@@ -235,19 +298,20 @@ window.DS = window.DS || {};
     const open = force !== null ? force : el.classList.contains('hidden');
     el.classList.toggle('hidden', !open);
     DS.fx.paused = (DS.fx.running && DS.net.mode === 'solo') ? open : false;
-    input.mouseDown = false; input.touchFireHeld = false;
+    input.mouseDown = false;
+    resetJoysticks();
     if (open) renderOverclock();
   }
 
   function showDisconnect(msg) {
-    DS.fx.running = false; DS.fx.paused = true; input.mouseDown = false; input.touchFireHeld = false;
+    DS.fx.running = false; DS.fx.paused = true; input.mouseDown = false; resetJoysticks();
     document.getElementById('dc-msg').textContent = msg || 'Lost connection to Host.';
     document.getElementById('btn-dc-reconnect').classList.toggle('hidden', !DS.net.lastRoomCode);
     document.getElementById('scr-disconnect').classList.remove('hidden');
   }
 
   function showEndScreen(victory, players) {
-    DS.fx.running = false; DS.fx.paused = false; input.mouseDown = false; input.touchFireHeld = false;
+    DS.fx.running = false; DS.fx.paused = false; input.mouseDown = false; resetJoysticks();
     document.getElementById('scr-overclock').classList.add('hidden');
     document.getElementById('scr-settings').classList.add('hidden');
     DS.audio.playStinger(victory ? 'victory' : 'gameover');
@@ -279,13 +343,15 @@ window.DS = window.DS || {};
     hideAllModals();
     document.getElementById('hud').classList.remove('hidden');
     document.getElementById('controls-layer').classList.remove('hidden');
+    document.getElementById('controls-layer').classList.toggle('is-desktop', !DS.fx.isTouch);
+    resetJoysticks();
     syncSettingsUI();
     updateHUD();
   }
 
   function backToMenu() {
     DS.fx.running = false; DS.fx.paused = false;
-    input.mouseDown = false; input.touchFireHeld = false;
+    input.mouseDown = false; resetJoysticks();
     DS.net.cleanup();
     DS.map.load(selectedMap);
     document.getElementById('menu-callsign-badge').textContent = `${DS.storage.getCallsign()} // VANGUARD`;
@@ -306,10 +372,16 @@ window.DS = window.DS || {};
     let firing = input.touchFireHeld, targeted = false;
     const ac = { tx:p.x + Math.cos(p.aimAngle) * 100, ty:p.y + Math.sin(p.aimAngle) * 100, targetZ:p.z + 8, aimAngle:p.aimAngle };
 
-    if (input.joyR.active && input.joyR.mag > 0.18) {
-      ac.aimAngle = Math.atan2(input.joyR.dy, input.joyR.dx);
-      ac.tx = p.x + Math.cos(ac.aimAngle) * 120; ac.ty = p.y + Math.sin(ac.aimAngle) * 120;
-      if (input.joyR.mag > 0.35) firing = true;
+    // Right floating thumbstick: aim & auto-fire immediately!
+    if (input.joyR.active) {
+      if (input.joyR.mag > 0.10) {
+        ac.aimAngle = Math.atan2(input.joyR.dy, input.joyR.dx);
+        ac.tx = p.x + Math.cos(ac.aimAngle) * 120; ac.ty = p.y + Math.sin(ac.aimAngle) * 120;
+        firing = true;
+      } else if (DS.settings.autoAim) {
+        const found = DS.sim.findAimTarget(p, 210);
+        if (found) { ac.aimAngle = Math.atan2(found.target.y - p.y, found.target.x - p.x); ac.tx = found.target.x; ac.ty = found.target.y; ac.targetZ = found.targetZ; firing = true; }
+      }
       if (DS.settings.autoFire && DS.sim.hasTargetInCone(p, ac.aimAngle, 205)) targeted = true;
     } else if (DS.settings.autoAim) {
       const found = DS.sim.findAimTarget(p, 210);
@@ -405,22 +477,6 @@ window.DS = window.DS || {};
     else { skBtn.classList.remove('ready'); document.getElementById('skill-cd-overlay').style.height = `${(p.skillCd / cls.skillCooldown) * 100}%`; document.getElementById('skill-cd-txt').textContent = `${Math.ceil(p.skillCd)}s`; }
   }
 
-  function setupJoystick(zEl, sEl, js) {
-    const maxR = 32;
-    const upd = (cx, cy) => {
-      const r = zEl.getBoundingClientRect(), ox = r.left + r.width * 0.5, oy = r.top + r.height * 0.5;
-      let dx = cx - ox, dy = cy - oy, d = Math.hypot(dx, dy);
-      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-      js.dx = dx / maxR; js.dy = dy / maxR; js.mag = Math.min(1, d / maxR);
-      sEl.style.transform = `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
-    };
-    const rst = () => { js.active = false; js.id = null; js.dx = 0; js.dy = 0; js.mag = 0; sEl.style.transform = 'translate(-50%,-50%)'; };
-    zEl.addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); enableTouchUI(); zEl.setPointerCapture(e.pointerId); js.active = true; js.id = e.pointerId; upd(e.clientX, e.clientY); });
-    zEl.addEventListener('pointermove', e => { if (js.active && e.pointerId === js.id) { e.preventDefault(); upd(e.clientX, e.clientY); } });
-    zEl.addEventListener('pointerup', e => { if (e.pointerId === js.id) rst(); });
-    zEl.addEventListener('pointercancel', e => { if (e.pointerId === js.id) rst(); });
-  }
-
   function init() {
     const csEl = document.getElementById('callsign-input');
     csEl.value = DS.storage.getCallsign();
@@ -431,7 +487,15 @@ window.DS = window.DS || {};
       document.getElementById('menu-callsign-badge').textContent = `${c} // VANGUARD`;
     });
 
-    document.getElementById('btn-menu-play').onclick = () => { DS.audio.ensure(); showScreen('scr-play'); };
+    // Fix Rotate-Lock Trap
+    document.getElementById('btn-play-portrait').onclick = () => {
+      allowPortrait = true;
+      document.getElementById('rotate-overlay').classList.add('hidden');
+      DS.audio.ensure();
+    };
+
+    // Main Menu & Navigation (PLAY auto-requests fullscreen on mobile!)
+    document.getElementById('btn-menu-play').onclick = () => { DS.audio.ensure(); enterFullscreenIfMobile(); showScreen('scr-play'); };
     document.getElementById('btn-menu-armory').onclick = () => { DS.audio.ensure(); renderArmory(); showScreen('scr-armory'); };
     document.getElementById('btn-menu-settings').onclick = () => toggleSettings(true);
     document.getElementById('btn-menu-help').onclick = () => showScreen('scr-help');
@@ -439,11 +503,8 @@ window.DS = window.DS || {};
     document.getElementById('btn-menu-audio').onclick = () => {
       DS.audio.ensure();
       const mute = (DS.settings.sfxVol > 0 || DS.settings.musicVol > 0);
-      DS.settings.sfxVol = mute ? 0 : 75;
-      DS.settings.musicVol = mute ? 0 : 55;
-      DS.storage.saveSettings(DS.settings);
-      DS.audio.applyVolumes();
-      syncSettingsUI();
+      DS.settings.sfxVol = mute ? 0 : 75; DS.settings.musicVol = mute ? 0 : 55;
+      DS.storage.saveSettings(DS.settings); DS.audio.applyVolumes(); syncSettingsUI();
     };
 
     document.getElementById('btn-play-back').onclick = () => showScreen('scr-menu');
@@ -486,22 +547,71 @@ window.DS = window.DS || {};
     document.getElementById('btn-dc-menu').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); backToMenu(); };
     document.getElementById('btn-redeploy').onclick = backToMenu;
 
+    // HUD & Combat Buttons
     document.getElementById('btn-ping-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('ping'); };
     document.getElementById('btn-candle-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('candle'); };
     document.getElementById('btn-overclock-hud').onclick = () => { if (DS.fx.running) toggleOverclock(true); };
-    document.getElementById('btn-reload-hud').addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('reload'); });
-    document.getElementById('btn-skill-hud').addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('skill'); });
-    document.getElementById('btn-swap-hud').addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('swap', -1); });
-    document.getElementById('btn-nade-hud').addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('nade'); });
+    document.getElementById('btn-reload-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('reload'); });
+    document.getElementById('btn-skill-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('skill'); });
+    document.getElementById('btn-swap-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('swap', -1); });
+    document.getElementById('btn-nade-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('nade'); });
     const sh = document.getElementById('btn-shoot-hud');
-    sh.addEventListener('pointerdown', e => { e.preventDefault(); DS.audio.ensure(); input.touchFireHeld = true; });
+    sh.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); input.touchFireHeld = true; });
     sh.addEventListener('pointerup', () => { input.touchFireHeld = false; });
     sh.addEventListener('pointercancel', () => { input.touchFireHeld = false; });
 
-    setupJoystick(document.getElementById('joy-left'), document.getElementById('stick-left'), input.joyL);
-    setupJoystick(document.getElementById('joy-right'), document.getElementById('stick-right'), input.joyR);
+    // Floating Dual-Thumbstick Touch Zones (Left 45% Move / Right 55% Aim & Auto-Fire)
+    const wrap = document.getElementById('game-wrap');
+    wrap.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      DS.audio.ensure();
+      enableTouchUI();
+      if (!DS.fx.running || DS.fx.paused || isAnyModalOpen()) return;
+      if (e.target.closest('button, input, select')) return;
 
+      e.preventDefault();
+      if (e.clientX < window.innerWidth * 0.45) {
+        if (!input.joyL.active) activateFloatingStick(input.joyL, 'joy-left', 'stick-left', e.pointerId, e.clientX, e.clientY);
+      } else {
+        if (!input.joyR.active) activateFloatingStick(input.joyR, 'joy-right', 'stick-right', e.pointerId, e.clientX, e.clientY);
+      }
+    });
+    window.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') {
+        if (input.joyL.active && e.pointerId === input.joyL.id) {
+          updateFloatingStick(input.joyL, 'joy-left', 'stick-left', e.clientX, e.clientY);
+        } else if (input.joyR.active && e.pointerId === input.joyR.id) {
+          updateFloatingStick(input.joyR, 'joy-right', 'stick-right', e.clientX, e.clientY);
+        }
+        return;
+      }
+      const cv = document.getElementById('game');
+      const r = cv.getBoundingClientRect();
+      input.mouseScreenX = ((e.clientX - r.left) / r.width) * C.VIEW_W;
+      input.mouseScreenY = ((e.clientY - r.top) / r.height) * C.VIEW_H;
+      DS.fx.mouseActive = true;
+    });
+    const endTouchPtr = e => {
+      if (input.joyL.active && e.pointerId === input.joyL.id) resetStick(input.joyL, 'joy-left', 'stick-left');
+      if (input.joyR.active && e.pointerId === input.joyR.id) resetStick(input.joyR, 'joy-right', 'stick-right');
+      if (e.pointerType !== 'touch' && e.button === 0) input.mouseDown = false;
+    };
+    window.addEventListener('pointerup', endTouchPtr);
+    window.addEventListener('pointercancel', endTouchPtr);
+
+    // Desktop Canvas Mouse
     const cv = document.getElementById('game');
+    cv.addEventListener('pointerdown', e => {
+      DS.audio.ensure();
+      if (e.pointerType === 'touch') return;
+      const r = cv.getBoundingClientRect();
+      input.mouseScreenX = ((e.clientX - r.left) / r.width) * C.VIEW_W;
+      input.mouseScreenY = ((e.clientY - r.top) / r.height) * C.VIEW_H;
+      DS.fx.mouseActive = true;
+      if (e.button === 0 && !DS.fx.paused && !isAnyModalOpen()) input.mouseDown = true;
+    });
+
+    // Keyboard & Scroll
     window.addEventListener('keydown', e => {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
@@ -523,30 +633,14 @@ window.DS = window.DS || {};
     window.addEventListener('keyup', e => { input.keys[e.key.toLowerCase()] = false; });
     window.addEventListener('wheel', e => { if (DS.fx.running && !DS.fx.paused && Math.abs(e.deltaY) > 2) DS.net.queueAction('swap', -1); }, { passive:true });
 
-    cv.addEventListener('pointerdown', e => {
-      DS.audio.ensure();
-      if (e.pointerType === 'touch') { enableTouchUI(); return; }
-      const r = cv.getBoundingClientRect();
-      input.mouseScreenX = ((e.clientX - r.left) / r.width) * C.VIEW_W;
-      input.mouseScreenY = ((e.clientY - r.top) / r.height) * C.VIEW_H;
-      DS.fx.mouseActive = true;
-      if (e.button === 0 && !DS.fx.paused) input.mouseDown = true;
-    });
-    window.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') return;
-      const r = cv.getBoundingClientRect();
-      input.mouseScreenX = ((e.clientX - r.left) / r.width) * C.VIEW_W;
-      input.mouseScreenY = ((e.clientY - r.top) / r.height) * C.VIEW_H;
-      DS.fx.mouseActive = true;
-    });
-    window.addEventListener('pointerup', e => { if (e.pointerType !== 'touch' && e.button === 0) input.mouseDown = false; });
-
     document.addEventListener('fullscreenchange', updateFsBtns);
     document.addEventListener('webkitfullscreenchange', updateFsBtns);
     window.addEventListener('resize', checkOrientation);
     window.addEventListener('orientationchange', checkOrientation);
 
-    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) enableTouchUI();
+    const hasTouch = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    document.getElementById('controls-layer').classList.toggle('is-desktop', !hasTouch);
+    if (hasTouch) enableTouchUI();
     syncSettingsUI();
     checkOrientation();
     showScreen('scr-menu');
@@ -556,6 +650,6 @@ window.DS = window.DS || {};
     input, get selectedClass() { return selectedClass; },
     init, showScreen, showToast, showDisconnect, showEndScreen,
     renderLobby, refreshOverclockIfOpen, launchMatch, backToMenu,
-    updateHUD, getLocalInput, getPlayerInput
+    updateHUD, getLocalInput, getPlayerInput, isAnyModalOpen
   };
 })();

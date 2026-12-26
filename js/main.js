@@ -15,6 +15,18 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
+  // Guard touch scroll & long-press callouts ONLY during active gameplay (never blocks menu modal scroll!)
+  const wrap = document.getElementById('game-wrap');
+  const blockCombatTouch = e => {
+    if (!DS.fx.running || DS.fx.paused || DS.ui.isAnyModalOpen()) return;
+    if (e.target.closest('button, input, select, .modal-scroll')) return;
+    if (e.cancelable) e.preventDefault();
+  };
+  wrap.addEventListener('touchstart', blockCombatTouch, { passive:false });
+  wrap.addEventListener('touchmove', blockCombatTouch, { passive:false });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  document.getElementById('controls-layer').addEventListener('contextmenu', e => e.preventDefault());
+
   // Crisp 3x5 Bitmap Pixel Font for overhead Callsigns & timers
   const FONT_3X5 = {
     'A':[2,5,7,5,5],'B':[6,5,6,5,6],'C':[3,4,4,4,3],'D':[6,5,5,5,6],'E':[7,4,6,4,7],'F':[7,4,6,4,4],
@@ -242,7 +254,6 @@
     const ea = (f === 1 && lp && lp.floor === 0 && al > 0.9 && DS.state.mapId !== 'outpost') ? 0.92 : al;
     ctx.save(); if (ea < 0.99) ctx.globalAlpha = ea;
 
-    // Baked offscreen static ground layer (1 single drawImage!)
     const gCache = DS.map.groundCaches[f];
     if (gCache) {
       if (f === 0) { ctx.fillStyle = DS.state.mapId === 'bunker' ? '#13161c' : DS.state.mapId === 'outpost' ? '#2b3d24' : '#232830'; ctx.fillRect(0, 0, C.VIEW_W, C.VIEW_H); }
@@ -444,33 +455,28 @@
     sky.addColorStop(0, '#0a0e14'); sky.addColorStop(0.58, '#17202b'); sky.addColorStop(1, '#10141a');
     ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
 
-    // Skyline silhouette
     ctx.fillStyle = '#0d1117';
     for (let i = 0; i < 12; i++) {
       const bx = i * 28, bh = 38 + ((i * 37) % 44);
       ctx.fillRect(bx, 112 - bh, 26, bh + 10);
       if (i % 3 === 0) { ctx.fillStyle = 'rgba(242,155,41,0.22)'; ctx.fillRect(bx + 8, 112 - bh + 10, 3, 4); ctx.fillStyle = '#0d1117'; }
     }
-    // Ruined street
     ctx.fillStyle = '#181d24'; ctx.fillRect(0, 112, w, 68);
     ctx.fillStyle = 'rgba(181,141,56,0.35)';
     for (let x = 8; x < w; x += 28) ctx.fillRect(x, 146, 12, 2);
 
-    // Flickering streetlight
     const fl = Math.sin(t * 19) > -0.78 ? 1 : 0.25;
     ctx.fillStyle = '#252c36'; ctx.fillRect(198, 66, 2, 54);
     const lg = ctx.createRadialGradient(199, 68, 2, 199, 98, 62);
     lg.addColorStop(0, `rgba(242,165,55,${0.32 * fl})`); lg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(199, 92, 62, 0, Math.PI * 2); ctx.fill();
 
-    // Distant shambling zombies
     for (let i = 0; i < 3; i++) {
       const zx = ((t * (10 + i * 3) + i * 110) % (w + 30)) - 15, zy = 122 + i * 6;
       ctx.fillStyle = '#0a0d11'; ctx.fillRect(Math.round(zx) - 2, zy - 9, 4, 9);
       ctx.fillStyle = '#ff3636'; ctx.fillRect(Math.round(zx) + 1, zy - 8, 1, 1);
     }
 
-    // Armed tactical survivor on the right (using cached stacked 2.5D sprite!)
     const sx = 248, sy = 152, bob = Math.round(Math.sin(t * 3.5) * 0.6);
     ctx.save(); ctx.translate(sx, sy); ctx.scale(2, 2);
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(0, 1, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
@@ -481,7 +487,6 @@
     ctx.drawImage(SPR.upper[DS.ui.selectedClass || 'assault'].default[angleToIdx(Math.PI)], -14, -20 + bob);
     ctx.restore();
 
-    // Ambient ash
     ctx.fillStyle = 'rgba(200,210,220,0.45)';
     for (let i = 0; i < 24; i++) {
       const ax = ((i * 53 - t * (12 + (i % 5) * 3)) % w + w) % w;
