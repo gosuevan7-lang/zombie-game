@@ -3,186 +3,370 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>DEAD SECTOR 2.5D — 4P Co-op</title>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <title>DEAD SECTOR 2.5D — Tactical Zombie Assault</title>
   <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
-<div id="game-wrap"><canvas id="game" width="320" height="180"></canvas></div>
-<div id="rotate-overlay"><div class="rot-icon">📱</div><h2>ROTATE PHONE HORIZONTALLY TO PLAY</h2><p>Dead Sector 2.5D uses dual-thumb landscape controls for full tactical view.</p></div>
-
-<div id="hud">
-  <div class="hud-top">
-    <div>
-      <div class="hud-card hud-left">
-        <div class="hud-row"><span class="class-tag" id="hud-class">INFANTRY</span><span class="floor-badge" id="hud-floor">1F</span></div>
-        <div class="bar-outer"><div class="bar-inner" id="hud-hp-bar"></div></div>
-        <div class="hp-text"><span id="hud-hp-txt">HP 125/125</span><span class="coins-badge" id="hud-coins">$0</span></div>
-      </div>
-      <div id="squad-mini"></div>
-    </div>
-    <div class="hud-center">
-      <div class="hud-card wave-box"><span class="wave-num" id="hud-wave">WAVE 1/20</span><span class="z-count" id="hud-zombies">Z:0</span><span id="hud-kills" style="color:#a8b8cc">K:0</span></div>
-      <div id="boss-hud"><div class="boss-title"><span id="boss-name">THE BRUTE</span><span id="boss-hp-txt">0/0</span></div><div class="boss-bar-bg"><div class="boss-bar-fill" id="boss-hp-fill"></div></div></div>
-      <div id="ping-toast"></div>
-    </div>
-    <div class="hud-right-wrap">
-      <div class="hud-card hud-right">
-        <div class="weapon-slots"><span class="slot-pill active" id="slot-pill-0">1: M4A1</span><span class="slot-pill" id="slot-pill-1">2: EMPTY</span></div>
-        <div class="weapon-name" id="hud-weapon">M4 ASSAULT RIFLE</div>
-        <div><span class="ammo-count" id="hud-ammo">30</span> <span class="ammo-reserve">/ ∞</span></div>
-        <div class="reload-bar" id="hud-reload-bar"><div class="reload-fill" id="hud-reload-fill"></div></div>
-      </div>
-      <button class="gear-btn" id="btn-hud-gear" title="Settings">⚙️</button>
-    </div>
+  <div id="game-wrap">
+    <canvas id="game" width="320" height="180"></canvas>
   </div>
-  <div id="hud-bottom-prompts">
-    <button class="prompt-btn ping" id="btn-ping-hud">📍 PING [P]</button>
-    <button class="prompt-btn candle" id="btn-candle-hud">🕯️ PLACE CANDLE [C] (0)</button>
-    <button class="prompt-btn" id="btn-overclock-hud">⚡ OVERCLOCK (E / TAP)</button>
+
+  <!-- Portrait Rotate Overlay (Mobile Phones) -->
+  <div id="rotate-overlay" class="hidden">
+    <div class="rot-icon">📱</div>
+    <h2>ROTATE PHONE HORIZONTALLY</h2>
+    <p>DEAD SECTOR 2.5D uses dual-thumb landscape controls for full tactical view.</p>
   </div>
-</div>
 
-<div id="banner">WAVE 1 INCOMING</div>
-
-<div id="controls-layer">
-  <div class="joy-zone" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
-  <div class="joy-zone" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
-  <div class="action-btns desktop-row" id="action-btns">
-    <button class="act-btn swap-btn" id="btn-swap-hud"><span>SWAP<br/>GUN</span><span class="act-key">[Q]</span></button>
-    <button class="act-btn reload-btn" id="btn-reload"><span>RELOAD</span><span class="act-key">[R]</span></button>
-    <button class="act-btn shoot-btn" id="btn-shoot-hud"><span>FIRE</span><span class="act-key">TAP</span></button>
-    <button class="act-btn skill-btn ready" id="btn-skill"><div class="cd-overlay" id="skill-cd-overlay"></div><span id="skill-btn-name">TURRET</span><span class="act-key" id="skill-cd-txt">[E] READY</span></button>
-  </div>
-</div>
-
-<div class="overlay-screen" id="title-screen">
-  <div class="menu-box">
-    <div class="title-header">
-      <div><h1 class="title-main">DEAD SECTOR 2.5D</h1><div class="title-sub">4P CO-OP • SHARED COINS &amp; OVERCLOCK • 2 MAPS • 20 WAVES</div></div>
-      <div class="hdr-right">
-        <div class="profile-bar"><label for="callsign-input">CALLSIGN:</label><input id="callsign-input" class="profile-input" type="text" maxlength="12" placeholder="SOLDIER-1" /></div>
-        <button class="btn-fs" id="btn-fullscreen-menu">⛶ FULLSCREEN</button>
-        <button class="gear-btn" id="btn-menu-gear" title="Settings">⚙️</button>
+  <!-- A. MAIN MENU SCREEN -->
+  <section id="scr-menu" class="screen">
+    <div class="menu-top">
+      <div class="menu-left-col">
+        <div class="kicker">TACTICAL QUARANTINE // PROTOCOL 09</div>
+        <h1 class="title-logo">DEAD SECTOR <span>2.5D</span></h1>
+        <div class="title-rule"></div>
+        <nav class="nav-stack">
+          <button class="btn primary" id="btn-menu-play">▶ PLAY</button>
+          <button class="btn" id="btn-menu-armory">❖ ARMORY</button>
+          <button class="btn" id="btn-menu-settings">⚙ SETTINGS</button>
+        </nav>
       </div>
-    </div>
-    <div class="menu-body-grid">
-      <div class="class-grid" id="class-grid">
-        <div class="class-card selected" data-class="infantry"><div class="class-name"><span>INFANTRY</span><span class="class-role">RIFLEMAN</span></div><div class="class-wep">M4 Assault Rifle (30 • ∞)</div><div class="class-skill"><b>Auto-Turret:</b> Deploys 2.5D sentry gun on your floor (max 2).</div></div>
-        <div class="class-card" data-class="heavy"><div class="class-name"><span>HEAVY GUNNER</span><span class="class-role">SUPPORT</span></div><div class="class-wep">M249 LMG (80 • ∞)</div><div class="class-skill"><b>AP Overdrive:</b> Shockwave + 6s armor-piercing rounds.</div></div>
-        <div class="class-card" data-class="medic"><div class="class-name"><span>COMBAT MEDIC</span><span class="class-role">CORPSMAN</span></div><div class="class-wep">MP5 SMG (35 • ∞)</div><div class="class-skill"><b>Field Med-Station:</b> 8s healing beacon &amp; 2x reload speed.</div></div>
-      </div>
-      <div class="menu-right-col">
-        <div class="map-selector" id="menu-map-sel">
-          <div class="map-card selected" data-map="city"><div class="map-title">MAP 1: RUINED CITY</div><div class="map-desc">3F Building, Skybridge, Outpost &amp; W11+ Rainstorm</div></div>
-          <div class="map-card" data-map="bunker"><div class="map-title">MAP 2: BLACKOUT BUNKER</div><div class="map-desc">Pitch-black flashlight, Braziers &amp; Candle drops</div></div>
+      <div class="menu-utils">
+        <div class="profile-bar">
+          <label for="callsign-input">CALLSIGN</label>
+          <input id="callsign-input" class="code-input small-input" type="text" maxlength="12" placeholder="SOLDIER-1" />
         </div>
-        <div class="menu-actions">
-          <button class="btn-main primary" id="btn-solo">SOLO DEPLOY</button>
-          <button class="btn-main coop" id="btn-host">HOST CO-OP (1-4P)</button>
-          <button class="btn-main coop" id="btn-join-toggle">JOIN CO-OP</button>
-          <button class="btn-main" id="btn-guide">GUIDE</button>
+        <button class="icon-btn" id="btn-menu-fs" title="Toggle Fullscreen">⛶</button>
+        <button class="icon-btn" id="btn-menu-audio" title="Toggle Audio">🔊</button>
+        <button class="icon-btn" id="btn-menu-help" title="Controls & Help">?</button>
+      </div>
+    </div>
+    <div class="menu-bottom">
+      <div class="tac-panel rank-badge">
+        <div class="rank-emblem">SGT</div>
+        <div class="rank-meta">
+          <b id="menu-callsign-badge">SOLDIER-1 // VANGUARD</b>
+          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0 / 20</span> • 4P CO-OP READY
         </div>
-        <div class="join-row" id="join-row">
-          <span style="font-size:10px;color:var(--muted);">CODE:</span>
-          <input id="join-code-input" class="code-input" type="text" maxlength="4" placeholder="ABCD" />
-          <button class="btn-main coop" id="btn-join-go" style="padding:6px 12px;">CONNECT</button>
-          <span id="net-status" style="font-size:10px;color:var(--accent);"></span>
+      </div>
+      <div class="build-tag">3 MAPS • 8 CRATE DROPS • 4 BOSSES • 60 FPS STACKED</div>
+    </div>
+  </section>
+
+  <!-- B1. PLAY SUB-MENU -->
+  <section id="scr-play" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div class="sub-title">DEPLOYMENT MODE <span>SELECT OPERATION</span></div>
+        <button class="btn" id="btn-play-back">← BACK</button>
+      </div>
+      <div class="mode-grid">
+        <div class="mode-card">
+          <div>
+            <h3>SOLO</h3>
+            <p>Drop solo across 3 multi-floor tactical maps with all 4 military classes and 20 escalating waves.</p>
+          </div>
+          <button class="btn primary" id="btn-mode-solo">CONFIGURE SOLO</button>
+        </div>
+        <div class="mode-card">
+          <div>
+            <h3>HOST CO-OP</h3>
+            <p>Generate a 6-character PeerJS room code and host up to 4 players in real-time squad co-op.</p>
+          </div>
+          <button class="btn cyan-btn" id="btn-mode-host">CREATE 4P LOBBY</button>
+        </div>
+        <div class="mode-card">
+          <div>
+            <h3>JOIN WITH CODE</h3>
+            <p>Enter a squad leader’s 6-character room code to join their active staging lobby.</p>
+          </div>
+          <div class="join-stack">
+            <input type="text" id="inp-join-code" class="code-input" maxlength="6" placeholder="SEC849" />
+            <button class="btn cyan-btn" id="btn-mode-join">CONNECT</button>
+            <div id="net-status" class="status-note"></div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-</div>
+  </section>
 
-<div class="overlay-screen" id="lobby-screen" style="display:none">
-  <div class="menu-box" style="max-width:680px;">
-    <div class="title-header">
-      <div><h2 class="title-main" style="font-size:16px;">SQUAD CO-OP LOBBY (1–4P)</h2><div class="title-sub" id="lobby-role-tag">HOSTING</div></div>
-      <div class="hdr-right">
-        <select id="lobby-map-select" class="profile-input" style="width:auto;font-size:11px;"><option value="city">MAP 1: RUINED CITY</option><option value="bunker">MAP 2: BLACKOUT BUNKER</option></select>
-        <select id="lobby-class-select" class="profile-input" style="width:auto;font-size:11px;"><option value="infantry">INFANTRY</option><option value="heavy">HEAVY GUNNER</option><option value="medic">COMBAT MEDIC</option></select>
-        <button class="btn-fs" id="btn-lobby-leave">LEAVE</button>
+  <!-- B2. SOLO SETUP -->
+  <section id="scr-solo" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div class="sub-title">SOLO DEPLOY <span>MAP &amp; CLASS</span></div>
+        <button class="btn" id="btn-solo-back">← BACK</button>
+      </div>
+      <div class="solo-grid">
+        <div>
+          <div class="kicker">SELECT MAP</div>
+          <div id="solo-map-list" class="sel-list"></div>
+        </div>
+        <div>
+          <div class="kicker">SELECT CLASS</div>
+          <div id="solo-class-list" class="sel-list"></div>
+        </div>
+      </div>
+      <div class="footer-right">
+        <button class="btn primary lg-btn" id="btn-solo-deploy">DEPLOY / START</button>
       </div>
     </div>
-    <div class="room-code-box">
-      <div><div class="title-sub">ROOM CODE</div><div class="room-code-val" id="lobby-room-code">----</div></div>
-      <div style="display:flex;align-items:center;gap:8px;"><span id="lobby-msg" class="title-sub">Waiting...</span><button class="btn-fs" id="btn-copy-code">COPY CODE</button></div>
+  </section>
+
+  <!-- B3. 4-PLAYER CO-OP LOBBY -->
+  <section id="scr-lobby" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div class="sub-title">4-PLAYER CO-OP LOBBY <span id="lobby-role-tag">HOSTING</span></div>
+        <button class="btn" id="btn-lobby-leave">← LEAVE LOBBY</button>
+      </div>
+      <div class="lobby-top">
+        <div class="room-bar">
+          <div>
+            <div class="mini-lbl">SHARE ROOM CODE</div>
+            <div class="room-code-txt" id="lobby-room-code">------</div>
+          </div>
+          <button class="btn sm-btn" id="btn-copy-code">COPY</button>
+        </div>
+        <div class="map-preview-card">
+          <button class="icon-btn" id="btn-map-prev">◀</button>
+          <div class="map-meta">
+            <div class="mini-lbl cyan-txt" id="lobby-map-lock">HOST MAP CONTROL</div>
+            <div class="map-nm" id="lobby-map-name">RUINED CITY 3F</div>
+            <div class="map-ds" id="lobby-map-desc">3-Story Compound • Skybridge • W11+ Rain</div>
+          </div>
+          <button class="icon-btn" id="btn-map-next">▶</button>
+        </div>
+      </div>
+      <div class="squad-grid" id="lobby-squad-grid"></div>
+      <div class="lobby-bottom">
+        <div>
+          <div class="mini-lbl">YOUR CLASS</div>
+          <div class="class-pills" id="lobby-class-pills"></div>
+        </div>
+        <div class="lobby-deploy-wrap">
+          <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
+          <button class="btn primary lg-btn" id="btn-lobby-deploy">DEPLOY / START</button>
+        </div>
+      </div>
     </div>
-    <div class="lobby-slots" id="lobby-slots"></div>
-    <button class="btn-main primary" id="btn-lobby-deploy" style="width:100%;">DEPLOY SQUAD</button>
-  </div>
-</div>
+  </section>
 
-<div class="overlay-screen" id="overclock-modal">
-  <div class="settings-box" style="max-width:480px;">
-    <div class="title-header" style="padding-bottom:6px;margin-bottom:0;">
-      <div><h2 class="title-main" style="font-size:16px;color:var(--cyan);">⚡ WEAPON OVERCLOCK STATION</h2><div class="title-sub" id="oc-gun-lbl">M4 ASSAULT RIFLE • TIER 0</div></div>
-      <span class="coins-badge" id="oc-wallet-lbl" style="font-size:14px;">$0</span>
+  <!-- C. ARMORY SCREEN -->
+  <section id="scr-armory" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div class="sub-title">ARMORY &amp; INTEL <span>QUARTERMASTER DATABASE</span></div>
+        <button class="btn" id="btn-armory-back">← BACK</button>
+      </div>
+      <div class="armory-cols">
+        <div class="armory-panel">
+          <div class="kicker">CLASS INTEL</div>
+          <div class="tab-row" id="armory-tabs"></div>
+          <div id="armory-class-body"></div>
+        </div>
+        <div class="armory-panel">
+          <div class="kicker">FUTURE UPDATES // UPCOMING ARSENAL</div>
+          <div class="blueprint-grid" id="armory-blueprints"></div>
+        </div>
+      </div>
     </div>
-    <div class="oc-tiers" id="oc-tiers-grid"></div>
-    <div style="display:flex;gap:8px;margin-top:4px;">
-      <button class="btn-main" id="btn-oc-close" style="flex:1;">CLOSE [ESC]</button>
-      <button class="btn-main primary" id="btn-oc-buy" style="flex:2;">UPGRADE TIER 1 ($150)</button>
+  </section>
+
+  <!-- SETTINGS MODAL -->
+  <section id="scr-settings" class="screen hidden">
+    <div class="tac-panel modal-card">
+      <div class="sub-header">
+        <div class="sub-title">⚙ SETTINGS</div>
+        <button class="btn sm-btn" id="btn-settings-fs">⛶ FULLSCREEN</button>
+      </div>
+      <div class="set-row">
+        <div><b>AUTO-AIM</b><small>Auto-target nearest zombie on floor / below ledge</small></div>
+        <button class="tog-btn" id="tog-autoaim">OFF</button>
+      </div>
+      <div class="set-row">
+        <div><b>AUTO-FIRE</b><small>Auto-shoot when an enemy is targeted in range</small></div>
+        <button class="tog-btn" id="tog-autofire">OFF</button>
+      </div>
+      <div class="set-row">
+        <div><b>GRAPHICS MODE</b><small>Phone 60FPS simplifies shadows &amp; caps particles</small></div>
+        <button class="tog-btn on" id="tog-gfx">HIGH</button>
+      </div>
+      <div class="set-row">
+        <div><b>MUSIC THEME</b><small id="lbl-now-playing">Auto Dynamic</small></div>
+        <select class="theme-sel" id="sel-music-theme">
+          <option value="auto">AUTO DYNAMIC</option>
+          <option value="industrial">INDUSTRIAL</option>
+          <option value="retro">8-BIT RETRO</option>
+          <option value="ambient">DARK AMBIENT</option>
+        </select>
+      </div>
+      <div class="set-row">
+        <div><b>MUSIC VOLUME</b><small>Custom &amp; synthesized wave/boss tracks</small></div>
+        <div class="vol-wrap"><input type="range" min="0" max="100" value="55" id="rng-music" /><span id="lbl-music">55%</span></div>
+      </div>
+      <div class="set-row">
+        <div><b>SFX VOLUME</b><small>Custom ./audio/ clips + Web Audio fallback</small></div>
+        <div class="vol-wrap"><input type="range" min="0" max="100" value="75" id="rng-sfx" /><span id="lbl-sfx">75%</span></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn hidden" id="btn-leave-match">LEAVE MATCH</button>
+        <button class="btn primary" id="btn-settings-close">RESUME / CLOSE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTROLS / HELP MODAL -->
+  <section id="scr-help" class="screen hidden">
+    <div class="tac-panel modal-card">
+      <div class="sub-header">
+        <div class="sub-title">FIELD CONTROLS</div>
+        <button class="btn sm-btn" id="btn-help-back">CLOSE</button>
+      </div>
+      <div class="help-body">
+        <p><b>PC:</b> WASD / Arrows Move • Mouse Aim • Left-Click Shoot • Scroll / Q / 1-2 Swap Gun • R Reload • E Skill (or Overclock at Station) • G Frag Grenade • C Place Candle • P Ping Squad • ESC Settings/Pause</p>
+        <p><b>Phone:</b> Dual landscape thumbsticks • FIRE / SWAP / RELOAD / SKILL / FRAG buttons cleanly spaced around the right stick.</p>
+        <p><b>Overclock Station:</b> Spend shared zombie coins ($10/$40/$200) to boost <b>Damage</b>, <b>Fire Rate</b>, and <b>+20% Mag Size per tier</b> (with instant mag refill!).</p>
+        <p><b>Maps &amp; Bosses:</b> 3 Maps (Ruined City 3F, Blackout Bunker, Overgrown Perimeter Outpost). Multi-phase enraged Bosses spawn on Waves 5, 10, 15, and 20!</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- WEAPON OVERCLOCK MODAL -->
+  <section id="scr-overclock" class="screen hidden">
+    <div class="tac-panel modal-card">
+      <div class="sub-header">
+        <div>
+          <div class="sub-title cyan-txt">⚡ OVERCLOCK STATION</div>
+          <div class="mini-lbl" id="oc-gun-lbl">M4 CARBINE • TIER 0</div>
+        </div>
+        <span class="coins-badge lg-coin" id="oc-wallet-lbl">$0</span>
+      </div>
+      <div class="oc-tiers" id="oc-tiers-grid"></div>
+      <div class="oc-mag-preview" id="oc-mag-preview"></div>
+      <div class="modal-footer">
+        <button class="btn" id="btn-oc-close">CLOSE [ESC]</button>
+        <button class="btn primary" id="btn-oc-buy">UPGRADE TIER 1 ($150)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- DISCONNECT / RECONNECT MODAL -->
+  <section id="scr-disconnect" class="screen hidden">
+    <div class="tac-panel modal-card center-card">
+      <h2 class="danger-txt">⚠ CONNECTION LOST</h2>
+      <p id="dc-msg" class="status-note">Lost connection to squad host.</p>
+      <div class="modal-footer">
+        <button class="btn cyan-btn" id="btn-dc-reconnect">↻ RECONNECT</button>
+        <button class="btn primary" id="btn-dc-menu">MAIN MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- END SCREEN (GAME OVER / VICTORY) -->
+  <section id="scr-end" class="screen hidden">
+    <div class="tac-panel modal-card center-card" style="max-width:540px;">
+      <h2 id="end-title" class="danger-txt">MIA — OVERRUN</h2>
+      <div id="end-sub" class="mini-lbl">SQUAD SIGNAL LOST</div>
+      <div class="stat-grid">
+        <div class="stat-box"><b id="go-wave">1 / 20</b><small>WAVE</small></div>
+        <div class="stat-box"><b id="go-kills">0</b><small>KILLS</small></div>
+        <div class="stat-box"><b id="go-time">0:00</b><small>TIME</small></div>
+      </div>
+      <table class="score-table">
+        <thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead>
+        <tbody id="end-scoreboard"></tbody>
+      </table>
+      <button class="btn primary" id="btn-redeploy" style="width:100%;">RETURN TO MENU</button>
+    </div>
+  </section>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div>
+        <div class="tac-panel hud-vitals">
+          <div class="vitals-head">
+            <span class="hud-class-lbl" id="hud-class">ASSAULT</span>
+            <span class="floor-badge" id="hud-floor">FLOOR 1 / 3</span>
+          </div>
+          <div class="v-bar-wrap"><div class="v-bar-hp" id="hud-hp-bar"></div></div>
+          <div class="v-bar-wrap"><div class="v-bar-ar" id="hud-ar-bar"></div></div>
+          <div class="v-nums">
+            <span id="hud-hp-txt">HP 120</span>
+            <span id="hud-ar-txt">AR 80</span>
+            <span class="coins-badge" id="hud-coins">$0</span>
+          </div>
+        </div>
+        <div id="squad-mini"></div>
+      </div>
+
+      <div class="hud-center">
+        <div class="tac-panel wave-card">
+          <span class="wave-lbl" id="hud-wave">WAVE 1/20</span>
+          <span class="zrem-lbl" id="hud-zrem">Z: 0</span>
+          <span class="combo-pill hidden" id="hud-combo">x2</span>
+        </div>
+        <div id="boss-hud" class="hidden">
+          <div class="boss-title"><span id="boss-name">THE BRUTE</span><span id="boss-hp-txt">0 / 0</span></div>
+          <div class="boss-bar-bg"><div class="boss-bar-fill" id="boss-hp-fill"></div></div>
+        </div>
+        <div id="ping-toast" class="hidden"></div>
+      </div>
+
+      <div class="hud-radar-wrap">
+        <canvas id="radarCanvas" width="96" height="96"></canvas>
+        <button class="gear-btn" id="btn-hud-gear" title="Settings">⚙️</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="hud-prompts">
+        <button class="prompt-btn ping-btn" id="btn-ping-hud">📍 PING [P]</button>
+        <button class="prompt-btn candle-btn hidden" id="btn-candle-hud">🕯️ CANDLE [C] (0)</button>
+        <button class="prompt-btn oc-btn hidden" id="btn-overclock-hud">⚡ OVERCLOCK (E)</button>
+      </div>
+      <div class="tac-panel weapon-bar">
+        <div class="wep-slot-ind">
+          <span id="hud-slot-1" class="active">1: M4A1</span>
+          <span id="hud-slot-2">2: PISTOL</span>
+        </div>
+        <div id="hud-wep-svg"></div>
+        <div class="wep-main-info">
+          <div class="wep-title-row">
+            <span id="hud-wep-name">RIA 20MM CARBINE</span>
+            <span class="fire-mode" id="hud-fire-mode">AUTO</span>
+          </div>
+          <div class="reload-track"><div class="reload-prog" id="hud-reload-bar"></div></div>
+        </div>
+        <div class="ammo-readout"><b id="hud-ammo">30</b><span>/ ∞</span></div>
+      </div>
     </div>
   </div>
-</div>
 
-<div class="overlay-screen" id="settings-modal">
-  <div class="settings-box">
-    <div class="title-header" style="padding-bottom:6px;margin-bottom:0;"><h2 class="title-main" style="font-size:16px;">⚙️ TACTICAL SETTINGS</h2><button class="btn-fs" id="btn-fullscreen-set">⛶ FULLSCREEN</button></div>
-    <div class="set-row"><div><span class="set-lbl">AUTO-AIM</span><span class="set-sub">Auto-targets closest zombie on floor / below ledge</span></div><button class="tog-btn" id="tog-autoaim">OFF</button></div>
-    <div class="set-row"><div><span class="set-lbl">AUTO-FIRE</span><span class="set-sub">Auto-shoots when an enemy is targeted in range</span></div><button class="tog-btn" id="tog-autofire">OFF</button></div>
-    <div class="set-row"><div><span class="set-lbl">MUSIC THEME</span><span class="set-sub" id="lbl-now-playing">Track: Auto Dynamic</span></div><select class="theme-sel" id="sel-music-theme"><option value="auto">AUTO DYNAMIC</option><option value="industrial">INDUSTRIAL</option><option value="retro">8-BIT RETRO</option><option value="ambient">DARK AMBIENT</option></select></div>
-    <div class="set-row"><div><span class="set-lbl">MUSIC VOLUME</span><span class="set-sub">Synthesized soundtrack (7 tracks + Boss themes)</span></div><div class="vol-wrap"><input type="range" min="0" max="100" value="55" class="vol-slider" id="rng-music" /><span class="vol-val" id="lbl-music">55%</span></div></div>
-    <div class="set-row"><div><span class="set-lbl">SFX VOLUME</span><span class="set-sub">Gunfire, explosions, coins, reload &amp; zombies</span></div><div class="vol-wrap"><input type="range" min="0" max="100" value="75" class="vol-slider" id="rng-sfx" /><span class="vol-val" id="lbl-sfx">75%</span></div></div>
-    <div style="display:flex;gap:8px;margin-top:2px;"><button class="btn-main" id="btn-leave-match" style="flex:1;display:none;">LEAVE MATCH</button><button class="btn-main primary" id="btn-settings-close" style="flex:2;">RESUME / CLOSE</button></div>
-  </div>
-</div>
+  <div id="wave-toast" class="hidden">WAVE 01 // INCOMING</div>
 
-<!-- DISCONNECT / RECONNECT MODAL -->
-<div class="overlay-screen" id="disconnect-modal">
-  <div class="settings-box" style="max-width:400px;text-align:center;">
-    <h2 class="title-main" style="font-size:17px;color:#eb5656;">⚠️ CONNECTION LOST</h2>
-    <div class="title-sub" id="dc-msg" style="margin:6px 0;">Lost connection to squad host.</div>
-    <div style="display:flex;gap:8px;margin-top:6px;">
-      <button class="btn-main coop" id="btn-dc-reconnect" style="flex:1;">↻ RECONNECT</button>
-      <button class="btn-main primary" id="btn-dc-menu" style="flex:1;">MAIN MENU</button>
+  <!-- MOBILE TOUCH & DESKTOP ACTION CLUSTER -->
+  <div id="controls-layer" class="hidden">
+    <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
+    <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
+    <div class="action-btns desktop-row" id="action-btns">
+      <button class="act-btn nade-btn" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span>FRAG<br/><b id="hud-nades">3</b></span><small>[G]</small></button>
+      <button class="act-btn swap-btn" id="btn-swap-hud"><span>SWAP<br/>GUN</span><small>[Q]</small></button>
+      <button class="act-btn reload-btn" id="btn-reload-hud"><span>RELOAD</span><small>[R]</small></button>
+      <button class="act-btn shoot-btn hidden" id="btn-shoot-hud"><span>FIRE</span><small>HOLD</small></button>
+      <button class="act-btn skill-btn ready" id="btn-skill-hud"><div class="cd-overlay" id="skill-cd-overlay"></div><span id="skill-btn-name">TURRET</span><small id="skill-cd-txt">[E]</small></button>
     </div>
   </div>
-</div>
 
-<div class="overlay-screen" id="guide-screen" style="display:none">
-  <div class="menu-box" style="max-width:700px;">
-    <div class="title-header"><h2 class="title-main" style="font-size:16px;">TACTICAL FIELD GUIDE</h2><button class="btn-fs" id="btn-guide-close">BACK</button></div>
-    <div class="guide-grid">
-      <div class="guide-box"><h4>CONTROLS &amp; PINGS</h4><b>PC:</b> WASD Move • Mouse Aim/Fire • Scroll/Q Swap • R Reload • E Skill (or Overclock at Station) • C Place Candle • P Ping Squad.<br/><b>Phone:</b> Dual thumbsticks + FIRE/SWAP/RELOAD/SKILL + HUD prompt buttons.</div>
-      <div class="guide-box"><h4>SHARED COINS &amp; OVERCLOCK</h4>Walkers/Runners/Spitters have a 25% chance to drop $10; Tanks drop $40 (100%); Bosses drop $200 (100%). Any pickup pays <b>every teammate's personal wallet</b>!</div>
-      <div class="guide-box"><h4>MAP 2: BLACKOUT BUNKER</h4>Pitch-black underground bunker! Only your flashlight, Flamethrower fire, brief muzzle/explosion flashes, and <b>ignited Braziers &amp; Candles (60s burn)</b> light the dark!</div>
-      <div class="guide-box"><h4>8 CRATES &amp; 4 BOSSES</h4>Timed 60s crates replace your active gun slot. Waves <b>5, 10, 15, 20</b> summon The Brute, Spitter Queen, The Stalker, and The Overlord—each with its own boss theme!</div>
-    </div>
-  </div>
-</div>
-
-<div class="overlay-screen" id="end-screen" style="display:none">
-  <div class="menu-box" style="max-width:540px;text-align:center;">
-    <h2 class="title-main" id="end-title" style="color:#eb5656;margin-bottom:2px;">MIA — OVERRUN</h2>
-    <div class="title-sub" id="end-sub">SQUAD SIGNAL LOST IN DEAD SECTOR</div>
-    <div class="stat-grid"><div class="stat-box"><div class="stat-val" id="go-wave">1 / 20</div><div class="stat-lbl">WAVE</div></div><div class="stat-box"><div class="stat-val" id="go-kills">0</div><div class="stat-lbl">KILLS</div></div><div class="stat-box"><div class="stat-val" id="go-time">0:00</div><div class="stat-lbl">TIME</div></div></div>
-    <table class="score-table"><thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead><tbody id="end-scoreboard"></tbody></table>
-    <button class="btn-main primary" id="btn-redeploy" style="width:100%;">RETURN TO MENU</button>
-  </div>
-</div>
-
-<script src="js/config.js"></script>
-<script src="js/state.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/map.js"></script>
-<script src="js/sprites.js"></script>
-<script src="js/simulation.js"></script>
-<script src="js/renderer.js"></script>
-<script src="js/input.js"></script>
-<script src="js/network.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
+  <!-- Script Load Order -->
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/simulation.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>
