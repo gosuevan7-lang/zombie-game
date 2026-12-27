@@ -5,18 +5,20 @@ window.DS = window.DS || {};
 
   const DS = window.DS;
 
+  DS.DEV_MODE = false;
+
   DS.CONST = {
     VIEW_W: 320,
     VIEW_H: 180,
-    WORLD_W: 800,
-    WORLD_H: 540,
-    FLOOR_HEIGHT: 24,
+    WORLD_W: 2000,
+    WORLD_H: 1500,
+    FLOOR_HEIGHT: 26,
     Y_SQUASH: 0.78,
     Z_SCALE: 0.85,
     ANGLE_STEPS: 36,
     MAX_WAVES: 20,
-    MAX_ACTIVE_ZOMBIES: 40,
-    GRID_SIZE: 12,
+    MAX_ACTIVE_ZOMBIES: 44,
+    GRID_SIZE: 24,
     DT: 1 / 60,
     DASH_COOLDOWN: 3.0,
     DASH_DURATION: 0.16,
@@ -24,10 +26,41 @@ window.DS = window.DS || {};
     DASH_SPEED: 310,
     MAX_ASSAULT_LEVEL: 60,
     MECH_FUSE_COST: 400,
+    MECH_SCALE: 2.4,
+    BLAST_DOOR_COST: 75,
+    BLAST_DOOR_HP: 600,
     DRAFT_AUTO_SECONDS: 15
   };
   DS.CONST.GRID_COLS = Math.ceil(DS.CONST.WORLD_W / DS.CONST.GRID_SIZE);
   DS.CONST.GRID_ROWS = Math.ceil(DS.CONST.WORLD_H / DS.CONST.GRID_SIZE);
+
+  // Rapid Kill-Streak Callouts (bonus CR credits!)
+  DS.KILL_STREAKS = [
+    { count: 10, name: 'UNSTOPPABLE', bonusCr: 75, color: '#ff4d4d', tier: 3 },
+    { count: 6,  name: 'RAMPAGE',     bonusCr: 35, color: '#f29b29', tier: 2 },
+    { count: 3,  name: 'MULTI-KILL',  bonusCr: 15, color: '#38d2ff', tier: 1 }
+  ];
+
+  // 4 Swappable Tactical Gadgets (Persisted in localStorage, auto-recharging on cooldown)
+  DS.GADGETS = {
+    cluster_frag: {
+      id:'cluster_frag', name:'CLUSTER FRAG', short:'FRAG', icon:'💣', cd:18, color:'#82c458',
+      desc:'+65% blast radius, stuns elites & spawns 3 mini-bomblets.'
+    },
+    cryo_stasis: {
+      id:'cryo_stasis', name:'CRYO-STASIS', short:'CRYO', icon:'❄', cd:22, color:'#7af7ff',
+      desc:'6s freezing dome: 70% slow & +25% damage taken.'
+    },
+    holo_decoy: {
+      id:'holo_decoy', name:'HOLO-DECOY', short:'DECOY', icon:'👤', cd:24, color:'#38d2ff',
+      desc:'8s 600 HP taunt hologram → EMP stun shockwave.'
+    },
+    med_stim: {
+      id:'med_stim', name:'MED-STIM', short:'STIM', icon:'✚', cd:20, color:'#34c768',
+      desc:'5s healing mist: HP + AR regen & 2x revive speed.'
+    }
+  };
+  DS.GADGET_LIST = Object.values(DS.GADGETS);
 
   // 3 Difficulty Modes
   DS.DIFFICULTIES = {
@@ -42,37 +75,27 @@ window.DS = window.DS || {};
     tankValue: 40,
     bossValue: 200,
     lifetime: 25,
-    maxActive: 30,
-    magnetRadius: 44
+    maxActive: 36,
+    magnetRadius: 48
   };
 
-  // Open-floor spawn areas for rare stand-to-capture GOLD CHESTS (never inside stairwells!)
   DS.GOLD_CHEST_SPOTS = {
     city: [
-      { x:112, y:286, floor:0 },
-      { x:635, y:282, floor:0 },
-      { x:368, y:286, floor:0 },
-      { x:312, y:162, floor:1 },
-      { x:398, y:138, floor:2 },
-      { x:336, y:408, floor:1 }
+      { x:190,  y:180,  floor:0 }, { x:1820, y:180,  floor:0 },
+      { x:190,  y:1330, floor:0 }, { x:1820, y:1330, floor:0 },
+      { x:830,  y:990,  floor:0 }, { x:620,  y:760,  floor:1 },
+      { x:1585, y:610,  floor:1 }, { x:830,  y:760,  floor:2 }
     ],
     bunker: [
-      { x:400, y:215, floor:0 },
-      { x:205, y:270, floor:0 },
-      { x:595, y:270, floor:0 },
-      { x:400, y:108, floor:0 },
-      { x:400, y:432, floor:0 }
+      { x:400, y:215, floor:0 }, { x:205, y:270, floor:0 },
+      { x:595, y:270, floor:0 }, { x:400, y:108, floor:0 }, { x:400, y:432, floor:0 }
     ],
     outpost: [
-      { x:222, y:270, floor:0 },
-      { x:578, y:270, floor:0 },
-      { x:400, y:132, floor:0 },
-      { x:400, y:412, floor:0 },
-      { x:345, y:228, floor:1 }
+      { x:222, y:270, floor:0 }, { x:578, y:270, floor:0 },
+      { x:400, y:132, floor:0 }, { x:400, y:412, floor:0 }, { x:345, y:228, floor:1 }
     ]
   };
 
-  // Global Upgrade Lab (6 account-wide upgrades, Lv. 1–5 each)
   DS.LAB_COSTS = [500, 1200, 2500, 5000, 10000];
   DS.GLOBAL_LAB = [
     { id:'vitality', name:'JUGGERNAUT VITALITY',   desc:'+40 Max HP per level',                  perLv:40,  fmt:lv => `+${lv * 40} MAX HP` },
@@ -83,8 +106,6 @@ window.DS = window.DS || {};
     { id:'bounty',   name:'INTEL & BOUNTY MAGNET', desc:'+12% Bonus Credits & Match Coins / lv', perLv:12,  fmt:lv => `+${lv * 12}% CR & COINS` }
   ];
 
-  // Lv. 60 Assault -> SIEGE ENGINEER Skill Tree (Exact 60 Skill Points total!)
-  // 7 (momentum) + 8 (sentry) + 10 (siege_eng) + 12 (titan_mech) + 7 (mech_missiles) + 8 (mech_plating) + 8 (mech_pods) = 60
   DS.ASSAULT_SKILL_TREE = [
     {
       id:'momentum', tier:'base', name:'COMBAT MOMENTUM', maxRank:3, costs:[3, 2, 2], req:null,
@@ -103,13 +124,13 @@ window.DS = window.DS || {};
     },
     {
       id:'titan_mech', tier:'promo', name:'TITAN MECH ASSEMBLY', maxRank:1, costs:[12], req:{ siege_eng:1 },
-      desc:'Ultimate: Fuse 2 Mk. II Turrets (≤100px) + $400 into an autonomous Siege Mech (1,200 HP / 600 AR, 2 slots, dual HMGs & backpedals).',
-      rankLabels:['Fuse 2 Mk. II + $400 → Titan Siege Mech']
+      desc:'Ultimate: Fuse 2 Mk. II Turrets (≤100px) + $400 into a massive 2.4x Titan Siege Mech (1,400 HP / 700 AR, 2 slots, 3-Zone AI & dual HMGs).',
+      rankLabels:['Fuse 2 Mk. II + $400 → 2.4x Titan Siege Mech']
     },
     {
-      id:'mech_missiles', tier:'mech', name:'LONG-RANGE GUIDED MISSILES', maxRank:1, costs:[7], req:{ titan_mech:1 },
-      desc:'Mech fires heat-seeking guided missiles curving toward distant zombies across the map (3.5s CD).',
-      rankLabels:['Heat-seeking guided missiles (3.5s CD)']
+      id:'mech_missiles', tier:'mech', name:'SKY-ARCING WASP MISSILES', maxRank:1, costs:[7], req:{ titan_mech:1 },
+      desc:'Mech dorsal silo launches 2–3 sky-arcing guided Wasp missiles every 5.5s with smoke trails & target-lock rings.',
+      rankLabels:['2–3 sky-arcing Wasp missiles (5.5s CD)']
     },
     {
       id:'mech_plating', tier:'mech', name:'REINFORCED TITAN PLATING', maxRank:1, costs:[8], req:{ titan_mech:1 },
@@ -118,12 +139,11 @@ window.DS = window.DS || {};
     },
     {
       id:'mech_pods', tier:'mech', name:'SHOULDER MICRO-PODS', maxRank:1, costs:[8], req:{ titan_mech:1 },
-      desc:'Fires short-range defensive shoulder micro-missiles (4.5s CD) whenever zombies swarm within 130px.',
-      rankLabels:['Close-defense micro-missiles (≤130px, 4.5s CD)']
+      desc:'Fires close-defense shoulder micro-rockets (6.0s CD, 3-rocket blast spread) whenever zombies push inside 120px.',
+      rankLabels:['3-rocket close defense (<120px, 6.0s CD)']
     }
   ];
 
-  // Every-3-Waves (every 5th after W30) Tactical Perk Draft Pool
   DS.DRAFT_PERKS = [
     { id:'ricochet',   name:'RICOCHET ROUNDS',     short:'RICO',    desc:'Bullets bounce off walls & enemies (+1/+2/+3 bounces).',             vals:{ common:1, rare:2, mythic:3 } },
     { id:'chain',      name:'CHAIN LIGHTNING',     short:'CHAIN',   desc:'Hits arc lightning to nearby zombies (1/2/3 targets).',              vals:{ common:1, rare:2, mythic:3 } },
@@ -131,7 +151,7 @@ window.DS = window.DS || {};
     { id:'leech',      name:'VAMPIRE ARMOR LEECH', short:'LEECH',   desc:'Every kill restores Armor (+3/+6/+11 AR).',                          vals:{ common:3, rare:6, mythic:11 } },
     { id:'cryo_nova',  name:'CRYO RELOAD NOVA',    short:'CRYO',    desc:'Reloading blasts a freezing shockwave around you.',                  vals:{ common:52, rare:72, mythic:96 } },
     { id:'choke',      name:'SLUG CHOKE',          short:'CHOKE',   desc:'Tighter spread & bonus weapon damage (+15%/+28%/+45%).',             vals:{ common:15, rare:28, mythic:45 } },
-    { id:'cluster',    name:'CLUSTER MUNITIONS',   short:'CLUST',   desc:'Grenades & explosions spawn extra micro-bomblets (2/3/5).',          vals:{ common:2, rare:3, mythic:5 } },
+    { id:'cluster',    name:'CLUSTER MUNITIONS',   short:'CLUST',   desc:'Gadgets & explosions spawn extra micro-bomblets (2/3/5).',           vals:{ common:2, rare:3, mythic:5 } },
     { id:'pierce',     name:'OVERCHARGED PIERCE',  short:'AP+',     desc:'Rounds pierce extra targets & deal AP bonus (+1/+2/+4 pierce).',     vals:{ common:1, rare:2, mythic:4 } }
   ];
 
@@ -143,14 +163,7 @@ window.DS = window.DS || {};
       const perk = pool.splice(idx, 1)[0];
       const r = Math.random();
       const rarity = r < 0.14 ? 'mythic' : r < 0.46 ? 'rare' : 'common';
-      out.push({
-        id: perk.id,
-        name: perk.name,
-        short: perk.short,
-        desc: perk.desc,
-        rarity,
-        power: perk.vals[rarity]
-      });
+      out.push({ id:perk.id, name:perk.name, short:perk.short, desc:perk.desc, rarity, power:perk.vals[rarity] });
     }
     return out;
   };
@@ -201,7 +214,6 @@ window.DS = window.DS || {};
   };
   DS.computePerkBonuses = DS.computeLabBonuses;
 
-  // Overclock tiers: Damage, Fire Rate AND +20% Magazine Capacity per tier
   DS.OVERCLOCK_TIERS = [
     null,
     { tier: 1, cost: 150, dmgMult: 1.25, rofMult: 1.15, magMult: 1.20, tracer: '#ffd84d', label: '+25% DMG • +15% ROF • +20% MAG' },
@@ -209,33 +221,32 @@ window.DS = window.DS || {};
     { tier: 3, cost: 750, dmgMult: 2.00, rofMult: 1.50, magMult: 1.60, tracer: '#ff4d38', label: '+100% DMG • +50% ROF • +60% MAG' }
   ];
 
-  // Standard, Crate & Mythic Evolved Weapons
   DS.WEAPONS = {
-    m4:          { key:'m4',          short:'M4A1',    name:'RIA 20MM CARBINE',     mode:'AUTO',  magSize:30,  fireRate:0.105, reloadTime:1.25, damage:24,  speed:375, spread:0.04,  pellets:1, knockback:22, color:'#ffe07d', kind:'bullet',  sfx:'Gun',          svg:'rifle',   trait:'Balanced Assault Primary' },
-    smg:         { key:'smg',         short:'KR-9',    name:'KR-9 VECTOR SMG',      mode:'AUTO',  magSize:36,  fireRate:0.072, reloadTime:0.95, damage:17,  speed:355, spread:0.055, pellets:1, knockback:14, color:'#ffe89a', kind:'bullet',  sfx:'Gun 2',        svg:'smg',     trait:'High ROF • Fast Reload' },
-    lmg:         { key:'lmg',         short:'M-240',   name:'M-240 VULCAN LMG',     mode:'AUTO',  magSize:80,  fireRate:0.082, reloadTime:1.85, damage:21,  speed:365, spread:0.075, pellets:1, knockback:26, color:'#ffd066', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     trait:'80-Round Suppression Belt' },
-    ebr:         { key:'ebr',         short:'MK-14',   name:'MK-14 EBR MARKSMAN',   mode:'SEMI',  magSize:18,  fireRate:0.20,  reloadTime:1.25, damage:54,  speed:480, spread:0.015, pellets:1, knockback:38, color:'#c9f1ff', kind:'bullet',  sfx:'Gun 4',        svg:'sniper',  trait:'High-Velocity Precision' },
-    pistol:      { key:'pistol',      short:'HVM-9',   name:'HVM-9 TACTICAL',       mode:'SEMI',  magSize:15,  fireRate:0.16,  reloadTime:0.85, damage:20,  speed:340, spread:0.025, pellets:1, knockback:16, color:'#ffdf91', kind:'bullet',  sfx:'Gun 2',        svg:'pistol',  trait:'Quick-Draw Sidearm' },
+    m4:          { key:'m4',          short:'M4A1',    name:'RIA 20MM CARBINE',     mode:'AUTO',  magSize:30,  fireRate:0.105, reloadTime:1.25, damage:24,  speed:375, spread:0.04,  pellets:1, knockback:22, color:'#ffe07d', kind:'bullet',  sfx:'Gun',          svg:'rifle',   casing:'#e2b84f', trait:'Balanced Assault Primary' },
+    smg:         { key:'smg',         short:'KR-9',    name:'KR-9 VECTOR SMG',      mode:'AUTO',  magSize:36,  fireRate:0.072, reloadTime:0.95, damage:17,  speed:355, spread:0.055, pellets:1, knockback:14, color:'#ffe89a', kind:'bullet',  sfx:'Gun 2',        svg:'smg',     casing:'#d9b45b', trait:'High ROF • Fast Reload' },
+    lmg:         { key:'lmg',         short:'M-240',   name:'M-240 VULCAN LMG',     mode:'AUTO',  magSize:80,  fireRate:0.082, reloadTime:1.85, damage:21,  speed:365, spread:0.075, pellets:1, knockback:26, color:'#ffd066', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     casing:'#e5b548', trait:'80-Round Suppression Belt' },
+    ebr:         { key:'ebr',         short:'MK-14',   name:'MK-14 EBR MARKSMAN',   mode:'SEMI',  magSize:18,  fireRate:0.20,  reloadTime:1.25, damage:54,  speed:480, spread:0.015, pellets:1, knockback:38, color:'#c9f1ff', kind:'bullet',  sfx:'Gun 4',        svg:'sniper',  casing:'#f0cc6c', trait:'High-Velocity Precision' },
+    pistol:      { key:'pistol',      short:'HVM-9',   name:'HVM-9 TACTICAL',       mode:'SEMI',  magSize:15,  fireRate:0.16,  reloadTime:0.85, damage:20,  speed:340, spread:0.025, pellets:1, knockback:16, color:'#ffdf91', kind:'bullet',  sfx:'Gun 2',        svg:'pistol',  casing:'#d9b45b', trait:'Quick-Draw Sidearm' },
 
-    flamethrower:{ key:'flamethrower',short:'FLAME',   name:'XM-202 FLAMETHROWER',  mode:'AUTO',  magSize:60,  fireRate:0.052, reloadTime:1.10, damage:11,  speed:180, spread:0.20,  pellets:1, knockback:6,  color:'#ff7b29', kind:'flame',   sfx:'shoot_flame',  svg:'flame',   trait:'Ignites Crowds & Braziers' },
-    shotgun:     { key:'shotgun',     short:'12G',     name:'COMBAT SHOTGUN',       mode:'SEMI',  magSize:8,   fireRate:0.48,  reloadTime:1.25, damage:22,  speed:340, spread:0.24,  pellets:6, knockback:60, color:'#ff9f43', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'6-Pellet Heavy Knockback' },
-    railgun:     { key:'railgun',     short:'RAIL',    name:'ARC RAILGUN',          mode:'SEMI',  magSize:6,   fireRate:0.60,  reloadTime:1.30, damage:120, speed:900, spread:0.0,   pellets:1, knockback:48, color:'#5ce1ff', kind:'rail',    sfx:'Laser Blast 5',svg:'rail',    trait:'Instant Piercing Beam • AP' },
-    rpg:         { key:'rpg',         short:'RPG-7',   name:'RPG ROCKET LAUNCHER',  mode:'SEMI',  magSize:3,   fireRate:0.82,  reloadTime:1.55, damage:150, speed:255, spread:0.02,  pellets:1, knockback:78, color:'#ff5733', kind:'rocket',  sfx:'Explosion1',   svg:'rpg',     trait:'High-Explosive Warhead' },
-    minigun:     { key:'minigun',     short:'VULCAN',  name:'VULCAN MINIGUN',       mode:'AUTO',  magSize:150, fireRate:0.038, reloadTime:1.85, damage:16,  speed:390, spread:0.11,  pellets:1, knockback:16, color:'#ffe57f', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     trait:'1,500 RPM Lead Storm' },
-    plasma:      { key:'plasma',      short:'PLASMA',  name:'PLASMA REPEATER',      mode:'AUTO',  magSize:45,  fireRate:0.135, reloadTime:1.15, damage:30,  speed:320, spread:0.03,  pellets:1, knockback:24, color:'#42b6ff', kind:'plasma',  sfx:'Laser Blast 5',svg:'plasma',  trait:'Splash Energy Bolts' },
-    cryo:        { key:'cryo',        short:'CRYO',    name:'CRYO FREEZE GUN',      mode:'AUTO',  magSize:60,  fireRate:0.072, reloadTime:1.10, damage:13,  speed:215, spread:0.14,  pellets:1, knockback:8,  color:'#9ef5ff', kind:'cryo',    sfx:'shoot_cryo',   svg:'plasma',  trait:'Slows Mutants by 50%' },
-    grenade:     { key:'grenade',     short:'MGL-6',   name:'GRENADE LAUNCHER',     mode:'SEMI',  magSize:6,   fireRate:0.55,  reloadTime:1.45, damage:115, speed:220, spread:0.04,  pellets:1, knockback:65, color:'#a2ff6b', kind:'grenade', sfx:'Bang 2',       svg:'shotgun', trait:'Bouncing Blast Shells' },
-    barrett:     { key:'barrett',     short:'BARRETT', name:'BARRETT .50 SNIPER',   mode:'SEMI',  magSize:8,   fireRate:0.76,  reloadTime:1.55, damage:195, speed:590, spread:0.005, pellets:1, knockback:65, color:'#ffffff', kind:'sniper',  sfx:'sniper_50',    svg:'sniper',  trait:'6x Pierce • Shield Bypass' },
-    aa12:        { key:'aa12',        short:'AA-12',   name:'AA-12 AUTO-SHOTGUN',   mode:'AUTO',  magSize:16,  fireRate:0.22,  reloadTime:1.45, damage:19,  speed:350, spread:0.24,  pellets:6, knockback:48, color:'#ffaa44', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'Full-Auto 12-Gauge Drum' },
-    crossbow:    { key:'crossbow',    short:'XBOW',    name:'EXPLOSIVE CROSSBOW',   mode:'SEMI',  magSize:10,  fireRate:0.46,  reloadTime:1.25, damage:70,  speed:420, spread:0.015, pellets:1, knockback:32, color:'#ffbe55', kind:'xbolt',   sfx:'xbow',         svg:'sniper',  trait:'Pins Sticky Blast Bolts' },
+    flamethrower:{ key:'flamethrower',short:'FLAME',   name:'XM-202 FLAMETHROWER',  mode:'AUTO',  magSize:60,  fireRate:0.052, reloadTime:1.10, damage:11,  speed:180, spread:0.20,  pellets:1, knockback:6,  color:'#ff7b29', kind:'flame',   sfx:'shoot_flame',  svg:'flame',   casing:'#ff7b29', trait:'Ignites Crowds & Braziers' },
+    shotgun:     { key:'shotgun',     short:'12G',     name:'COMBAT SHOTGUN',       mode:'SEMI',  magSize:8,   fireRate:0.48,  reloadTime:1.25, damage:22,  speed:340, spread:0.24,  pellets:6, knockback:60, color:'#ff9f43', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', casing:'#d93d43', trait:'6-Pellet Heavy Knockback' },
+    railgun:     { key:'railgun',     short:'RAIL',    name:'ARC RAILGUN',          mode:'SEMI',  magSize:6,   fireRate:0.60,  reloadTime:1.30, damage:120, speed:900, spread:0.0,   pellets:1, knockback:48, color:'#5ce1ff', kind:'rail',    sfx:'Laser Blast 5',svg:'rail',    casing:'#5ce1ff', trait:'Instant Piercing Beam • AP' },
+    rpg:         { key:'rpg',         short:'RPG-7',   name:'RPG ROCKET LAUNCHER',  mode:'SEMI',  magSize:3,   fireRate:0.82,  reloadTime:1.55, damage:150, speed:255, spread:0.02,  pellets:1, knockback:78, color:'#ff5733', kind:'rocket',  sfx:'Explosion1',   svg:'rpg',     casing:'#ff9838', trait:'High-Explosive Warhead' },
+    minigun:     { key:'minigun',     short:'VULCAN',  name:'VULCAN MINIGUN',       mode:'AUTO',  magSize:150, fireRate:0.038, reloadTime:1.85, damage:16,  speed:390, spread:0.11,  pellets:1, knockback:16, color:'#ffe57f', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     casing:'#e5b548', trait:'1,500 RPM Lead Storm' },
+    plasma:      { key:'plasma',      short:'PLASMA',  name:'PLASMA REPEATER',      mode:'AUTO',  magSize:45,  fireRate:0.135, reloadTime:1.15, damage:30,  speed:320, spread:0.03,  pellets:1, knockback:24, color:'#42b6ff', kind:'plasma',  sfx:'Laser Blast 5',svg:'plasma',  casing:'#42b6ff', trait:'Splash Energy Bolts' },
+    cryo:        { key:'cryo',        short:'CRYO',    name:'CRYO FREEZE GUN',      mode:'AUTO',  magSize:60,  fireRate:0.072, reloadTime:1.10, damage:13,  speed:215, spread:0.14,  pellets:1, knockback:8,  color:'#9ef5ff', kind:'cryo',    sfx:'shoot_cryo',   svg:'plasma',  casing:'#9ef5ff', trait:'Slows Mutants by 50%' },
+    grenade:     { key:'grenade',     short:'MGL-6',   name:'GRENADE LAUNCHER',     mode:'SEMI',  magSize:6,   fireRate:0.55,  reloadTime:1.45, damage:115, speed:220, spread:0.04,  pellets:1, knockback:65, color:'#a2ff6b', kind:'grenade', sfx:'Bang 2',       svg:'shotgun', casing:'#82c458', trait:'Bouncing Blast Shells' },
+    barrett:     { key:'barrett',     short:'BARRETT', name:'BARRETT .50 SNIPER',   mode:'SEMI',  magSize:8,   fireRate:0.76,  reloadTime:1.55, damage:195, speed:590, spread:0.005, pellets:1, knockback:65, color:'#ffffff', kind:'sniper',  sfx:'sniper_50',    svg:'sniper',  casing:'#ffd447', trait:'6x Pierce • Shield Bypass' },
+    aa12:        { key:'aa12',        short:'AA-12',   name:'AA-12 AUTO-SHOTGUN',   mode:'AUTO',  magSize:16,  fireRate:0.22,  reloadTime:1.45, damage:19,  speed:350, spread:0.24,  pellets:6, knockback:48, color:'#ffaa44', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', casing:'#d93d43', trait:'Full-Auto 12-Gauge Drum' },
+    crossbow:    { key:'crossbow',    short:'XBOW',    name:'EXPLOSIVE CROSSBOW',   mode:'SEMI',  magSize:10,  fireRate:0.46,  reloadTime:1.25, damage:70,  speed:420, spread:0.015, pellets:1, knockback:32, color:'#ffbe55', kind:'xbolt',   sfx:'xbow',         svg:'sniper',  casing:'#ffbe55', trait:'Pins Sticky Blast Bolts' },
 
-    thermal_cannon:   { key:'thermal_cannon',   short:'THERMAL', name:'THERMAL SHOCK CANNON',     mode:'AUTO', magSize:110, fireRate:0.052, reloadTime:1.05, damage:36,  speed:225, spread:0.16,  pellets:1, knockback:16, color:'#ff88ee', kind:'thermal',       sfx:'shoot_flame',   svg:'plasma', mythic:true, trait:'Freeze + Burn Shatter Nova' },
-    tesla_minigun:    { key:'tesla_minigun',    short:'TESLA',   name:'TESLA STORM MINIGUN',      mode:'AUTO', magSize:190, fireRate:0.042, reloadTime:1.45, damage:38,  speed:410, spread:0.08,  pellets:1, knockback:22, color:'#66f0ff', kind:'tesla',         sfx:'tesla',         svg:'lmg',    mythic:true, trait:'3-Target Chain Lightning' },
-    gauss_flak:       { key:'gauss_flak',       short:'GAUSS',   name:'ORBITAL GAUSS FLAK',       mode:'AUTO', magSize:16,  fireRate:0.28,  reloadTime:1.25, damage:74,  speed:460, spread:0.16,  pellets:5, knockback:55, color:'#7af7ff', kind:'gauss',         sfx:'gauss',         svg:'rail',   mythic:true, trait:'AP Ricochet • Shield Bypass' },
-    hellfire_barrage: { key:'hellfire_barrage', short:'HELLFIRE',name:'HELLFIRE CLUSTER BARRAGE', mode:'AUTO', magSize:10,  fireRate:0.36,  reloadTime:1.35, damage:145, speed:275, spread:0.05,  pellets:2, knockback:72, color:'#ff4b2b', kind:'cluster_rocket',sfx:'Explosion1',    svg:'rpg',    mythic:true, trait:'Twin Rockets + 3 Napalm Bombs' },
-    valkyrie_carbine: { key:'valkyrie_carbine', short:'VALKYRIE',name:'VALKYRIE SMART-CARBINE',   mode:'AUTO', magSize:75,  fireRate:0.066, reloadTime:0.90, damage:48,  speed:420, spread:0.025, pellets:1, knockback:24, color:'#ffd447', kind:'smart',         sfx:'Gun',           svg:'rifle',  mythic:true, trait:'Smart Ricochet • 1.4x Crit' },
-    cryo_impaler:     { key:'cryo_impaler',     short:'GLACIAL', name:'GLACIAL IMPALER',          mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:125, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#a8f8ff', kind:'cryo_bolt',     sfx:'xbow',          svg:'sniper', mythic:true, trait:'6x Pierce • Cryo Blast Bolts' },
-    hellfire_impaler: { key:'hellfire_impaler', short:'IMPALER', name:'HELLFIRE IMPALER',         mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:130, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#ff7b33', kind:'flame_bolt',    sfx:'xbow',          svg:'sniper', mythic:true, trait:'6x Pierce • Napalm Blast Bolts' }
+    thermal_cannon:   { key:'thermal_cannon',   short:'THERMAL', name:'THERMAL SHOCK CANNON',     mode:'AUTO', magSize:110, fireRate:0.052, reloadTime:1.05, damage:36,  speed:225, spread:0.16,  pellets:1, knockback:16, color:'#ff88ee', kind:'thermal',       sfx:'shoot_flame',   svg:'plasma', mythic:true, casing:'#ff88ee', trait:'Freeze + Burn Shatter Nova' },
+    tesla_minigun:    { key:'tesla_minigun',    short:'TESLA',   name:'TESLA STORM MINIGUN',      mode:'AUTO', magSize:190, fireRate:0.042, reloadTime:1.45, damage:38,  speed:410, spread:0.08,  pellets:1, knockback:22, color:'#66f0ff', kind:'tesla',         sfx:'tesla',         svg:'lmg',    mythic:true, casing:'#66f0ff', trait:'3-Target Chain Lightning' },
+    gauss_flak:       { key:'gauss_flak',       short:'GAUSS',   name:'ORBITAL GAUSS FLAK',       mode:'AUTO', magSize:16,  fireRate:0.28,  reloadTime:1.25, damage:74,  speed:460, spread:0.16,  pellets:5, knockback:55, color:'#7af7ff', kind:'gauss',         sfx:'gauss',         svg:'rail',   mythic:true, casing:'#7af7ff', trait:'AP Ricochet • Shield Bypass' },
+    hellfire_barrage: { key:'hellfire_barrage', short:'HELLFIRE',name:'HELLFIRE CLUSTER BARRAGE', mode:'AUTO', magSize:10,  fireRate:0.36,  reloadTime:1.35, damage:145, speed:275, spread:0.05,  pellets:2, knockback:72, color:'#ff4b2b', kind:'cluster_rocket',sfx:'Explosion1',    svg:'rpg',    mythic:true, casing:'#ff4b2b', trait:'Twin Rockets + 3 Napalm Bombs' },
+    valkyrie_carbine: { key:'valkyrie_carbine', short:'VALKYRIE',name:'VALKYRIE SMART-CARBINE',   mode:'AUTO', magSize:75,  fireRate:0.066, reloadTime:0.90, damage:48,  speed:420, spread:0.025, pellets:1, knockback:24, color:'#ffd447', kind:'smart',         sfx:'Gun',           svg:'rifle',  mythic:true, casing:'#ffd447', trait:'Smart Ricochet • 1.4x Crit' },
+    cryo_impaler:     { key:'cryo_impaler',     short:'GLACIAL', name:'GLACIAL IMPALER',          mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:125, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#a8f8ff', kind:'cryo_bolt',     sfx:'xbow',          svg:'sniper', mythic:true, casing:'#a8f8ff', trait:'6x Pierce • Cryo Blast Bolts' },
+    hellfire_impaler: { key:'hellfire_impaler', short:'IMPALER', name:'HELLFIRE IMPALER',         mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:130, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#ff7b33', kind:'flame_bolt',    sfx:'xbow',          svg:'sniper', mythic:true, casing:'#ff7b33', trait:'6x Pierce • Napalm Blast Bolts' }
   };
 
   DS.CRATE_WEAPONS = ['flamethrower','shotgun','railgun','rpg','minigun','plasma','cryo','grenade','barrett','aa12','crossbow'];
@@ -259,54 +270,55 @@ window.DS = window.DS || {};
 
   DS.CLASSES = {
     assault: {
-      id:'assault', name:'ASSAULT', role:'Siege Engineer Tree',
-      skillLabel:'TURRET', skillDesc:'Deploys permanent Auto-Sentry Turrets. Promotes to Siege Engineer & Titan Mech!',
-      maxHp:125, maxArmor:80, speed:80, reloadMult:1.0, primaryKey:'m4', secondaryKey:'pistol', skillCooldown:11,
-      stats:{ health:76, speed:78, armor:68, reload:80 }
+      id:'assault', name:'ASSAULT', role:'Siege Engineer Tree', scarf:'#f29b29',
+      skillLabel:'TURRET', skillDesc:'Deploys permanent Auto-Sentry Turrets. Promotes to Siege Engineer & 2.4x Titan Mech!',
+      maxHp:125, maxArmor:80, speed:86, reloadMult:1.0, primaryKey:'m4', secondaryKey:'pistol', skillCooldown:11,
+      stats:{ health:76, speed:80, armor:68, reload:80 }
     },
     medic: {
-      id:'medic', name:'MEDIC', role:'Field Corpsman',
+      id:'medic', name:'MEDIC', role:'Field Corpsman', scarf:'#34c768',
       skillLabel:'MED-DROP', skillDesc:'Drops an 8.5s healing beacon (+HP/s & 2x reload speed).',
-      maxHp:115, maxArmor:70, speed:92, reloadMult:0.86, primaryKey:'smg', secondaryKey:'pistol', skillCooldown:13,
+      maxHp:115, maxArmor:70, speed:98, reloadMult:0.86, primaryKey:'smg', secondaryKey:'pistol', skillCooldown:13,
       stats:{ health:70, speed:92, armor:58, reload:96 }
     },
     heavy: {
-      id:'heavy', name:'HEAVY GUNNER', role:'Armored Suppression',
+      id:'heavy', name:'HEAVY GUNNER', role:'Armored Suppression', scarf:'#ffd447',
       skillLabel:'OVERDRIVE', skillDesc:'Shockwave pushback + 6s armor-piercing rounds.',
-      maxHp:170, maxArmor:130, speed:64, reloadMult:1.12, primaryKey:'lmg', secondaryKey:'shotgun', skillCooldown:14,
-      stats:{ health:98, speed:56, armor:98, reload:58 }
+      maxHp:170, maxArmor:130, speed:70, reloadMult:1.12, primaryKey:'lmg', secondaryKey:'shotgun', skillCooldown:14,
+      stats:{ health:98, speed:60, armor:98, reload:58 }
     },
     recon: {
-      id:'recon', name:'RECON', role:'Marksman & Overwatch',
+      id:'recon', name:'RECON', role:'Marksman & Overwatch', scarf:'#38d2ff',
       skillLabel:'OVERWATCH', skillDesc:'6s critical precision, piercing rounds & +25% sprint.',
-      maxHp:105, maxArmor:65, speed:96, reloadMult:0.9, primaryKey:'ebr', secondaryKey:'smg', skillCooldown:13,
+      maxHp:105, maxArmor:65, speed:102, reloadMult:0.9, primaryKey:'ebr', secondaryKey:'smg', skillCooldown:13,
       stats:{ health:64, speed:96, armor:54, reload:88 }
     }
   };
 
   DS.MAPS = [
-    { id:'city',    name:'RUINED CITY 3F',             floors:3, desc:'3-Story Building, Skybridge, Outpost & W11+ Rainstorm' },
+    { id:'city',    name:'RUINED CITY 3F',             floors:3, desc:'2000×1500 • 4-Lane Loop, Blast Doors, EMPs, Skybridge & Helipad' },
     { id:'bunker',  name:'BLACKOUT BUNKER',            floors:1, desc:'Pitch-Black Flashlight, Emergency Lamps, Braziers & Candles' },
     { id:'outpost', name:'OVERGROWN PERIMETER OUTPOST',floors:2, desc:'Wild Grass, Wrecked APC/Truck, Floodlamps & 2F Watchtower' }
   ];
 
+  // Prompt 5: All 6 Giant Bosses at 2.8x scale; 2 Mini-Bosses at 1.75x scale
   DS.ZOMBIE_SCALE = {
     walker:1.0, walker_kevlar:1.05, runner:1.0, runner_kevlar:1.05, spitter:1.0, tank:1.35,
     phalanx:1.35, breacher:1.15, commander:1.35, leaper:1.05, spawner:1.50,
     mini_juggernaut:1.75, mini_weaver:1.75,
-    boss_brute:2.40, boss_queen:2.45, boss_stalker:2.30, boss_overlord:2.70,
+    boss_brute:2.80, boss_queen:2.80, boss_stalker:2.80, boss_overlord:2.80,
     boss_goliath:2.80, boss_archon:2.80
   };
 
   DS.BOSS_INFO = {
-    boss_brute:      { type:'boss_brute',      name:'THE BRUTE',       hp:6000,  speed:38, dmg:34, rad:15, ar:24, isTrueBoss:true },
-    boss_queen:      { type:'boss_queen',      name:'SPITTER QUEEN',   hp:10500, speed:35, dmg:28, rad:15, ar:22, isTrueBoss:true },
-    boss_stalker:    { type:'boss_stalker',    name:'THE STALKER',     hp:16000, speed:56, dmg:36, rad:14, ar:22, isTrueBoss:true },
-    boss_overlord:   { type:'boss_overlord',   name:'THE OVERLORD',    hp:24000, speed:36, dmg:42, rad:17, ar:25, isTrueBoss:true },
-    boss_goliath:    { type:'boss_goliath',    name:'CYBER-GOLIATH',   hp:26000, speed:34, dmg:44, rad:18, ar:26, isTrueBoss:true },
-    boss_archon:     { type:'boss_archon',     name:'NECRO-ARCHON',    hp:32000, speed:42, dmg:48, rad:18, ar:26, isTrueBoss:true },
-    mini_juggernaut: { type:'mini_juggernaut', name:'IRON JUGGERNAUT', hp:3200,  speed:36, dmg:28, rad:12, ar:18, isTrueBoss:false },
-    mini_weaver:     { type:'mini_weaver',     name:'BLIGHT WEAVER',   hp:2800,  speed:34, dmg:22, rad:12, ar:17, isTrueBoss:false }
+    boss_brute:      { type:'boss_brute',      name:'THE BRUTE',       hp:6000,  speed:42, dmg:34, rad:16, ar:26, isTrueBoss:true,  scale:2.8, trait:'Asymmetrical Bone-Club Slam' },
+    boss_queen:      { type:'boss_queen',      name:'SPITTER QUEEN',   hp:10500, speed:38, dmg:28, rad:16, ar:24, isTrueBoss:true,  scale:2.8, trait:'6-Legged Acid Abdomen' },
+    boss_stalker:    { type:'boss_stalker',    name:'THE STALKER',     hp:16000, speed:60, dmg:36, rad:15, ar:24, isTrueBoss:true,  scale:2.8, trait:'Twin Crimson Arm-Blades' },
+    boss_overlord:   { type:'boss_overlord',   name:'THE OVERLORD',    hp:24000, speed:39, dmg:42, rad:18, ar:27, isTrueBoss:true,  scale:2.8, trait:'Horned Dread-Armor Aura' },
+    boss_goliath:    { type:'boss_goliath',    name:'CYBER-GOLIATH',   hp:26000, speed:37, dmg:44, rad:19, ar:28, isTrueBoss:true,  scale:2.8, trait:'90° Riot Shield (45% DR) + Plasma', hasRiotShield:true },
+    boss_archon:     { type:'boss_archon',     name:'NECRO-ARCHON',    hp:32000, speed:45, dmg:48, rad:18, ar:27, isTrueBoss:true,  scale:2.8, trait:'Levitating Robes + 3 Soul Orbs' },
+    mini_juggernaut: { type:'mini_juggernaut', name:'IRON JUGGERNAUT', hp:3200,  speed:40, dmg:28, rad:12, ar:18, isTrueBoss:false, scale:1.75, trait:'EOD Bomb-Suit Collar' },
+    mini_weaver:     { type:'mini_weaver',     name:'BLIGHT WEAVER',   hp:2800,  speed:38, dmg:22, rad:12, ar:17, isTrueBoss:false, scale:1.75, trait:'Twin Bubbling Toxin Tanks' }
   };
 
   DS.getBossForWave = (wave, diffId = 'normal') => {
@@ -378,6 +390,8 @@ window.DS = window.DS || {};
     saveSettings(s) { try { localStorage.setItem('ds25d_settings', JSON.stringify(s)); } catch {} },
     getCallsign() { try { return ((localStorage.getItem('ds25d_callsign') || '').trim().toUpperCase().slice(0, 12)) || 'SOLDIER-1'; } catch { return 'SOLDIER-1'; } },
     saveCallsign(v) { const c = (v || '').trim().toUpperCase().slice(0, 12) || 'SOLDIER-1'; try { localStorage.setItem('ds25d_callsign', c); } catch {} return c; },
+    getGadget() { try { const g = localStorage.getItem('ds25d_gadget'); return DS.GADGETS[g] ? g : 'cluster_frag'; } catch { return 'cluster_frag'; } },
+    saveGadget(g) { const id = DS.GADGETS[g] ? g : 'cluster_frag'; try { localStorage.setItem('ds25d_gadget', id); } catch {} return id; },
     getMeta() {
       const def = DEFAULT_META();
       try {
@@ -488,6 +502,111 @@ window.DS = window.DS || {};
     clearSession() { try { sessionStorage.removeItem('ds25d_session'); } catch {} }
   };
   DS.settings = DS.storage.loadSettings();
+
+  // ===== HIGH-DETAIL 32x16 PIXEL-ART WEAPON SPRITE MATRIX CACHE =====
+  const weaponSpriteCache = Object.create(null);
+
+  function paintWeapon32x16(weaponKey) {
+    const w = DS.WEAPONS[weaponKey] || DS.WEAPONS.m4;
+    const cv = document.createElement('canvas');
+    cv.width = 32; cv.height = 16;
+    const g = cv.getContext('2d');
+    g.imageSmoothingEnabled = false;
+
+    const OUT = '#11161d';
+    const METAL_D = w.mythic ? '#2d213d' : '#2a3340';
+    const METAL_M = w.mythic ? '#4a3668' : '#4f5d70';
+    const METAL_L = w.mythic ? '#8b6bb8' : '#8d9cb0';
+    const STEEL   = '#a7b8cc';
+    const WOOD    = w.mythic ? '#5a2d6b' : '#7a5233';
+    const GLOW    = w.mythic ? (w.color || '#d96bff') : (w.color || '#38d2ff');
+    const AMBER   = '#f29b29';
+    const px = (x, y, rw, rh, col) => { g.fillStyle = col; g.fillRect(x, y, rw, rh); };
+
+    // Build detailed crisp 32x16 gun silhouette with shading, stock, scope, mag & glowing core
+    if (w.key === 'pistol') {
+      px(10, 4, 14, 5, OUT);
+      px(11, 5, 12, 2, STEEL); px(11, 7, 12, 1, METAL_M);
+      px(11, 9, 5, 5, OUT); px(12, 9, 3, 4, METAL_D);
+      px(16, 9, 2, 2, METAL_M);
+      px(22, 6, 3, 2, GLOW);
+    } else if (w.key === 'smg') {
+      px(3, 5, 5, 5, OUT); px(4, 6, 3, 3, METAL_D); // Folding stock
+      px(7, 4, 16, 6, OUT); px(8, 5, 14, 3, METAL_M); px(8, 5, 14, 1, METAL_L);
+      px(22, 6, 7, 3, OUT); px(23, 7, 5, 1, STEEL); // Suppressor/barrel
+      px(10, 2, 7, 2, OUT); px(11, 3, 5, 1, GLOW); // Reflex sight
+      px(16, 9, 4, 6, OUT); px(17, 10, 2, 4, METAL_D); // Stick mag
+      px(10, 9, 3, 5, OUT); px(11, 10, 1, 3, METAL_M); // Grip
+    } else if (w.key === 'shotgun') {
+      px(1, 7, 8, 5, OUT); px(2, 8, 6, 3, WOOD); // Stock
+      px(8, 5, 16, 5, OUT); px(9, 6, 14, 2, METAL_M); px(9, 6, 14, 1, METAL_L);
+      px(23, 6, 8, 3, OUT); px(24, 7, 6, 1, STEEL); // Barrel
+      px(13, 9, 8, 3, OUT); px(14, 10, 6, 1, WOOD); // Pump forend
+      px(28, 7, 2, 1, GLOW);
+    } else if (w.key === 'aa12') {
+      px(1, 5, 7, 6, OUT); px(2, 6, 5, 4, METAL_D);
+      px(7, 4, 17, 6, OUT); px(8, 5, 15, 3, METAL_M); px(8, 5, 15, 1, METAL_L);
+      px(23, 5, 8, 4, OUT); px(24, 6, 6, 2, STEEL);
+      px(14, 9, 7, 6, OUT); px(15, 10, 5, 4, '#b83737'); // Red 12g Drum mag!
+      px(17, 11, 1, 2, AMBER);
+    } else if (w.key === 'lmg' || w.key === 'minigun' || w.key === 'tesla_minigun') {
+      px(0, 6, 6, 5, OUT); px(1, 7, 4, 3, METAL_D);
+      px(5, 3, 19, 7, OUT); px(6, 4, 17, 4, METAL_M); px(6, 4, 17, 1, METAL_L);
+      px(23, 4, 9, 5, OUT); px(24, 5, 7, 1, STEEL); px(24, 7, 7, 1, w.mythic ? GLOW : METAL_L);
+      px(13, 9, 8, 6, OUT); px(14, 10, 6, 4, w.mythic ? '#244b66' : '#4a573e'); // Box/drum mag
+      px(15, 11, 4, 2, GLOW);
+      px(9, 2, 8, 2, OUT); px(10, 2, 6, 1, STEEL); // Carry handle
+      if (w.mythic) { px(21, 5, 3, 3, GLOW); px(29, 5, 2, 3, '#e8ffff'); }
+    } else if (w.key === 'barrett' || w.key === 'ebr' || w.key === 'crossbow' || w.key === 'cryo_impaler' || w.key === 'hellfire_impaler') {
+      const isBow = w.key.includes('crossbow') || w.key.includes('impaler');
+      px(0, 6, 7, 5, OUT); px(1, 7, 5, 3, METAL_D);
+      px(6, 5, 14, 5, OUT); px(7, 6, 12, 2, METAL_M); px(7, 6, 12, 1, METAL_L);
+      px(19, 6, 12, 3, OUT); px(20, 7, 10, 1, isBow ? GLOW : STEEL); // Long barrel / bolt rail
+      px(10, 1, 11, 4, OUT); px(11, 2, 9, 2, METAL_D); px(19, 2, 2, 2, GLOW); // Big sniper scope
+      px(14, 9, 4, 5, OUT); px(15, 10, 2, 3, METAL_D); // Mag
+      if (isBow) {
+        px(24, 2, 2, 12, OUT); px(25, 3, 1, 10, METAL_L); // Crossbow prod arms
+        px(28, 7, 4, 1, GLOW); // Explosive tip
+      } else {
+        px(29, 5, 3, 5, OUT); px(30, 6, 1, 3, AMBER); // Muzzle brake
+      }
+    } else if (w.key === 'railgun' || w.key === 'gauss_flak') {
+      px(1, 5, 7, 6, OUT); px(2, 6, 5, 4, METAL_D);
+      px(7, 3, 24, 4, OUT); px(8, 4, 22, 2, STEEL); // Upper rail
+      px(7, 8, 24, 4, OUT); px(8, 9, 22, 2, METAL_M); // Lower rail
+      px(10, 7, 19, 1, GLOW); // Glowing magnetic plasma core
+      px(29, 6, 3, 3, '#e8ffff');
+      px(12, 11, 5, 4, OUT); px(13, 12, 3, 2, GLOW);
+    } else if (w.key === 'rpg' || w.key === 'hellfire_barrage') {
+      px(1, 5, 23, 6, OUT); px(2, 6, 21, 4, w.mythic ? '#5e2c6b' : '#4d5c41');
+      px(3, 6, 19, 1, METAL_L);
+      px(23, 3, 9, 10, OUT); px(24, 4, 5, 8, GLOW); px(28, 6, 4, 4, '#fff2b2'); // Warhead
+      px(11, 10, 4, 5, OUT); px(12, 11, 2, 3, METAL_D);
+      if (w.mythic) { px(7, 2, 10, 3, OUT); px(8, 3, 8, 1, '#ffd447'); }
+    } else if (w.key === 'flamethrower' || w.key === 'cryo' || w.key === 'plasma' || w.key === 'thermal_cannon') {
+      px(2, 4, 20, 6, OUT); px(3, 5, 18, 4, METAL_M); px(3, 5, 18, 1, METAL_L);
+      px(21, 5, 9, 4, OUT); px(22, 6, 7, 2, STEEL);
+      px(9, 9, 12, 6, OUT); px(10, 10, 10, 4, GLOW); px(12, 11, 6, 1, '#ffffff'); // Pressurized tank
+      px(28, 6, 3, 2, GLOW);
+    } else {
+      // M4 / Valkyrie tactical carbine
+      px(0, 6, 7, 5, OUT); px(1, 7, 5, 3, METAL_D); // Stock
+      px(6, 4, 15, 6, OUT); px(7, 5, 13, 3, METAL_M); px(7, 5, 13, 1, METAL_L);
+      px(20, 6, 10, 3, OUT); px(21, 7, 8, 1, STEEL); // Barrel
+      px(10, 2, 7, 2, OUT); px(11, 2, 5, 1, GLOW); // Optic
+      px(15, 9, 4, 6, OUT); px(16, 10, 2, 4, w.mythic ? GLOW : METAL_D); // Curved mag
+      px(9, 9, 3, 5, OUT); px(10, 10, 1, 3, METAL_M); // Grip
+      px(28, 6, 2, 3, w.mythic ? '#ffd447' : AMBER);
+    }
+
+    return cv;
+  }
+
+  DS.getWeaponSprite = (weaponId) => {
+    const key = DS.WEAPONS[weaponId] ? weaponId : 'm4';
+    if (!weaponSpriteCache[key]) weaponSpriteCache[key] = paintWeapon32x16(key);
+    return weaponSpriteCache[key];
+  };
 
   DS.weaponSVG = (type, col = '#b2c5da') => {
     const p = {

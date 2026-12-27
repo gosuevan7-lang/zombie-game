@@ -1,3 +1,5 @@
+window.DS = window.DS || {};
+
 (() => {
   'use strict';
 
@@ -5,94 +7,110 @@
   const CUSTOM_NAMES = ['Gun', 'Gun 2', 'Gun 3', 'Gun 4', 'Bang 2', 'Explosion1', 'Explosion2', 'Laser Blast 5'];
   const EXTS = ['.wav', '.mp3', '.ogg'];
 
-  let ctx = null, musicGain = null, sfxGain = null, noiseBuf = null;
-  let customBuffers = Object.create(null);
+  let ctx = null;
+  let musicBus = null;
+  let musicFade = null;
+  let musicFilter = null;
+  let sfxGain = null;
+  let compressor = null;
+  let noiseBuf = null;
+  const customBuffers = Object.create(null);
   let loadedAttempted = false;
-  let musicNextTime = 0, musicStep = 0, currentTrackTitle = 'Dead Sector Ambient';
 
+  // Sequencer state
+  let activeState = 'menu';      // 'menu' | 'wave_a' | 'wave_b' | 'breather' | 'boss' | 'gameover'
+  let pendingState = null;
+  let crossfadeTimer = 0;
+  let musicNextTime = 0;
+  let musicStep = 0;
+  let currentTrackTitle = 'Dead Sector Ambient (104 BPM)';
+  let sirenActiveUntil = 0;
+  let lastAutoState = 'menu';
+
+  // Zero-dependency Procedural Tactical Synthwave Soundtrack
   const TRACKS = {
     menu: {
-      title:'Dead Sector Ambient', stepDur:0.24, wave:'sine', leadWave:'triangle', filt:290, q:2,
-      bass:[73.42,0,0,0,110,0,0,0,87.31,0,0,0,65.41,0,0,0],
-      lead:[0,0,293.66,0,0,0,0,0,0,0,261.63,0,0,0,440,0],
-      kicks:[1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],
-      hats:[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-      snares:[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+      title: 'Dead Sector Ambient (104 BPM)',
+      bpm: 104,
+      filterFreq: 680,
+      filterQ: 1.5,
+      bassWave: 'sine',
+      leadWave: 'triangle',
+      // D minor moody ambient pads + deep sub pulse + sonar clicks
+      bass:   [73.42,0,0,0, 73.42,0,0,0, 87.31,0,0,0, 65.41,0,0,0],
+      pad:    [293.66,0,0,0, 0,0,0,0, 349.23,0,0,0, 261.63,0,0,0],
+      pad5:   [440.00,0,0,0, 0,0,0,0, 523.25,0,0,0, 392.00,0,0,0],
+      lead:   [0,0,0,0, 0,0,587.33,0, 0,0,0,0, 0,0,440.00,0],
+      kicks:  [1,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
+      snares: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      hats:   [0,0,0,1, 0,0,0,0, 0,0,0,1, 0,0,0,0],
+      sonar:  [0,0,0,0, 0,0,0,1, 0,0,0,0, 0,0,0,1]
     },
-    early: {
-      title:'Breach Protocol (W1-10)', stepDur:0.120, wave:'sawtooth', leadWave:'square', filt:540, q:3,
-      bass:[73.42,73.42,146.83,73.42,87.31,73.42,98,82.41,73.42,73.42,146.83,73.42,110,98,87.31,65.41],
-      lead:[293.66,0,349.23,0,329.63,0,261.63,0,293.66,0,440,0,392,0,329.63,0],
-      kicks:[1,0,0,0,1,0,0,0,1,0,0,0,1,0,1,0],
-      hats:[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1],
-      snares:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,1]
+    breather: {
+      title: 'Tactical Resupply (96 BPM)',
+      bpm: 96,
+      filterFreq: 480,
+      filterQ: 2.2,
+      bassWave: 'triangle',
+      leadWave: 'sine',
+      bass:   [73.42,0,0,0, 0,0,73.42,0, 87.31,0,0,0, 65.41,0,0,0],
+      pad:    [220.00,0,0,0, 0,0,0,0, 261.63,0,0,0, 196.00,0,0,0],
+      pad5:   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      lead:   [293.66,0,0,0, 349.23,0,0,0, 329.63,0,0,0, 261.63,0,0,0],
+      kicks:  [1,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
+      snares: [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      hats:   [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0],
+      sonar:  [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1]
     },
-    late: {
-      title:'Skybridge Siege (W11-20)', stepDur:0.106, wave:'sawtooth', leadWave:'sawtooth', filt:720, q:4,
-      bass:[73.42,146.83,73.42,146.83,87.31,174.61,87.31,174.61,65.41,130.81,65.41,130.81,82.41,164.81,98,110],
-      lead:[440,0,523.25,440,349.23,0,392,0,329.63,0,392,329.63,293.66,0,440,523.25],
-      kicks:[1,0,0,1,1,0,0,0,1,0,0,1,1,0,1,0],
-      hats:[1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0]
+    wave_a: {
+      title: 'Breach Protocol — Track A (132 BPM)',
+      bpm: 132,
+      filterFreq: 1180,
+      filterQ: 3.0,
+      bassWave: 'sawtooth',
+      leadWave: 'square',
+      bass:   [73.42,73.42,146.83,73.42, 73.42,146.83,87.31,82.41, 65.41,65.41,130.81,65.41, 82.41,98.00,110.00,82.41],
+      pad:    [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      pad5:   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      lead:   [293.66,0,349.23,0, 329.63,0,261.63,0, 293.66,0,440.00,0, 392.00,0,349.23,329.63],
+      kicks:  [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,1,0],
+      snares: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],
+      hats:   [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1],
+      sonar:  [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0]
     },
-    endless_siege: {
-      title:'Apex Siege (W21-100)', stepDur:0.094, wave:'sawtooth', leadWave:'square', filt:880, q:5,
-      bass:[82.41,164.81,82.41,164.81,98,196,98,196,73.42,146.83,73.42,146.83,110,164.81,123.47,98],
-      lead:[659.25,0,587.33,523.25,493.88,0,587.33,0,440,0,523.25,493.88,440,0,659.25,783.99],
-      kicks:[1,0,1,0,1,0,0,1,1,0,1,0,1,0,1,1],
-      hats:[1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,1,0,0,0,0,1,0,1,0]
+    wave_b: {
+      title: 'Redline Perimeter — Track B (138 BPM)',
+      bpm: 138,
+      filterFreq: 1360,
+      filterQ: 3.4,
+      bassWave: 'sawtooth',
+      leadWave: 'sawtooth',
+      bass:   [82.41,82.41,164.81,82.41, 98.00,82.41,110.00,98.00, 73.42,73.42,146.83,73.42, 123.47,110.00,98.00,82.41],
+      pad:    [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      pad5:   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      lead:   [329.63,0,493.88,392.00, 329.63,0,587.33,0, 293.66,329.63,440.00,0, 493.88,392.00,329.63,293.66],
+      kicks:  [1,0,0,1, 1,0,0,0, 1,0,0,1, 1,0,1,0],
+      snares: [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,0,0,0],
+      hats:   [1,1,1,1, 1,1,0,1, 1,1,1,1, 1,1,1,1],
+      sonar:  [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0]
     },
-    boss_brute: {
-      title:'Boss: Iron Ram (Brute)', stepDur:0.128, wave:'sawtooth', leadWave:'sawtooth', filt:460, q:5,
-      bass:[55,0,55,55,65.41,0,55,0,55,0,55,61.74,49,0,51.91,0],
-      lead:[110,0,0,110,130.81,0,116.54,0,110,0,0,146.83,123.47,0,110,0],
-      kicks:[1,0,1,0,1,0,0,0,1,0,1,0,1,0,1,1],
-      hats:[0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0],
-      snares:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0]
-    },
-    boss_queen: {
-      title:'Boss: Venom Hive (Queen)', stepDur:0.108, wave:'square', leadWave:'triangle', filt:920, q:9,
-      bass:[82.41,87.31,82.41,164.81,82.41,98,87.31,82.41,82.41,87.31,103.83,87.31,130.81,116.54,98,87.31],
-      lead:[329.63,349.23,415.30,0,493.88,415.30,349.23,0,659.25,0,523.25,493.88,415.30,349.23,329.63,0],
-      kicks:[1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,0],
-      hats:[0,1,1,0,1,1,0,1,0,1,1,0,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,1,0,0,0,0,1,0,1,0]
-    },
-    boss_stalker: {
-      title:'Boss: Apex Pursuit (Stalker)', stepDur:0.092, wave:'sawtooth', leadWave:'square', filt:840, q:4,
-      bass:[73.42,0,146.83,73.42,0,146.83,87.31,0,65.41,0,130.81,65.41,0,130.81,98,82.41],
-      lead:[587.33,440,349.23,587.33,523.25,440,349.23,0,659.25,523.25,392,659.25,587.33,523.25,440,0],
-      kicks:[1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,1],
-      hats:[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,1]
-    },
-    boss_overlord: {
-      title:'Boss: Omega Extinction', stepDur:0.098, wave:'sawtooth', leadWave:'sawtooth', filt:980, q:5,
-      bass:[73.42,73.42,146.83,146.83,87.31,87.31,174.61,87.31,65.41,65.41,130.81,130.81,110,98,87.31,82.41],
-      lead:[587.33,0,659.25,698.46,880,0,698.46,659.25,523.25,0,587.33,659.25,783.99,0,880,1046.5],
-      kicks:[1,0,1,0,1,0,1,0,1,0,1,0,1,1,1,1],
-      hats:[1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,1,0,0,0,0,1,0,1,0],
-      klaxon:true
-    },
-    boss_goliath: {
-      title:'Boss W50: Cyber-Goliath', stepDur:0.102, wave:'square', leadWave:'sawtooth', filt:760, q:6,
-      bass:[55,55,110,55,65.41,65.41,130.81,65.41,49,49,98,49,61.74,73.42,65.41,58.27],
-      lead:[220,0,261.63,220,329.63,0,293.66,0,246.94,0,293.66,246.94,220,0,392,329.63],
-      kicks:[1,0,1,1,1,0,1,0,1,0,1,1,1,0,1,1],
-      hats:[1,0,1,0,1,1,1,0,1,0,1,0,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,0,0,0,0,0,1,0,1,0],
-      klaxon:true
-    },
-    boss_archon: {
-      title:'Final Boss W100: Necro-Archon', stepDur:0.088, wave:'sawtooth', leadWave:'square', filt:1080, q:7,
-      bass:[65.41,130.81,65.41,130.81,77.78,155.56,77.78,155.56,87.31,174.61,87.31,174.61,98,196,123.47,98],
-      lead:[523.25,622.25,783.99,622.25,587.33,698.46,880,698.46,622.25,783.99,1046.5,783.99,987.77,880,783.99,622.25],
-      kicks:[1,0,1,0,1,1,1,0,1,0,1,0,1,1,1,1],
-      hats:[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-      snares:[0,0,0,0,1,0,0,1,0,0,0,0,1,0,1,1],
-      klaxon:true
+    boss: {
+      title: 'WARNING // BOSS ASSAULT (152 BPM)',
+      bpm: 152,
+      filterFreq: 1650,
+      filterQ: 4.5,
+      bassWave: 'sawtooth',
+      leadWave: 'square',
+      // Aggressive Phrygian/minor bass + urgent arpeggios
+      bass:   [55.00,55.00,110.00,55.00, 58.27,55.00,110.00,55.00, 65.41,65.41,130.81,65.41, 61.74,58.27,55.00,49.00],
+      pad:    [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      pad5:   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      lead:   [440.00,523.25,466.16,440.00, 659.25,440.00,523.25,466.16, 440.00,587.33,523.25,466.16, 440.00,349.23,329.63,415.30],
+      kicks:  [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,1,1,1],
+      snares: [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,0,1,0],
+      hats:   [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1],
+      sonar:  [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+      accent: [1,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0]
     }
   };
 
@@ -107,7 +125,7 @@
         customBuffers[baseName] = buf;
         return;
       } catch {
-        // Silently continue to next extension or synth fallback
+        // Fallback silently to procedural Web Audio synth
       }
     }
   }
@@ -136,14 +154,37 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
-      musicGain = ctx.createGain();
+
+      // Master limiter / compressor prevents mobile speaker clipping & distortion
+      compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-10, ctx.currentTime);
+      compressor.knee.setValueAtTime(16, ctx.currentTime);
+      compressor.ratio.setValueAtTime(6, ctx.currentTime);
+      compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+      compressor.release.setValueAtTime(0.18, ctx.currentTime);
+      compressor.connect(ctx.destination);
+
+      musicFilter = ctx.createBiquadFilter();
+      musicFilter.type = 'lowpass';
+      musicFilter.frequency.setValueAtTime(900, ctx.currentTime);
+      musicFilter.Q.setValueAtTime(2.0, ctx.currentTime);
+
+      musicFade = ctx.createGain();
+      musicFade.gain.setValueAtTime(1.0, ctx.currentTime);
+
+      musicBus = ctx.createGain();
+      musicFilter.connect(musicFade);
+      musicFade.connect(musicBus);
+      musicBus.connect(compressor);
+
       sfxGain = ctx.createGain();
-      musicGain.connect(ctx.destination);
-      sfxGain.connect(ctx.destination);
-      const len = Math.floor(ctx.sampleRate * 0.3);
+      sfxGain.connect(compressor);
+
+      const len = Math.floor(ctx.sampleRate * 0.4);
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
       applyVolumes();
       musicNextTime = ctx.currentTime + 0.05;
       preloadCustomAudio();
@@ -154,106 +195,343 @@
   function applyVolumes() {
     if (!ctx) return;
     const t = ctx.currentTime;
-    if (musicGain) musicGain.gain.setTargetAtTime((DS.settings.musicVol / 100) * 0.24, t, 0.04);
-    if (sfxGain) sfxGain.gain.setTargetAtTime((DS.settings.sfxVol / 100) * 0.90, t, 0.03);
+    const mVol = Math.max(0, Math.min(1, (DS.settings.musicVol || 0) / 100));
+    const sVol = Math.max(0, Math.min(1, (DS.settings.sfxVol || 0) / 100));
+    if (musicBus) musicBus.gain.setTargetAtTime(mVol * 0.30, t, 0.06);
+    if (sfxGain) sfxGain.gain.setTargetAtTime(sVol * 0.85, t, 0.04);
   }
 
-  function resolveTrack() {
-    if (DS.settings.musicTheme === 'ambient') return TRACKS.menu;
-    if (!DS.fx || !DS.fx.running) return TRACKS.menu;
-    const boss = DS.state.zombies.find(z => (z.type.startsWith('boss_') || z.type.startsWith('mini_')) && z.hp > 0);
-    if (boss) {
-      if (TRACKS[boss.type]) return TRACKS[boss.type];
-      if (boss.type === 'mini_juggernaut') return TRACKS.boss_brute;
-      if (boss.type === 'mini_weaver') return TRACKS.boss_queen;
-    }
-    if (DS.settings.musicTheme === 'industrial') return DS.state.wave >= 21 ? TRACKS.endless_siege : TRACKS.late;
-    if (DS.state.wave >= 21) return TRACKS.endless_siege;
-    return DS.state.wave >= 11 ? TRACKS.late : TRACKS.early;
-  }
-
-  function tickMusic() {
-    if (!ctx || ctx.state !== 'running' || DS.settings.musicVol <= 0) return;
-    const tr = resolveTrack();
-    if (currentTrackTitle !== tr.title) {
-      currentTrackTitle = tr.title;
+  function updateTrackLabel(title) {
+    if (currentTrackTitle !== title) {
+      currentTrackTitle = title;
       const el = document.getElementById('lbl-now-playing');
       if (el) el.textContent = 'Now Playing: ' + currentTrackTitle;
     }
+  }
+
+  // 1.2s Tactical Warning Siren + Sub-Bass Drop on Boss Spawn
+  function playBossSiren() {
+    ensure();
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const mVol = (DS.settings.musicVol || 0) / 100;
+    const sVol = (DS.settings.sfxVol || 0) / 100;
+    if (mVol <= 0 && sVol <= 0) return;
+
+    sirenActiveUntil = t + 1.22;
+
+    // Twin sweeping warning klaxon tones
+    for (let k = 0; k < 2; k++) {
+      const start = t + k * 0.56;
+      const osc = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, start);
+      osc.frequency.linearRampToValueAtTime(840, start + 0.25);
+      osc.frequency.linearRampToValueAtTime(420, start + 0.52);
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(920, start);
+      flt.Q.setValueAtTime(2.6, start);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.28, start + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.54);
+      osc.connect(flt); flt.connect(g); g.connect(sfxGain);
+      osc.start(start); osc.stop(start + 0.56);
+    }
+
+    // Sub-bass cinematic impact drop at t + 0.90s
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(118, t + 0.80);
+    sub.frequency.exponentialRampToValueAtTime(28, t + 1.38);
+    sg.gain.setValueAtTime(0.001, t + 0.80);
+    sg.gain.linearRampToValueAtTime(0.55, t + 0.84);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 1.42);
+    sub.connect(sg); sg.connect(sfxGain);
+    sub.start(t + 0.80); sub.stop(t + 1.44);
+  }
+
+  // Triumphant Brass-Synth Boss Slain Fanfare
+  function playBossSlainFanfare() {
+    ensure();
+    if (!ctx || ctx.state !== 'running') return;
+    if ((DS.settings.musicVol || 0) <= 0 && (DS.settings.sfxVol || 0) <= 0) return;
+    const t = ctx.currentTime;
+    const chord = [293.66, 369.99, 440.00, 587.33]; // D major heroic brass chord
+    chord.forEach((freq, i) => {
+      const start = t + i * 0.07;
+      for (const det of [-6, 6]) {
+        const osc = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, start);
+        osc.detune.setValueAtTime(det, start);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(420, start);
+        flt.frequency.exponentialRampToValueAtTime(2400, start + 0.22);
+        flt.frequency.exponentialRampToValueAtTime(750, start + 0.95);
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.linearRampToValueAtTime(0.09, start + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 1.05);
+        osc.connect(flt); flt.connect(g); g.connect(sfxGain);
+        osc.start(start); osc.stop(start + 1.08);
+      }
+    });
+  }
+
+  // Somber Dark Synth Resolve / Victory Stinger
+  function playStinger(kind) {
+    ensure();
+    if (!ctx || ctx.state !== 'running' || (DS.settings.musicVol || 0) <= 0) return;
+    const t = ctx.currentTime;
+    if (kind === 'victory') {
+      playBossSlainFanfare();
+      return;
+    }
+    // Somber D minor descending resolve
+    const notes = [293.66, 261.63, 220.00, 146.83];
+    notes.forEach((f, i) => {
+      const start = t + i * 0.24;
+      const o = ctx.createOscillator(), flt = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f, start);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(720, start);
+      flt.frequency.exponentialRampToValueAtTime(160, start + 0.85);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.18, start + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.90);
+      o.connect(flt); flt.connect(g); g.connect(musicBus);
+      o.start(start); o.stop(start + 0.94);
+    });
+  }
+
+  function playKillStreak(tier = 1) {
+    if (!ctx || ctx.state !== 'running' || (DS.settings.sfxVol || 0) <= 0) return;
+    const t = ctx.currentTime;
+    const base = tier >= 3 ? [587.33, 739.99, 880, 1174.66] : tier === 2 ? [523.25, 659.25, 783.99] : [440, 587.33];
+    base.forEach((freq, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(freq, t + i * 0.055);
+      g.gain.setValueAtTime(0.13, t + i * 0.055);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.055 + 0.20);
+      o.connect(g); g.connect(sfxGain);
+      o.start(t + i * 0.055); o.stop(t + i * 0.055 + 0.22);
+    });
+  }
+
+  // Smooth Crossfading Music State Switcher
+  function setMusicState(nextState) {
+    if (!nextState) return;
+    if (nextState === 'victory') {
+      playBossSlainFanfare();
+      activeState = 'menu';
+      lastAutoState = 'menu';
+      return;
+    }
+    if (nextState === 'gameover') {
+      if (activeState !== 'gameover') {
+        activeState = 'gameover';
+        lastAutoState = 'gameover';
+        playStinger('gameover');
+        updateTrackLabel('MIA — Signal Lost');
+        if (ctx && musicFade) musicFade.gain.setTargetAtTime(0.05, ctx.currentTime, 0.25);
+      }
+      return;
+    }
+    const valid = TRACKS[nextState] ? nextState : 'menu';
+    lastAutoState = valid;
+    if (valid === activeState && !pendingState) return;
+
+    if (!ctx || ctx.state !== 'running') {
+      activeState = valid;
+      updateTrackLabel(TRACKS[valid].title);
+      return;
+    }
+
+    if (valid === 'boss' && activeState !== 'boss') {
+      playBossSiren();
+      activeState = 'boss';
+      pendingState = null;
+      musicStep = 0;
+      musicNextTime = ctx.currentTime + 1.15; // Drop right after siren & sub drop!
+      if (musicFade) {
+        musicFade.gain.cancelScheduledValues(ctx.currentTime);
+        musicFade.gain.setTargetAtTime(0.08, ctx.currentTime, 0.12);
+        musicFade.gain.setTargetAtTime(1.0, ctx.currentTime + 1.05, 0.15);
+      }
+      if (musicFilter) musicFilter.frequency.setTargetAtTime(TRACKS.boss.filterFreq, ctx.currentTime + 1.05, 0.18);
+      updateTrackLabel(TRACKS.boss.title);
+      return;
+    }
+
+    // Smooth crossfade out -> swap -> fade in
+    pendingState = valid;
+    crossfadeTimer = 0.28;
+    if (musicFade) {
+      musicFade.gain.cancelScheduledValues(ctx.currentTime);
+      musicFade.gain.setTargetAtTime(0.01, ctx.currentTime, 0.10);
+    }
+  }
+
+  function resolveEffectiveTrack() {
+    const theme = DS.settings.musicTheme || 'auto';
+    if (theme === 'ambient') return TRACKS.menu;
+    if (theme === 'industrial' && activeState !== 'boss' && activeState !== 'gameover') {
+      return TRACKS.wave_b;
+    }
+    return TRACKS[activeState] || TRACKS.menu;
+  }
+
+  function tickMusic() {
+    if (!ctx || ctx.state !== 'running') return;
+
+    // Handle smooth pending crossfade swap
+    if (pendingState) {
+      crossfadeTimer -= 0.016;
+      if (crossfadeTimer <= 0) {
+        activeState = pendingState;
+        pendingState = null;
+        musicStep = 0;
+        const trNew = resolveEffectiveTrack();
+        if (musicFilter) {
+          musicFilter.frequency.setTargetAtTime(trNew.filterFreq, ctx.currentTime, 0.18);
+          musicFilter.Q.setTargetAtTime(trNew.filterQ, ctx.currentTime, 0.18);
+        }
+        if (musicFade) musicFade.gain.setTargetAtTime(1.0, ctx.currentTime, 0.18);
+        updateTrackLabel(trNew.title);
+        musicNextTime = ctx.currentTime + 0.04;
+      }
+    }
+
+    if ((DS.settings.musicVol || 0) <= 0 || activeState === 'gameover') return;
+    if (ctx.currentTime < sirenActiveUntil - 0.12) return;
+
+    const tr = resolveEffectiveTrack();
+    updateTrackLabel(tr.title);
     const isRetro = DS.settings.musicTheme === 'retro';
-    const sd = tr.stepDur;
+    const stepDur = 60 / tr.bpm / 4; // 16th-note resolution
+
     if (musicNextTime < ctx.currentTime - 0.25) musicNextTime = ctx.currentTime + 0.02;
 
     while (musicNextTime < ctx.currentTime + 0.14) {
-      const t = musicNextTime, i = musicStep % 16;
-      const bf = tr.bass[i], lf = tr.lead[i];
+      const t = musicNextTime;
+      const i = musicStep % 16;
+
+      // Sub / Synth Bass
+      const bf = tr.bass[i];
       if (bf > 0) {
         const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-        o.type = isRetro ? 'square' : tr.wave;
+        o.type = isRetro ? 'square' : tr.bassWave;
         o.frequency.setValueAtTime(bf, t);
-        f.type = 'lowpass'; f.Q.setValueAtTime(tr.q, t);
-        f.frequency.setValueAtTime(isRetro ? 950 : tr.filt, t);
-        f.frequency.exponentialRampToValueAtTime(140, t + sd * 0.9);
+        f.type = 'lowpass';
+        f.Q.setValueAtTime(tr.filterQ, t);
+        f.frequency.setValueAtTime(isRetro ? 980 : tr.filterFreq, t);
+        f.frequency.exponentialRampToValueAtTime(135, t + stepDur * 0.90);
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(tr === TRACKS.menu ? 0.28 : 0.36, t + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.001, t + sd * 0.92);
-        o.connect(f); f.connect(g); g.connect(musicGain);
-        o.start(t); o.stop(t + sd * 0.95);
+        g.gain.linearRampToValueAtTime(activeState === 'menu' || activeState === 'breather' ? 0.24 : 0.34, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.92);
+        o.connect(f); f.connect(g); g.connect(musicFade);
+        o.start(t); o.stop(t + stepDur * 0.95);
       }
+
+      // Moody Ambient Pad (Menu & Breather)
+      const pf = tr.pad && tr.pad[i];
+      if (pf > 0) {
+        const freqs = tr.pad5 && tr.pad5[i] > 0 ? [pf, tr.pad5[i]] : [pf];
+        for (const freq of freqs) {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.065, t + stepDur * 1.4);
+          g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 7.6);
+          o.connect(g); g.connect(musicFade);
+          o.start(t); o.stop(t + stepDur * 7.8);
+        }
+      }
+
+      // Lead / Arpeggio
+      const lf = tr.lead[i];
       if (lf > 0) {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = isRetro ? 'square' : tr.leadWave;
         o.frequency.setValueAtTime(lf, t);
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(tr === TRACKS.menu ? 0.11 : 0.14, t + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.001, t + sd * 0.85);
-        o.connect(g); g.connect(musicGain);
-        o.start(t); o.stop(t + sd * 0.90);
+        g.gain.linearRampToValueAtTime(activeState === 'boss' ? 0.14 : activeState === 'menu' ? 0.07 : 0.11, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 0.85);
+        o.connect(g); g.connect(musicFade);
+        o.start(t); o.stop(t + stepDur * 0.90);
       }
-      if (tr.klaxon && (i === 0 || i === 8)) {
+
+      // Subtle Sonar / Radio Click (Menu & Breather)
+      if (tr.sonar && tr.sonar[i]) {
         const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'sawtooth'; o.frequency.setValueAtTime(440, t); o.frequency.setValueAtTime(311, t + sd);
-        g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + sd * 1.8);
-        o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + sd * 1.9);
+        o.type = 'sine';
+        o.frequency.setValueAtTime(i === 15 ? 1180 : 1480, t);
+        g.gain.setValueAtTime(0.025, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+        o.connect(g); g.connect(musicFade);
+        o.start(t); o.stop(t + 0.065);
       }
+
+      // Boss Downbeat Brass Accent
+      if (tr.accent && tr.accent[i]) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(i === 0 ? 110 : 116.54, t);
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 2.2);
+        o.connect(g); g.connect(musicFade);
+        o.start(t); o.stop(t + stepDur * 2.3);
+      }
+
+      // Kick Drum
       if (tr.kicks[i]) {
         const k = ctx.createOscillator(), kg = ctx.createGain();
-        k.type = 'sine'; k.frequency.setValueAtTime(125, t); k.frequency.exponentialRampToValueAtTime(36, t + 0.09);
-        kg.gain.setValueAtTime(0.48, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-        k.connect(kg); kg.connect(musicGain); k.start(t); k.stop(t + 0.105);
+        k.type = 'sine';
+        k.frequency.setValueAtTime(activeState === 'boss' ? 140 : 122, t);
+        k.frequency.exponentialRampToValueAtTime(34, t + 0.095);
+        kg.gain.setValueAtTime(activeState === 'menu' ? 0.25 : 0.48, t);
+        kg.gain.exponentialRampToValueAtTime(0.001, t + 0.105);
+        k.connect(kg); kg.connect(musicFade);
+        k.start(t); k.stop(t + 0.11);
       }
+
+      // Snare Drum
       if (tr.snares[i] && noiseBuf) {
         const s = ctx.createBufferSource(), sf = ctx.createBiquadFilter(), sg = ctx.createGain();
-        s.buffer = noiseBuf; sf.type = 'bandpass'; sf.frequency.setValueAtTime(1600, t);
-        sg.gain.setValueAtTime(0.22, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
-        s.connect(sf); sf.connect(sg); sg.connect(musicGain); s.start(t); s.stop(t + 0.09);
+        s.buffer = noiseBuf;
+        sf.type = 'bandpass'; sf.frequency.setValueAtTime(1650, t);
+        sg.gain.setValueAtTime(activeState === 'boss' ? 0.26 : 0.20, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        s.connect(sf); sf.connect(sg); sg.connect(musicFade);
+        s.start(t); s.stop(t + 0.095);
       }
+
+      // Hi-Hat
       if (tr.hats[i] && noiseBuf) {
         const h = ctx.createBufferSource(), hf = ctx.createBiquadFilter(), hg = ctx.createGain();
-        h.buffer = noiseBuf; hf.type = 'highpass'; hf.frequency.setValueAtTime(5400, t);
-        hg.gain.setValueAtTime(0.09, t); hg.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
-        h.connect(hf); hf.connect(hg); hg.connect(musicGain); h.start(t); h.stop(t + 0.032);
+        h.buffer = noiseBuf;
+        hf.type = 'highpass'; hf.frequency.setValueAtTime(5600, t);
+        hg.gain.setValueAtTime(activeState === 'menu' ? 0.03 : 0.085, t);
+        hg.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
+        h.connect(hf); hf.connect(hg); hg.connect(musicFade);
+        h.start(t); h.stop(t + 0.03);
       }
-      musicNextTime += sd;
+
+      musicNextTime += stepDur;
       musicStep++;
     }
   }
 
-  function playStinger(kind) {
-    if (!ctx || ctx.state !== 'running' || DS.settings.musicVol <= 0) return;
-    const t = ctx.currentTime;
-    const notes = kind === 'victory' ? [293.66, 369.99, 440, 587.33] : [220, 196, 146.83];
-    notes.forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i * 0.16);
-      g.gain.setValueAtTime(0.25, t + i * 0.16); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.16 + 0.35);
-      o.connect(g); g.connect(musicGain); o.start(t + i * 0.16); o.stop(t + i * 0.16 + 0.38);
-    });
-  }
-
   function play(type, broadcast = false) {
     if (broadcast && DS.net && DS.net.mode === 'host') DS.net.pendingEvents.push({ k:'sfx', t:type });
-    if (DS.settings.sfxVol <= 0 || !ctx || ctx.state !== 'running') return;
+    if ((DS.settings.sfxVol || 0) <= 0 || !ctx || ctx.state !== 'running') return;
 
     if (type === 'explosion') {
       if (playCustomBuffer(Math.random() < 0.5 ? 'Explosion1' : 'Explosion2', 0.65)) return;
@@ -300,11 +578,6 @@
       o.type = 'sine'; o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.12); o.frequency.exponentialRampToValueAtTime(160, t + 0.24);
       g.gain.setValueAtTime(0.20, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
       o.connect(g); o.start(t); o.stop(t + 0.26);
-    } else if (type === 'crate_break') {
-      const s = ctx.createBufferSource(), flt = ctx.createBiquadFilter();
-      s.buffer = noiseBuf; flt.type = 'bandpass'; flt.frequency.setValueAtTime(820, t);
-      g.gain.setValueAtTime(0.20, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-      s.connect(flt); flt.connect(g); s.start(t); s.stop(t + 0.13);
     } else if (type === 'perk_buy') {
       [523.25, 783.99].forEach((freq, i) => {
         const o = ctx.createOscillator(), og = ctx.createGain();
@@ -339,6 +612,12 @@
       flt.frequency.setValueAtTime(type === 'shoot_cryo' ? 2400 : 480, t);
       g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
       s.connect(flt); flt.connect(g); s.start(t); s.stop(t + 0.055);
+    } else if (type === 'dash') {
+      const s = ctx.createBufferSource(), flt = ctx.createBiquadFilter();
+      s.buffer = noiseBuf; flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(1400, t); flt.frequency.exponentialRampToValueAtTime(320, t + 0.14);
+      g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      s.connect(flt); flt.connect(g); s.start(t); s.stop(t + 0.16);
     } else if (type === 'hurt' || type === 'boss' || type === 'enrage') {
       const o = ctx.createOscillator(); o.type = 'sawtooth';
       o.frequency.setValueAtTime(type === 'hurt' ? 140 : 98, t); o.frequency.exponentialRampToValueAtTime(36, t + 0.24);
@@ -364,5 +643,20 @@
     }
   }
 
-  DS.audio = { ensure, applyVolumes, tickMusic, play, playStinger, getCurrentTrackTitle: () => resolveTrack().title };
+  const api = {
+    ensure,
+    applyVolumes,
+    setMusicState,
+    playBossSiren,
+    playBossSlainFanfare,
+    playKillStreak,
+    tickMusic,
+    play,
+    playStinger,
+    getMusicState: () => lastAutoState,
+    getCurrentTrackTitle: () => currentTrackTitle
+  };
+
+  DS.audio = api;
+  DS.Audio = api;
 })();

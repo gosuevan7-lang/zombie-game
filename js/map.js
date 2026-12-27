@@ -4,45 +4,48 @@
   const DS = window.DS;
   const C = DS.CONST;
 
-  const MAIN_BLDG = { x:180, y:55, w:380, h:170 };
-  const OUTPOST_BLDG = { x:240, y:345, w:260, h:130 };
-  const SKYBRIDGE = { x:350, y:222, w:38, h:126 };
+  // Dynamic map presets: Ruined City 3F is 2000 x 1500px; Bunker & Outpost stay 800 x 540px
+  const CITY_MAIN_BLDG    = { x:340,  y:310, w:980, h:880 };
+  const CITY_OUTPOST_BLDG = { x:1470, y:480, w:230, h:520 };
+  const CITY_SKYBRIDGE    = { x:1316, y:690, w:158, h:110 };
+  const CITY_ATRIUM_HOLE  = { x:690,  y:680, w:280, h:190 };
+
   const WATCHTOWER = { x:320, y:190, w:160, h:120 };
 
+  // Twin extra-wide 150px boss- & mech-friendly ramps / escalators in Ruined City 3F
   const CITY_STAIRS = [
-    { id:'stairA', floorLow:0, floorHigh:1, x:196, y:80,  w:40, h:70, entryLowY:150, entryHighY:80 },
-    { id:'stairB', floorLow:1, floorHigh:2, x:504, y:80,  w:40, h:70, entryLowY:150, entryHighY:80 },
-    { id:'stairC', floorLow:0, floorHigh:1, x:446, y:370, w:40, h:70, entryLowY:440, entryHighY:370 }
+    { id:'west_esc',   label:'WEST ESCALATOR', floorLow:0, floorHigh:1, x:390,  y:410, w:150, h:240, entryLowY:650,  entryHighY:410 },
+    { id:'east_ramp',  label:'EAST RAMP',      floorLow:0, floorHigh:1, x:1110, y:840, w:150, h:240, entryLowY:1080, entryHighY:840 },
+    { id:'top_west',   label:'ROOF W-RAMP',    floorLow:1, floorHigh:2, x:560,  y:380, w:150, h:230, entryLowY:610,  entryHighY:380 },
+    { id:'top_east',   label:'ROOF E-RAMP',    floorLow:1, floorHigh:2, x:940,  y:380, w:150, h:230, entryLowY:610,  entryHighY:380 },
+    { id:'annex_ramp', label:'ANNEX RAMP',     floorLow:0, floorHigh:1, x:1510, y:810, w:150, h:165, entryLowY:975,  entryHighY:810 }
   ];
   const TOWER_STAIRS = [
-    { id:'stairW', floorLow:0, floorHigh:1, x:380, y:232, w:40, h:70, entryLowY:302, entryHighY:232 }
+    { id:'stairW', label:'TOWER STAIR', floorLow:0, floorHigh:1, x:380, y:232, w:40, h:70, entryLowY:302, entryHighY:232 }
   ];
 
+  // Legacy references updated on load()
+  let MAIN_BLDG = CITY_MAIN_BLDG;
+  let OUTPOST_BLDG = CITY_OUTPOST_BLDG;
+  let SKYBRIDGE = CITY_SKYBRIDGE;
+
   let currentMapId = 'city';
+  let worldW = 2000, worldH = 1500;
+  let gridSize = 24, gridCols = Math.ceil(2000 / 24), gridRows = Math.ceil(1500 / 24);
   let stairs = CITY_STAIRS;
   const walls = [[], [], []];
   const groundCaches = [null, null, null];
 
-  const navWalk = [
-    new Uint8Array(C.GRID_COLS * C.GRID_ROWS),
-    new Uint8Array(C.GRID_COLS * C.GRID_ROWS),
-    new Uint8Array(C.GRID_COLS * C.GRID_ROWS)
-  ];
-  const navDist = [
-    new Int16Array(C.GRID_COLS * C.GRID_ROWS),
-    new Int16Array(C.GRID_COLS * C.GRID_ROWS),
-    new Int16Array(C.GRID_COLS * C.GRID_ROWS)
-  ];
+  let navWalk = [new Uint8Array(1), new Uint8Array(1), new Uint8Array(1)];
+  let navDist = [new Int16Array(1), new Int16Array(1), new Int16Array(1)];
   let stairLinks = [];
 
   function makeWall(x, y, w, h, floor, heightZ = 22, kind = 'concrete') {
     const segs = [];
-    if (h > 18) {
-      const steps = Math.ceil(h / 16);
+    if (h > 28 && kind === 'concrete') {
+      const steps = Math.ceil(h / 28);
       const sh = h / steps;
-      for (let i = 0; i < steps; i++) {
-        segs.push({ x, y: y + i * sh, w, h: sh, floor, heightZ, kind });
-      }
+      for (let i = 0; i < steps; i++) segs.push({ x, y: y + i * sh, w, h: sh, floor, heightZ, kind });
     } else {
       segs.push({ x, y, w, h, floor, heightZ, kind });
     }
@@ -52,17 +55,46 @@
   function getOverclockPos(mapId = currentMapId) {
     if (mapId === 'bunker') return { x:400, y:270, floor:0 };
     if (mapId === 'outpost') return { x:400, y:212, floor:0 };
-    return { x:405, y:112, floor:0 };
+    return { x:830, y:760, floor:0 }; // Central Mall Atrium
   }
 
   function getSpawnBase(mapId = currentMapId) {
     if (mapId === 'bunker') return { x:400, y:302 };
     if (mapId === 'outpost') return { x:400, y:340 };
-    return { x:370, y:285 };
+    return { x:830, y:830 };
   }
 
   function getMaxFloors(mapId = currentMapId) {
     return mapId === 'bunker' ? 1 : (mapId === 'outpost' ? 2 : 3);
+  }
+
+  function getBlastDoorDefs(mapId = currentMapId) {
+    if (mapId !== 'city') return [];
+    return [
+      { id:'door_n', label:'NORTH DOOR', x:755,  y:310,  w:150, h:14,  floor:0, horizontal:true },
+      { id:'door_s', label:'SOUTH DOOR', x:755,  y:1176, w:150, h:14,  floor:0, horizontal:true },
+      { id:'door_w', label:'WEST DOOR',  x:340,  y:690,  w:14,  h:140, floor:0, horizontal:false },
+      { id:'door_e', label:'EAST DOOR',  x:1306, y:690,  w:14,  h:140, floor:0, horizontal:false }
+    ];
+  }
+
+  function getEmpDefs(mapId = currentMapId) {
+    if (mapId !== 'city') return [];
+    return [
+      { id:'emp_nw', x:240,  y:260,  floor:0 },
+      { id:'emp_ne', x:1420, y:260,  floor:0 },
+      { id:'emp_sw', x:240,  y:1250, floor:0 },
+      { id:'emp_se', x:1420, y:1250, floor:0 }
+    ];
+  }
+
+  function getChopperDropSpots(mapId = currentMapId) {
+    if (mapId === 'city') return [
+      { x:830,  y:760, floor:2, label:'HELIPAD ROOFTOP' },
+      { x:1585, y:610, floor:1, label:'EAST GUARDHOUSE ANNEX' }
+    ];
+    if (mapId === 'outpost') return [{ x:400, y:230, floor:1, label:'WATCHTOWER 2F' }];
+    return [{ x:400, y:215, floor:0, label:'CENTRAL HUB' }];
   }
 
   function isOnSlab(x, y, f, mapId = currentMapId) {
@@ -72,36 +104,45 @@
       return f === 1 && x >= WATCHTOWER.x && x <= WATCHTOWER.x + WATCHTOWER.w && y >= WATCHTOWER.y && y <= WATCHTOWER.y + WATCHTOWER.h;
     }
     if (f === 0) return true;
-    const inM = x >= MAIN_BLDG.x && x <= MAIN_BLDG.x + MAIN_BLDG.w && y >= MAIN_BLDG.y && y <= MAIN_BLDG.y + MAIN_BLDG.h;
+    const inM = x >= CITY_MAIN_BLDG.x && x <= CITY_MAIN_BLDG.x + CITY_MAIN_BLDG.w && y >= CITY_MAIN_BLDG.y && y <= CITY_MAIN_BLDG.y + CITY_MAIN_BLDG.h;
     if (f === 2) return inM;
-    return inM
-      || (x >= OUTPOST_BLDG.x && x <= OUTPOST_BLDG.x + OUTPOST_BLDG.w && y >= OUTPOST_BLDG.y && y <= OUTPOST_BLDG.y + OUTPOST_BLDG.h)
-      || (x >= SKYBRIDGE.x && x <= SKYBRIDGE.x + SKYBRIDGE.w && y >= SKYBRIDGE.y && y <= SKYBRIDGE.y + SKYBRIDGE.h);
+    // Floor 1: Mall Mezzanine (excluding central atrium hole), Skybridge, and East Guardhouse Annex
+    const inAtrium = x > CITY_ATRIUM_HOLE.x + 6 && x < CITY_ATRIUM_HOLE.x + CITY_ATRIUM_HOLE.w - 6 && y > CITY_ATRIUM_HOLE.y + 6 && y < CITY_ATRIUM_HOLE.y + CITY_ATRIUM_HOLE.h - 6;
+    const inAnnex = x >= CITY_OUTPOST_BLDG.x && x <= CITY_OUTPOST_BLDG.x + CITY_OUTPOST_BLDG.w && y >= CITY_OUTPOST_BLDG.y && y <= CITY_OUTPOST_BLDG.y + CITY_OUTPOST_BLDG.h;
+    const inBridge = x >= CITY_SKYBRIDGE.x && x <= CITY_SKYBRIDGE.x + CITY_SKYBRIDGE.w && y >= CITY_SKYBRIDGE.y && y <= CITY_SKYBRIDGE.y + CITY_SKYBRIDGE.h;
+    return (inM && !inAtrium) || inAnnex || inBridge;
   }
 
   function getZombieSpawns(mapId = currentMapId) {
     if (mapId === 'bunker') return [{x:84,y:92},{x:716,y:92},{x:84,y:448},{x:716,y:448},{x:400,y:78},{x:400,y:462}];
     if (mapId === 'outpost') return [{x:44,y:270},{x:756,y:270},{x:400,y:36},{x:400,y:504},{x:120,y:48},{x:680,y:492}];
-    return [{x:36,y:275},{x:36,y:380},{x:760,y:265},{x:760,y:395},{x:145,y:505},{x:615,y:505},{x:55,y:95},{x:740,y:95}];
+    return [
+      {x:80,y:150},{x:1000,y:60},{x:1920,y:150},{x:1920,y:750},
+      {x:1920,y:1360},{x:1000,y:1440},{x:80,y:1360},{x:80,y:750}
+    ];
   }
 
   function getBarrelSpots(mapId = currentMapId) {
     if (mapId === 'bunker') return [{x:255,y:215,floor:0},{x:545,y:215,floor:0},{x:255,y:325,floor:0},{x:545,y:325,floor:0},{x:400,y:105,floor:0},{x:400,y:435,floor:0}];
     if (mapId === 'outpost') return [{x:152,y:255,floor:0},{x:648,y:285,floor:0},{x:372,y:105,floor:0},{x:428,y:435,floor:0},{x:275,y:390,floor:0},{x:525,y:150,floor:0}];
-    return [{x:168,y:245,floor:0},{x:318,y:288,floor:0},{x:458,y:262,floor:0},{x:560,y:250,floor:0},{x:120,y:315,floor:0},{x:635,y:235,floor:0},{x:356,y:330,floor:0},{x:405,y:175,floor:0}];
+    return [
+      {x:540,y:190,floor:0},{x:1160,y:190,floor:0},{x:540,y:1310,floor:0},{x:1160,y:1310,floor:0},
+      {x:220,y:760,floor:0},{x:1410,y:580,floor:0},{x:1810,y:760,floor:0},{x:830,y:540,floor:0},
+      {x:600,y:960,floor:0},{x:1050,y:650,floor:1},{x:720,y:960,floor:2},{x:1080,y:900,floor:2}
+    ];
   }
 
   function getCrateSpots(mapId = currentMapId) {
     if (mapId === 'bunker') return [{x:400,y:215,floor:0},{x:210,y:270,floor:0},{x:590,y:270,floor:0},{x:400,y:95,floor:0},{x:400,y:445,floor:0},{x:115,y:105,floor:0},{x:685,y:105,floor:0}];
     if (mapId === 'outpost') return [{x:400,y:215,floor:1},{x:345,y:255,floor:1},{x:230,y:270,floor:0},{x:570,y:270,floor:0},{x:400,y:140,floor:0},{x:400,y:400,floor:0}];
-    return [{x:370,y:285,floor:1},{x:356,y:115,floor:2},{x:345,y:410,floor:1},{x:365,y:292,floor:0},{x:105,y:225,floor:0},{x:655,y:245,floor:0},{x:290,y:165,floor:1},{x:370,y:390,floor:0}];
+    return [
+      {x:830,y:990,floor:0},{x:580,y:760,floor:0},{x:1080,y:760,floor:0},
+      {x:200,y:500,floor:0},{x:1820,y:500,floor:0},{x:830,y:160,floor:0},{x:830,y:1350,floor:0},
+      {x:600,y:960,floor:1},{x:1585,y:610,floor:1},{x:830,y:760,floor:2}
+    ];
   }
 
-  function getDestructibleCrateSpots(mapId = currentMapId) {
-    if (mapId === 'bunker') return [{x:104,y:160,floor:0},{x:696,y:160,floor:0},{x:104,y:380,floor:0},{x:696,y:380,floor:0},{x:330,y:126,floor:0},{x:470,y:414,floor:0}];
-    if (mapId === 'outpost') return [{x:282,y:210,floor:0},{x:518,y:330,floor:0},{x:265,y:415,floor:0},{x:535,y:125,floor:0},{x:345,y:135,floor:0},{x:455,y:405,floor:0}];
-    return [{x:210,y:298,floor:0},{x:515,y:252,floor:0},{x:330,y:185,floor:0},{x:420,y:415,floor:0},{x:265,y:130,floor:1},{x:470,y:135,floor:2}];
-  }
+  function getDestructibleCrateSpots() { return []; }
 
   function getMapLamps(mapId = currentMapId) {
     if (mapId === 'bunker') {
@@ -123,21 +164,24 @@
       ];
     }
     return [
-      { x:185, y:220, floor:0, color:'rgba(255,195,105,0.18)', rad:42, phase:0.5, speed:6.0 },
-      { x:545, y:220, floor:0, color:'rgba(255,195,105,0.18)', rad:42, phase:2.1, speed:7.5 },
-      { x:245, y:348, floor:0, color:'rgba(145,205,255,0.16)', rad:38, phase:3.8, speed:8.8 }
+      { x:320,  y:290,  floor:0, color:'rgba(255,195,105,0.20)', rad:64, phase:0.5, speed:5.5 },
+      { x:1340, y:290,  floor:0, color:'rgba(255,195,105,0.20)', rad:64, phase:1.8, speed:6.5 },
+      { x:320,  y:1210, floor:0, color:'rgba(255,195,105,0.20)', rad:64, phase:2.9, speed:6.0 },
+      { x:1340, y:1210, floor:0, color:'rgba(255,195,105,0.20)', rad:64, phase:4.1, speed:7.0 },
+      { x:830,  y:760,  floor:0, color:'rgba(56,210,255,0.18)',  rad:68, phase:1.0, speed:4.2 },
+      { x:1395, y:745,  floor:1, color:'rgba(145,205,255,0.18)', rad:54, phase:3.3, speed:7.8 },
+      { x:830,  y:760,  floor:2, color:'rgba(255,212,71,0.18)',  rad:72, phase:2.2, speed:4.8 }
     ];
   }
 
   function isNearStair(x, y, floor) {
     for (const st of stairs) {
       if (floor !== st.floorLow && floor !== st.floorHigh) continue;
-      if (x >= st.x - 14 && x <= st.x + st.w + 14 && y >= st.y - 18 && y <= st.y + st.h + 18) return st;
+      if (x >= st.x - 16 && x <= st.x + st.w + 16 && y >= st.y - 20 && y <= st.y + st.h + 20) return st;
     }
     return null;
   }
 
-  // Returns the exact entrance waypoint & centerline exit for the nearest connecting staircase
   function getStairEntranceWaypoint(zx, zy, zFloor, tFloor) {
     if (zFloor === tFloor || stairs.length === 0) return null;
     const goingUp = zFloor < tFloor;
@@ -147,20 +191,20 @@
       if (goingUp && st.floorLow !== zFloor) continue;
       if (!goingUp && st.floorHigh !== zFloor) continue;
       const cx = st.x + st.w * 0.5;
-      const entryY = goingUp ? st.entryLowY + 8 : st.entryHighY - 8;
+      const entryY = goingUp ? st.entryLowY + 14 : st.entryHighY - 14;
       const d = Math.hypot(cx - zx, entryY - zy);
       if (d < bestD) { bestD = d; best = { st, cx, entryY }; }
     }
     if (!best) return null;
     const { st, cx, entryY } = best;
-    const onStair = zx >= st.x - 4 && zx <= st.x + st.w + 4 && zy >= st.y - 10 && zy <= st.y + st.h + 10;
-    const exitY = goingUp ? st.entryHighY - 14 : st.entryLowY + 14;
+    const onStair = zx >= st.x - 6 && zx <= st.x + st.w + 6 && zy >= st.y - 12 && zy <= st.y + st.h + 12;
+    const exitY = goingUp ? st.entryHighY - 18 : st.entryLowY + 18;
     return { stair: st, x: cx, y: entryY, exitY, onStair, dist: bestD };
   }
 
   function bakeGroundLayers(mapId) {
-    const bw = C.WORLD_W;
-    const bh = Math.ceil(C.WORLD_H * C.Y_SQUASH);
+    const bw = worldW;
+    const bh = Math.ceil(worldH * C.Y_SQUASH);
     const maxF = getMaxFloors(mapId);
 
     for (let f = 0; f < 3; f++) {
@@ -178,103 +222,122 @@
           g.fillStyle = '#20242d';
           for (let x = 80; x < 740; x += 36) g.fillRect(x, Math.round(40 * C.Y_SQUASH), 1, Math.round(460 * C.Y_SQUASH));
           for (let y = 76; y < 488; y += 36) g.fillRect(40, Math.round(y * C.Y_SQUASH), 720, 1);
-          g.fillStyle = 'rgba(56, 210, 255, 0.24)';
+          g.fillStyle = 'rgba(56,210,255,0.24)';
           g.fillRect(156, Math.round(269 * C.Y_SQUASH), 488, 2);
           g.fillRect(399, Math.round(92 * C.Y_SQUASH), 2, Math.round(356 * C.Y_SQUASH));
-          g.fillStyle = '#1a1e26';
-          for (const [gx, gy] of [[215,254],[545,254],[380,108],[380,418]]) {
-            const ry = Math.round(gy * C.Y_SQUASH);
-            g.fillRect(gx, ry, 40, 22);
-            g.fillStyle = '#2e3643';
-            for (let sx = gx + 3; sx < gx + 39; sx += 4) g.fillRect(sx, ry + 2, 2, 18);
-            g.fillStyle = '#1a1e26';
-          }
-          g.fillStyle = 'rgba(229,169,60,0.48)';
-          g.fillRect(368, Math.round(175 * C.Y_SQUASH), 64, 3);
-          g.fillRect(368, Math.round(362 * C.Y_SQUASH), 64, 3);
-          g.fillRect(300, Math.round(238 * C.Y_SQUASH), 3, Math.round(64 * C.Y_SQUASH));
-          g.fillRect(497, Math.round(238 * C.Y_SQUASH), 3, Math.round(64 * C.Y_SQUASH));
         } else if (mapId === 'outpost') {
           g.fillStyle = '#2b3d24'; g.fillRect(0, 0, bw, bh);
           for (let i = 0; i < 720; i++) {
-            const gx = (i * 197 + 13) % bw;
-            const gy = (i * 113 + 29) % bh;
             g.fillStyle = i % 3 === 0 ? '#354b2c' : i % 3 === 1 ? '#22321c' : '#3f5732';
-            g.fillRect(gx, gy, i % 4 === 0 ? 6 : 3, 2);
+            g.fillRect((i * 197 + 13) % bw, (i * 113 + 29) % bh, i % 4 === 0 ? 6 : 3, 2);
           }
           g.fillStyle = '#574b38';
           g.fillRect(50, Math.round(250 * C.Y_SQUASH), 700, Math.round(40 * C.Y_SQUASH));
           g.fillRect(380, Math.round(44 * C.Y_SQUASH), 40, Math.round(452 * C.Y_SQUASH));
-          g.fillStyle = '#3f3526';
-          g.fillRect(60, Math.round(258 * C.Y_SQUASH), 680, 2);
-          g.fillRect(60, Math.round(280 * C.Y_SQUASH), 680, 2);
-          for (let i = 0; i < 110; i++) {
-            g.fillRect((i * 89) % 660 + 70, Math.round((254 + (i * 17) % 32) * C.Y_SQUASH), 3, 2);
-          }
           g.fillStyle = '#393f4a';
           g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, Math.round(WATCHTOWER.h * C.Y_SQUASH));
-          g.fillStyle = '#2b303a';
-          for (let gx = WATCHTOWER.x + 20; gx < WATCHTOWER.x + WATCHTOWER.w; gx += 20) {
-            g.fillRect(gx, Math.round(WATCHTOWER.y * C.Y_SQUASH), 1, Math.round(WATCHTOWER.h * C.Y_SQUASH));
-          }
-          g.fillStyle = 'rgba(229,169,60,0.40)';
-          g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, 2);
-          g.fillRect(WATCHTOWER.x, Math.round((WATCHTOWER.y + WATCHTOWER.h) * C.Y_SQUASH) - 2, WATCHTOWER.w, 2);
         } else {
-          g.fillStyle = '#232830'; g.fillRect(0, 0, bw, bh);
-          g.fillStyle = '#3d424d';
-          g.fillRect(150, Math.round(40 * C.Y_SQUASH), 440, Math.round(202 * C.Y_SQUASH));
-          g.fillRect(220, Math.round(330 * C.Y_SQUASH), 300, Math.round(165 * C.Y_SQUASH));
-          g.fillStyle = '#1b1e25';
-          g.fillRect(0, Math.round(240 * C.Y_SQUASH), bw, Math.round(92 * C.Y_SQUASH));
-          g.fillStyle = '#525967';
-          g.fillRect(150, Math.round(238 * C.Y_SQUASH), 440, 2);
-          g.fillRect(220, Math.round(330 * C.Y_SQUASH), 300, 2);
-          g.fillStyle = 'rgba(8,10,14,0.38)';
-          g.fillRect(SKYBRIDGE.x, Math.round((SKYBRIDGE.y + 4) * C.Y_SQUASH), SKYBRIDGE.w, Math.round((SKYBRIDGE.h - 8) * C.Y_SQUASH));
+          // Ruined City 3F (2000 x 1500px) — 4-Lane Outer Street Loop + Precinct/Mall Atrium + Annex
+          g.fillStyle = '#181c23'; g.fillRect(0, 0, bw, bh); // Asphalt base
+
+          // 4-Lane Street dashed yellow dividers & crosswalks
           g.fillStyle = '#b58d38';
-          for (let x = 20; x < bw; x += 48) g.fillRect(x, Math.round(286 * C.Y_SQUASH), 22, 2);
-          g.fillStyle = '#12151a';
-          for (const [cx, cy] of [[110,275],[290,310],[470,260],[630,295],[80,190],[690,150]]) {
-            g.fillRect(cx, Math.round(cy * C.Y_SQUASH), 12, 1);
-            g.fillRect(cx + 8, Math.round(cy * C.Y_SQUASH) + 1, 7, 1);
+          for (let x = 40; x < 1960; x += 56) {
+            g.fillRect(x, Math.round(138 * C.Y_SQUASH), 26, 2);
+            g.fillRect(x, Math.round(1360 * C.Y_SQUASH), 26, 2);
           }
-          g.fillStyle = '#323742';
-          g.fillRect(MAIN_BLDG.x, Math.round(MAIN_BLDG.y * C.Y_SQUASH), MAIN_BLDG.w, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
-          g.fillStyle = '#292e38';
-          for (let gx = MAIN_BLDG.x + 24; gx < MAIN_BLDG.x + MAIN_BLDG.w; gx += 24) {
-            g.fillRect(gx, Math.round(MAIN_BLDG.y * C.Y_SQUASH), 1, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
+          for (let y = 140; y < 1360; y += 56) {
+            g.fillRect(140, Math.round(y * C.Y_SQUASH), 2, Math.round(26 * C.Y_SQUASH));
+            g.fillRect(1855, Math.round(y * C.Y_SQUASH), 2, Math.round(26 * C.Y_SQUASH));
           }
-          g.fillStyle = '#2d3542';
-          g.fillRect(OUTPOST_BLDG.x, Math.round(OUTPOST_BLDG.y * C.Y_SQUASH), OUTPOST_BLDG.w, Math.round(OUTPOST_BLDG.h * C.Y_SQUASH));
+          // Subtle white outer lane lines
+          g.fillStyle = 'rgba(220,230,240,0.22)';
+          g.fillRect(280, Math.round(70 * C.Y_SQUASH), 1440, 1);
+          g.fillRect(280, Math.round(210 * C.Y_SQUASH), 1440, 1);
+          g.fillRect(280, Math.round(1290 * C.Y_SQUASH), 1440, 1);
+          g.fillRect(280, Math.round(1430 * C.Y_SQUASH), 1440, 1);
+
+          // Sidewalks around Central Mall & East Guardhouse
+          g.fillStyle = '#3c424d';
+          g.fillRect(290, Math.round(260 * C.Y_SQUASH), 1080, Math.round(980 * C.Y_SQUASH));
+          g.fillRect(1430, Math.round(440 * C.Y_SQUASH), 310, Math.round(600 * C.Y_SQUASH));
+
+          //Mall Ground Atrium Tile Floor
+          g.fillStyle = '#2d333d';
+          g.fillRect(CITY_MAIN_BLDG.x, Math.round(CITY_MAIN_BLDG.y * C.Y_SQUASH), CITY_MAIN_BLDG.w, Math.round(CITY_MAIN_BLDG.h * C.Y_SQUASH));
+          g.fillStyle = '#242933';
+          for (let gx = CITY_MAIN_BLDG.x; gx < CITY_MAIN_BLDG.x + CITY_MAIN_BLDG.w; gx += 40) g.fillRect(gx, Math.round(CITY_MAIN_BLDG.y * C.Y_SQUASH), 1, Math.round(CITY_MAIN_BLDG.h * C.Y_SQUASH));
+          for (let gy = CITY_MAIN_BLDG.y; gy < CITY_MAIN_BLDG.y + CITY_MAIN_BLDG.h; gy += 40) g.fillRect(CITY_MAIN_BLDG.x, Math.round(gy * C.Y_SQUASH), CITY_MAIN_BLDG.w, 1);
+
+          // Central Atrium Caution Ring around Overclock Station
+          g.fillStyle = 'rgba(56,210,255,0.16)';
+          g.fillRect(745, Math.round(685 * C.Y_SQUASH), 170, Math.round(150 * C.Y_SQUASH));
+          g.strokeStyle = 'rgba(56,210,255,0.45)'; g.lineWidth = 2;
+          g.strokeRect(745, Math.round(685 * C.Y_SQUASH), 170, Math.round(150 * C.Y_SQUASH));
+
+          // Crosswalk hazard stripes at the 4 Blast Door entrances
+          g.fillStyle = 'rgba(242,155,41,0.34)';
+          g.fillRect(755, Math.round(280 * C.Y_SQUASH), 150, Math.round(30 * C.Y_SQUASH));
+          g.fillRect(755, Math.round(1190 * C.Y_SQUASH), 150, Math.round(30 * C.Y_SQUASH));
+          g.fillRect(306, Math.round(690 * C.Y_SQUASH), 34, Math.round(140 * C.Y_SQUASH));
+          g.fillRect(1320, Math.round(690 * C.Y_SQUASH), 34, Math.round(140 * C.Y_SQUASH));
+
+          // East Guardhouse Annex Floor
+          g.fillStyle = '#323b4a';
+          g.fillRect(CITY_OUTPOST_BLDG.x, Math.round(CITY_OUTPOST_BLDG.y * C.Y_SQUASH), CITY_OUTPOST_BLDG.w, Math.round(CITY_OUTPOST_BLDG.h * C.Y_SQUASH));
+          // Skybridge shadow on street below
+          g.fillStyle = 'rgba(0,0,0,0.45)';
+          g.fillRect(CITY_SKYBRIDGE.x, Math.round((CITY_SKYBRIDGE.y + 8) * C.Y_SQUASH), CITY_SKYBRIDGE.w, Math.round(CITY_SKYBRIDGE.h * C.Y_SQUASH));
+
+          // Cracks & debris speckles
+          g.fillStyle = '#111419';
+          for (let i = 0; i < 160; i++) {
+            g.fillRect((i * 223 + 37) % bw, Math.round(((i * 157 + 19) % worldH) * C.Y_SQUASH), 6 + (i % 7), 2);
+          }
         }
       } else if (mapId === 'outpost' && f === 1) {
         g.fillStyle = '#4c463c';
         g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, Math.round(WATCHTOWER.h * C.Y_SQUASH));
-        g.fillStyle = '#3a352d';
-        for (let y = WATCHTOWER.y + 8; y < WATCHTOWER.y + WATCHTOWER.h; y += 8) {
-          g.fillRect(WATCHTOWER.x, Math.round(y * C.Y_SQUASH), WATCHTOWER.w, 1);
-        }
         const st = TOWER_STAIRS[0];
         g.clearRect(st.x, Math.round(st.y * C.Y_SQUASH), st.w, Math.round(st.h * C.Y_SQUASH));
-      } else if (mapId === 'city') {
-        g.fillStyle = f === 1 ? '#444b59' : '#4e5666';
-        g.fillRect(MAIN_BLDG.x, Math.round(MAIN_BLDG.y * C.Y_SQUASH), MAIN_BLDG.w, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
-        const stM = f === 1 ? CITY_STAIRS[0] : CITY_STAIRS[1];
-        g.clearRect(stM.x, Math.round(stM.y * C.Y_SQUASH), stM.w, Math.round(stM.h * C.Y_SQUASH));
-        if (f === 1) {
-          g.fillStyle = '#535b6b';
-          g.fillRect(SKYBRIDGE.x, Math.round(SKYBRIDGE.y * C.Y_SQUASH), SKYBRIDGE.w, Math.round(SKYBRIDGE.h * C.Y_SQUASH));
-          g.fillStyle = '#3c4350';
-          for (let yy = SKYBRIDGE.y + 12; yy < SKYBRIDGE.y + SKYBRIDGE.h; yy += 14) {
-            g.fillRect(SKYBRIDGE.x, Math.round(yy * C.Y_SQUASH), SKYBRIDGE.w, 1);
-          }
-          g.fillStyle = '#404a5c';
-          g.fillRect(OUTPOST_BLDG.x, Math.round(OUTPOST_BLDG.y * C.Y_SQUASH), OUTPOST_BLDG.w, Math.round(OUTPOST_BLDG.h * C.Y_SQUASH));
-          const stO = CITY_STAIRS[2];
-          g.clearRect(stO.x, Math.round(stO.y * C.Y_SQUASH), stO.w, Math.round(stO.h * C.Y_SQUASH));
-        }
+      } else if (mapId === 'city' && f === 1) {
+        // Floor 1: U-Shaped Mezzanine Catwalk + Skybridge + East Guardhouse Annex F1
+        g.fillStyle = '#454e5e';
+        g.fillRect(CITY_MAIN_BLDG.x, Math.round(CITY_MAIN_BLDG.y * C.Y_SQUASH), CITY_MAIN_BLDG.w, Math.round(CITY_MAIN_BLDG.h * C.Y_SQUASH));
+        g.fillStyle = '#38404f';
+        for (let gx = CITY_MAIN_BLDG.x; gx < CITY_MAIN_BLDG.x + CITY_MAIN_BLDG.w; gx += 48) g.fillRect(gx, Math.round(CITY_MAIN_BLDG.y * C.Y_SQUASH), 1, Math.round(CITY_MAIN_BLDG.h * C.Y_SQUASH));
+        // Punch open Central Atrium overlook hole!
+        g.clearRect(CITY_ATRIUM_HOLE.x, Math.round(CITY_ATRIUM_HOLE.y * C.Y_SQUASH), CITY_ATRIUM_HOLE.w, Math.round(CITY_ATRIUM_HOLE.h * C.Y_SQUASH));
+        // Punch stair shafts
+        for (const st of CITY_STAIRS) if (st.floorHigh === 1) g.clearRect(st.x, Math.round(st.y * C.Y_SQUASH), st.w, Math.round(st.h * C.Y_SQUASH));
+        // Elevated Steel Skybridge
+        g.fillStyle = '#586478';
+        g.fillRect(CITY_SKYBRIDGE.x, Math.round(CITY_SKYBRIDGE.y * C.Y_SQUASH), CITY_SKYBRIDGE.w, Math.round(CITY_SKYBRIDGE.h * C.Y_SQUASH));
+        g.fillStyle = '#3d4654';
+        for (let xx = CITY_SKYBRIDGE.x + 12; xx < CITY_SKYBRIDGE.x + CITY_SKYBRIDGE.w; xx += 16) g.fillRect(xx, Math.round(CITY_SKYBRIDGE.y * C.Y_SQUASH), 2, Math.round(CITY_SKYBRIDGE.h * C.Y_SQUASH));
+        // Guardhouse F1
+        g.fillStyle = '#404b5e';
+        g.fillRect(CITY_OUTPOST_BLDG.x, Math.round(CITY_OUTPOST_BLDG.y * C.Y_SQUASH), CITY_OUTPOST_BLDG.w, Math.round(CITY_OUTPOST_BLDG.h * C.Y_SQUASH));
+        g.clearRect(CITY_STAIRS[4].x, Math.round(CITY_STAIRS[4].y * C.Y_SQUASH), CITY_STAIRS[4].w, Math.round(CITY_STAIRS[4].h * C.Y_SQUASH));
+      } else if (mapId === 'city' && f === 2) {
+        // Floor 2: Helipad Rooftop Overlook
+        g.fillStyle = '#4b5362';
+        g.fillRect(CITY_MAIN_BLDG.x, Math.round(CITY_MAIN_BLDG.y * C.Y_SQUASH), CITY_MAIN_BLDG.w, Math.round(CITY_MAIN_BLDG.h * C.Y_SQUASH));
+        g.fillStyle = '#3e4654';
+        for (let gy = CITY_MAIN_BLDG.y; gy < CITY_MAIN_BLDG.y + CITY_MAIN_BLDG.h; gy += 36) g.fillRect(CITY_MAIN_BLDG.x, Math.round(gy * C.Y_SQUASH), CITY_MAIN_BLDG.w, 1);
+        // Punch roof ramp openings
+        for (const st of CITY_STAIRS) if (st.floorHigh === 2) g.clearRect(st.x, Math.round(st.y * C.Y_SQUASH), st.w, Math.round(st.h * C.Y_SQUASH));
+        // Huge Painted Helipad Circle + Yellow 'H'
+        const hx = 830, hy = Math.round(760 * C.Y_SQUASH);
+        g.fillStyle = '#343a45'; g.beginPath(); g.ellipse(hx, hy, 130, Math.round(130 * C.Y_SQUASH), 0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#ffd447'; g.lineWidth = 6;
+        g.beginPath(); g.ellipse(hx, hy, 118, Math.round(118 * C.Y_SQUASH), 0, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = '#ffd447';
+        g.fillRect(hx - 40, hy - 42, 16, 84);
+        g.fillRect(hx + 24, hy - 42, 16, 84);
+        g.fillRect(hx - 24, hy - 8, 48, 16);
       }
+
       groundCaches[f] = cv;
     }
   }
@@ -283,8 +346,25 @@
     currentMapId = mapId || 'city';
     walls[0] = []; walls[1] = []; walls[2] = []; stairLinks = [];
 
+    if (currentMapId === 'city') {
+      worldW = 2000; worldH = 1500; gridSize = 24;
+      MAIN_BLDG = CITY_MAIN_BLDG; OUTPOST_BLDG = CITY_OUTPOST_BLDG; SKYBRIDGE = CITY_SKYBRIDGE;
+      stairs = CITY_STAIRS;
+    } else {
+      worldW = 800; worldH = 540; gridSize = 12;
+      MAIN_BLDG = { x:180, y:55, w:380, h:170 };
+      OUTPOST_BLDG = { x:240, y:345, w:260, h:130 };
+      SKYBRIDGE = { x:350, y:222, w:38, h:126 };
+      stairs = currentMapId === 'outpost' ? TOWER_STAIRS : [];
+    }
+
+    gridCols = Math.ceil(worldW / gridSize);
+    gridRows = Math.ceil(worldH / gridSize);
+    C.WORLD_W = worldW; C.WORLD_H = worldH; C.GRID_SIZE = gridSize; C.GRID_COLS = gridCols; C.GRID_ROWS = gridRows;
+    navWalk = [new Uint8Array(gridCols * gridRows), new Uint8Array(gridCols * gridRows), new Uint8Array(gridCols * gridRows)];
+    navDist = [new Int16Array(gridCols * gridRows), new Int16Array(gridCols * gridRows), new Int16Array(gridCols * gridRows)];
+
     if (currentMapId === 'bunker') {
-      stairs = [];
       walls[0].push(
         ...makeWall(40,40,720,12,0,26,'concrete'), ...makeWall(40,488,720,12,0,26,'concrete'),
         ...makeWall(40,52,12,436,0,26,'concrete'), ...makeWall(748,52,12,436,0,26,'concrete'),
@@ -296,24 +376,19 @@
         ...makeWall(170,405,18,18,0,26,'pillar'), ...makeWall(612,405,18,18,0,26,'pillar'),
         ...makeWall(140,210,12,120,0,26,'concrete'), ...makeWall(648,210,12,120,0,26,'concrete'),
         ...makeWall(235,248,10,44,0,9,'barrier'), ...makeWall(555,248,10,44,0,9,'barrier'),
-        ...makeWall(378,125,44,10,0,9,'barrier'), ...makeWall(378,405,44,10,0,9,'barrier'),
-        ...makeWall(215,140,42,10,0,9,'barrier'), ...makeWall(543,140,42,10,0,9,'barrier'),
-        ...makeWall(215,390,42,10,0,9,'barrier'), ...makeWall(543,390,42,10,0,9,'barrier')
+        ...makeWall(378,125,44,10,0,9,'barrier'), ...makeWall(378,405,44,10,0,9,'barrier')
       );
     } else if (currentMapId === 'outpost') {
-      stairs = TOWER_STAIRS;
       walls[0].push(
         ...makeWall(110,80,255,6,0,14,'fence'), ...makeWall(435,80,255,6,0,14,'fence'),
         ...makeWall(110,454,255,6,0,14,'fence'), ...makeWall(435,454,255,6,0,14,'fence'),
         ...makeWall(110,86,6,144,0,14,'fence'), ...makeWall(110,310,6,144,0,14,'fence'),
         ...makeWall(684,86,6,144,0,14,'fence'), ...makeWall(684,310,6,144,0,14,'fence'),
-        ...makeWall(178,150,56,24,0,16,'apc_wreck'),
-        ...makeWall(545,355,58,22,0,16,'mil_truck'),
+        ...makeWall(178,150,56,24,0,16,'apc_wreck'), ...makeWall(545,355,58,22,0,16,'mil_truck'),
         ...makeWall(210,375,44,18,0,13,'car_burned'),
         ...makeWall(215,318,44,10,0,9,'sandbag'), ...makeWall(540,210,44,10,0,9,'sandbag'),
         ...makeWall(66,130,22,16,0,8,'bush'), ...makeWall(70,400,24,18,0,8,'bush'),
         ...makeWall(710,120,24,18,0,8,'bush'), ...makeWall(708,392,22,16,0,8,'bush'),
-        ...makeWall(150,468,26,14,0,8,'bush'), ...makeWall(620,58,26,14,0,8,'bush'),
         ...makeWall(320,190,14,14,0,24,'pillar'), ...makeWall(466,190,14,14,0,24,'pillar'),
         ...makeWall(320,296,14,14,0,24,'pillar'), ...makeWall(466,296,14,14,0,24,'pillar'),
         ...makeWall(372,226,8,76,0,24,'concrete'), ...makeWall(420,226,8,76,0,24,'concrete')
@@ -326,99 +401,122 @@
         ...makeWall(374,300,52,6,1,9,'ledge')
       );
     } else {
-      stairs = CITY_STAIRS;
+      // ===== RUINED CITY 3F (2000 x 1500px) =====
+      // Outer 4-Lane Street Loop Cover (Burnt Buses, Police APCs, Jersey Barriers)
       walls[0].push(
-        ...makeWall(128,268,46,20,0,14,'car_police'), ...makeWall(575,290,46,20,0,14,'car_burned'),
-        ...makeWall(262,264,42,10,0,9,'sandbag'), ...makeWall(432,304,42,10,0,9,'sandbag'),
-        ...makeWall(78,175,44,10,0,9,'barrier'), ...makeWall(78,355,12,42,0,9,'sandbag'),
-        ...makeWall(675,170,44,10,0,9,'barrier'), ...makeWall(690,355,12,42,0,9,'sandbag'),
-        ...makeWall(102,95,22,18,0,10,'rubble'), ...makeWall(650,95,24,18,0,10,'rubble'),
-        ...makeWall(180,55,380,10,0,24,'concrete'), ...makeWall(180,65,10,160,0,24,'concrete'),
-        ...makeWall(550,65,10,78,0,24,'concrete'), ...makeWall(550,192,10,33,0,24,'concrete'),
-        ...makeWall(190,215,16,10,0,24,'concrete'), ...makeWall(246,215,79,10,0,24,'concrete'), ...makeWall(405,215,145,10,0,24,'concrete'),
-        ...makeWall(360,65,12,58,0,24,'concrete'), ...makeWall(295,128,16,14,0,24,'pillar'), ...makeWall(435,128,16,14,0,24,'pillar'),
-        ...makeWall(236,74,10,78,0,24,'concrete'), ...makeWall(190,70,46,10,0,24,'concrete'),
-        ...makeWall(240,345,85,10,0,24,'concrete'), ...makeWall(395,345,105,10,0,24,'concrete'),
-        ...makeWall(240,355,10,35,0,24,'concrete'), ...makeWall(240,430,10,45,0,24,'concrete'),
-        ...makeWall(490,355,10,35,0,24,'concrete'), ...makeWall(490,430,10,45,0,24,'concrete'), ...makeWall(250,465,240,10,0,24,'concrete'),
-        ...makeWall(310,405,42,12,0,11,'crate'), ...makeWall(436,362,10,80,0,24,'concrete'), ...makeWall(446,360,44,10,0,24,'concrete')
+        ...makeWall(540,96,118,32,0,18,'bus_burned'),   ...makeWall(1120,1360,118,32,0,18,'bus_burned'),
+        ...makeWall(82,470,32,96,0,18,'car_police'),    ...makeWall(1820,920,32,96,0,18,'car_police'),
+        ...makeWall(1280,104,72,30,0,18,'apc_wreck'),   ...makeWall(410,1340,72,30,0,18,'apc_wreck'),
+        ...makeWall(1775,320,76,30,0,18,'mil_truck'),   ...makeWall(170,990,56,22,0,13,'car_burned'),
+        ...makeWall(360,210,72,12,0,10,'barrier'),      ...makeWall(1060,210,72,12,0,10,'barrier'),
+        ...makeWall(360,1275,72,12,0,10,'barrier'),     ...makeWall(1060,1275,72,12,0,10,'barrier'),
+        ...makeWall(230,540,12,68,0,10,'barrier'),      ...makeWall(230,900,12,68,0,10,'barrier'),
+        ...makeWall(1760,540,12,68,0,10,'barrier'),     ...makeWall(1760,900,12,68,0,10,'barrier'),
+        // Precinct/Mall Outer Walls with 4 wide 150px Blast Door Entrances
+        ...makeWall(340,310,415,14,0,26,'concrete'),    ...makeWall(905,310,415,14,0,26,'concrete'),
+        ...makeWall(340,1176,415,14,0,26,'concrete'),   ...makeWall(905,1176,415,14,0,26,'concrete'),
+        ...makeWall(340,324,14,366,0,26,'concrete'),    ...makeWall(340,830,14,346,0,26,'concrete'),
+        ...makeWall(1306,324,14,366,0,26,'concrete'),   ...makeWall(1306,830,14,346,0,26,'concrete'),
+        // Mall Ground Atrium Pillars & Tactical Cover
+        ...makeWall(640,560,24,24,0,26,'pillar'),       ...makeWall(1000,560,24,24,0,26,'pillar'),
+        ...makeWall(640,940,24,24,0,26,'pillar'),       ...makeWall(1000,940,24,24,0,26,'pillar'),
+        ...makeWall(770,540,120,12,0,10,'sandbag'),     ...makeWall(770,960,120,12,0,10,'sandbag'),
+        // East Guardhouse Annex F0 Walls (with West & North open doorways)
+        ...makeWall(1470,480,230,14,0,26,'concrete'),   ...makeWall(1470,986,230,14,0,26,'concrete'),
+        ...makeWall(1686,494,14,492,0,26,'concrete'),   ...makeWall(1470,494,14,176,0,26,'concrete'),
+        ...makeWall(1470,830,14,156,0,26,'concrete'),
+        // Side rails framing West Escalator & East Ramp ground mouths
+        ...makeWall(376,410,14,225,0,24,'concrete'),    ...makeWall(540,410,14,225,0,24,'concrete'),
+        ...makeWall(1096,840,14,225,0,24,'concrete'),   ...makeWall(1260,840,14,225,0,24,'concrete')
       );
+
+      // Floor 1: Mezzanine Catwalk railings, Atrium Cutout Railings, Skybridge & Guardhouse F1
       walls[1].push(
-        ...makeWall(180,55,380,10,1,24,'concrete'), ...makeWall(180,65,10,160,1,24,'concrete'), ...makeWall(550,65,10,160,1,24,'concrete'),
-        ...makeWall(190,217,75,8,1,8,'ledge'), ...makeWall(265,219,85,6,1,5,'ledge_low'), ...makeWall(388,219,85,6,1,5,'ledge_low'), ...makeWall(473,217,77,8,1,8,'ledge'),
-        ...makeWall(358,65,12,48,1,24,'concrete'), ...makeWall(358,155,12,45,1,24,'concrete'), ...makeWall(290,160,28,12,1,9,'sandbag'), ...makeWall(420,100,22,14,1,11,'crate'),
-        ...makeWall(236,80,10,72,1,10,'ledge'), ...makeWall(190,150,56,8,1,10,'ledge'),
-        ...makeWall(494,70,10,82,1,24,'concrete'), ...makeWall(504,70,46,10,1,24,'concrete'),
-        ...makeWall(346,225,4,120,1,5,'ledge_low'), ...makeWall(388,225,4,120,1,5,'ledge_low'),
-        ...makeWall(240,345,55,8,1,8,'ledge'), ...makeWall(295,345,55,6,1,5,'ledge_low'), ...makeWall(388,345,56,6,1,5,'ledge_low'), ...makeWall(444,345,56,8,1,8,'ledge'),
-        ...makeWall(240,353,8,122,1,10,'ledge'), ...makeWall(492,353,8,122,1,10,'ledge'), ...makeWall(248,467,244,8,1,9,'ledge'),
-        ...makeWall(300,405,40,10,1,9,'sandbag'), ...makeWall(436,370,10,72,1,10,'ledge'), ...makeWall(436,440,56,8,1,10,'ledge')
+        ...makeWall(340,310,980,12,1,12,'ledge'),       ...makeWall(340,1178,980,12,1,12,'ledge'),
+        ...makeWall(340,322,12,856,1,12,'ledge'),       ...makeWall(1308,322,12,368,1,12,'ledge'),
+        ...makeWall(1308,800,12,378,1,12,'ledge'),
+        // Atrium overlook low ledges (can shoot down into F0!)
+        ...makeWall(690,680,280,8,1,6,'ledge_low'),     ...makeWall(690,862,280,8,1,6,'ledge_low'),
+        ...makeWall(690,688,8,174,1,6,'ledge_low'),     ...makeWall(962,688,8,174,1,6,'ledge_low'),
+        // Skybridge low steel rails
+        ...makeWall(1316,690,158,6,1,5,'ledge_low'),    ...makeWall(1316,794,158,6,1,5,'ledge_low'),
+        // East Guardhouse F1
+        ...makeWall(1470,480,230,10,1,12,'ledge'),      ...makeWall(1470,990,230,10,1,12,'ledge'),
+        ...makeWall(1690,490,10,500,1,12,'ledge'),      ...makeWall(1470,490,10,200,1,12,'ledge'),
+        ...makeWall(1470,800,10,190,1,12,'ledge'),      ...makeWall(1520,580,80,12,1,9,'sandbag')
       );
+
+      // Floor 2: Helipad Rooftop Overlook (+20% High Ground bonus!)
       walls[2].push(
-        ...makeWall(180,55,200,10,2,14,'concrete'), ...makeWall(380,55,180,8,2,8,'ledge'), ...makeWall(180,65,10,160,2,12,'ledge'), ...makeWall(550,65,10,160,2,9,'ledge'),
-        ...makeWall(190,217,130,8,2,7,'ledge'), ...makeWall(320,219,110,6,2,5,'ledge_low'), ...makeWall(430,217,120,8,2,7,'ledge'),
-        ...makeWall(250,78,26,20,2,14,'ac_unit'), ...makeWall(290,162,46,10,2,9,'sandbag'), ...makeWall(405,118,44,10,2,9,'sandbag'), ...makeWall(360,135,12,52,2,15,'concrete'),
-        ...makeWall(494,80,10,72,2,10,'ledge'), ...makeWall(494,150,56,8,2,10,'ledge')
+        ...makeWall(340,310,980,12,2,10,'ledge'),       ...makeWall(340,1178,980,12,2,10,'ledge'),
+        ...makeWall(340,322,12,856,2,10,'ledge'),       ...makeWall(1308,322,12,856,2,10,'ledge'),
+        // Crashed Medevac Helicopter Wreck (NE rooftop) + AC units & Sandbags
+        ...makeWall(1060,640,124,42,2,18,'heli_wreck'),
+        ...makeWall(430,740,48,34,2,16,'ac_unit'),      ...makeWall(430,960,48,34,2,16,'ac_unit'),
+        ...makeWall(700,980,110,12,2,9,'sandbag'),      ...makeWall(850,980,110,12,2,9,'sandbag'),
+        ...makeWall(560,720,12,100,2,9,'sandbag'),      ...makeWall(1140,940,72,12,2,9,'sandbag')
       );
     }
 
+    // Build Nav Walkability Grid
     const maxF = getMaxFloors(currentMapId);
     for (let f = 0; f < 3; f++) {
       navWalk[f].fill(0);
       if (f >= maxF) continue;
-      for (let r = 0; r < C.GRID_ROWS; r++) {
-        const cy = r * C.GRID_SIZE + C.GRID_SIZE * 0.5;
-        for (let c = 0; c < C.GRID_COLS; c++) {
-          const cx = c * C.GRID_SIZE + C.GRID_SIZE * 0.5;
-          let ok = cx > 8 && cx < C.WORLD_W - 8 && cy > 8 && cy < C.WORLD_H - 8 && isOnSlab(cx, cy, f, currentMapId);
+      for (let r = 0; r < gridRows; r++) {
+        const cy = r * gridSize + gridSize * 0.5;
+        for (let c = 0; c < gridCols; c++) {
+          const cx = c * gridSize + gridSize * 0.5;
+          let ok = cx > 12 && cx < worldW - 12 && cy > 12 && cy < worldH - 12 && isOnSlab(cx, cy, f, currentMapId);
           if (ok) {
             for (const w of walls[f]) {
               if (w.kind === 'bush') continue;
-              if (cx + 3 > w.x && cx - 3 < w.x + w.w && cy + 3 > w.y && cy - 3 < w.y + w.h) { ok = false; break; }
+              if (cx + 4 > w.x && cx - 4 < w.x + w.w && cy + 4 > w.y && cy - 4 < w.y + w.h) { ok = false; break; }
             }
           }
-          navWalk[f][r * C.GRID_COLS + c] = ok ? 1 : 0;
+          navWalk[f][r * gridCols + c] = ok ? 1 : 0;
         }
       }
     }
     for (const st of stairs) {
-      const cMin = Math.floor((st.x + 6) / C.GRID_SIZE), cMax = Math.floor((st.x + st.w - 6) / C.GRID_SIZE);
-      const rLow = Math.floor((st.entryLowY - 12) / C.GRID_SIZE);
-      const rMid = Math.floor(((st.entryLowY + st.entryHighY) * 0.5) / C.GRID_SIZE);
-      const rHigh = Math.floor((st.entryHighY + 10) / C.GRID_SIZE);
+      const cMin = Math.max(0, Math.floor((st.x + 8) / gridSize));
+      const cMax = Math.min(gridCols - 1, Math.floor((st.x + st.w - 8) / gridSize));
+      const rLow = Math.min(gridRows - 1, Math.floor((st.entryLowY - 8) / gridSize));
+      const rMid = Math.floor(((st.entryLowY + st.entryHighY) * 0.5) / gridSize);
+      const rHigh = Math.max(0, Math.floor((st.entryHighY + 8) / gridSize));
       for (let c = cMin; c <= cMax; c++) {
         for (let r = rHigh; r <= rLow; r++) {
-          navWalk[st.floorLow][r * C.GRID_COLS + c] = 1;
-          navWalk[st.floorHigh][r * C.GRID_COLS + c] = 1;
+          navWalk[st.floorLow][r * gridCols + c] = 1;
+          navWalk[st.floorHigh][r * gridCols + c] = 1;
         }
-        stairLinks.push({ fA: st.floorLow, idxA: rMid * C.GRID_COLS + c, fB: st.floorHigh, idxB: rHigh * C.GRID_COLS + c });
+        stairLinks.push({ fA: st.floorLow, idxA: rMid * gridCols + c, fB: st.floorHigh, idxB: rHigh * gridCols + c });
       }
     }
 
     bakeGroundLayers(currentMapId);
   }
 
-  const qFloor = new Uint8Array(12000), qIdx = new Int16Array(12000);
+  const qFloor = new Uint8Array(20000), qIdx = new Int16Array(20000);
   function rebuildFlowField(players) {
     for (let f = 0; f < 3; f++) navDist[f].fill(-1);
     let head = 0, tail = 0;
     for (const p of players) {
       if (p.dead || p.reconnecting) continue;
-      const c = Math.max(0, Math.min(C.GRID_COLS - 1, Math.floor(p.x / C.GRID_SIZE)));
-      const r = Math.max(0, Math.min(C.GRID_ROWS - 1, Math.floor(p.y / C.GRID_SIZE)));
-      const idx = r * C.GRID_COLS + c;
+      const c = Math.max(0, Math.min(gridCols - 1, Math.floor(p.x / gridSize)));
+      const r = Math.max(0, Math.min(gridRows - 1, Math.floor(p.y / gridSize)));
+      const idx = r * gridCols + c;
       if (navDist[p.floor][idx] === -1) {
         navDist[p.floor][idx] = 0;
         qFloor[tail] = p.floor; qIdx[tail] = idx; tail++;
       }
     }
-    while (head < tail) {
+    while (head < tail && tail < 19980) {
       const f = qFloor[head], idx = qIdx[head]; head++;
-      const d = navDist[f][idx], c = idx % C.GRID_COLS, r = (idx / C.GRID_COLS) | 0;
+      const d = navDist[f][idx], c = idx % gridCols, r = (idx / gridCols) | 0;
       for (let di = 0; di < 4; di++) {
         const nc = c + (di === 0 ? -1 : di === 1 ? 1 : 0), nr = r + (di === 2 ? -1 : di === 3 ? 1 : 0);
-        if (nc < 0 || nc >= C.GRID_COLS || nr < 0 || nr >= C.GRID_ROWS) continue;
-        const ni = nr * C.GRID_COLS + nc;
+        if (nc < 0 || nc >= gridCols || nr < 0 || nr >= gridRows) continue;
+        const ni = nr * gridCols + nc;
         if (navWalk[f][ni] && navDist[f][ni] === -1) { navDist[f][ni] = d + 1; qFloor[tail] = f; qIdx[tail] = ni; tail++; }
       }
       for (const lk of stairLinks) {
@@ -436,9 +534,9 @@
         return { dx: dx / m, dy: dy / m };
       }
     }
-    const c = Math.max(0, Math.min(C.GRID_COLS - 1, Math.floor(x / C.GRID_SIZE)));
-    const r = Math.max(0, Math.min(C.GRID_ROWS - 1, Math.floor(y / C.GRID_SIZE)));
-    const idx = r * C.GRID_COLS + c;
+    const c = Math.max(0, Math.min(gridCols - 1, Math.floor(x / gridSize)));
+    const r = Math.max(0, Math.min(gridRows - 1, Math.floor(y / gridSize)));
+    const idx = r * gridCols + c;
     for (const lk of stairLinks) {
       if (lk.fA === floor && lk.idxA === idx && navDist[lk.fB][lk.idxB] >= 0 && (navDist[floor][idx] < 0 || navDist[lk.fB][lk.idxB] < navDist[floor][idx])) return { dx:0, dy:-1 };
       if (lk.fB === floor && lk.idxB === idx && navDist[lk.fA][lk.idxA] >= 0 && (navDist[floor][idx] < 0 || navDist[lk.fA][lk.idxA] < navDist[floor][idx])) return { dx:0, dy:1 };
@@ -448,10 +546,10 @@
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
       if (!dr && !dc) continue;
       const nc = c + dc, nr = r + dr;
-      if (nc < 0 || nc >= C.GRID_COLS || nr < 0 || nr >= C.GRID_ROWS) continue;
-      if (dc && dr && (!navWalk[floor][r * C.GRID_COLS + nc] || !navWalk[floor][nr * C.GRID_COLS + c])) continue;
-      const nd = navDist[floor][nr * C.GRID_COLS + nc];
-      if (nd >= 0 && nd < bestD) { bestD = nd; bdx = (nc * C.GRID_SIZE + C.GRID_SIZE * 0.5) - x; bdy = (nr * C.GRID_SIZE + C.GRID_SIZE * 0.5) - y; }
+      if (nc < 0 || nc >= gridCols || nr < 0 || nr >= gridRows) continue;
+      if (dc && dr && (!navWalk[floor][r * gridCols + nc] || !navWalk[floor][nr * gridCols + c])) continue;
+      const nd = navDist[floor][nr * gridCols + nc];
+      if (nd >= 0 && nd < bestD) { bestD = nd; bdx = (nc * gridSize + gridSize * 0.5) - x; bdy = (nr * gridSize + gridSize * 0.5) - y; }
     }
     const m = Math.hypot(bdx, bdy);
     return m > 0.01 ? { dx: bdx / m, dy: bdy / m } : null;
@@ -471,13 +569,12 @@
 
   function resolveCollisions(e, rad, state) {
     let hit = false;
-    // Boss Stair Clearance: shrink effective wall-collision radius specifically inside/entering stair zones
     const nearSt = isNearStair(e.x, e.y, e.floor);
-    const isBossLike = !!(e._isBoss || rad >= 11);
-    const wallRad = (isBossLike && nearSt) ? Math.min(rad, 5.5) : rad;
+    const isBig = !!(e._isBoss || e._isMech || rad >= 11);
+    const wallRad = (isBig && nearSt) ? Math.min(rad, 8) : rad;
 
-    e.x = Math.max(wallRad + 4, Math.min(C.WORLD_W - wallRad - 4, e.x));
-    e.y = Math.max(wallRad + 4, Math.min(C.WORLD_H - wallRad - 4, e.y));
+    e.x = Math.max(wallRad + 4, Math.min(worldW - wallRad - 4, e.x));
+    e.y = Math.max(wallRad + 4, Math.min(worldH - wallRad - 4, e.y));
     if (currentMapId === 'bunker') {
       e.x = Math.max(52 + wallRad, Math.min(748 - wallRad, e.x));
       e.y = Math.max(52 + wallRad, Math.min(488 - wallRad, e.y));
@@ -485,6 +582,14 @@
     for (const w of walls[e.floor] || []) {
       if (w.kind === 'bush') continue;
       if (circleRectPush(e, w.x, w.y, w.w, w.h, wallRad)) hit = true;
+    }
+    // Closed Steel Blast Doors block entities until destroyed
+    if (state && state.blastDoors) {
+      for (const d of state.blastDoors) {
+        if (d.floor !== e.floor || d.hp <= 0) continue;
+        // Allow players to pass slightly closer or block them too? Keep solid tactical shutter!
+        if (!e.slots && circleRectPush(e, d.x, d.y, d.w, d.h, wallRad)) hit = true;
+      }
     }
     if (state && state.barrels) {
       for (const br of state.barrels) {
@@ -496,12 +601,6 @@
         }
       }
     }
-    if (state && state.destructibleCrates && !e._crushCrates) {
-      for (const dc of state.destructibleCrates) {
-        if (dc.floor !== e.floor || dc.hp <= 0) continue;
-        if (circleRectPush(e, dc.x - 6, dc.y - 5, 12, 10, wallRad)) hit = true;
-      }
-    }
     const oc = getOverclockPos(currentMapId);
     if (e.floor === oc.floor) {
       const dx = e.x - oc.x, dy = e.y - oc.y, md = wallRad + 7, d2 = dx * dx + dy * dy;
@@ -511,14 +610,19 @@
       }
     }
     if (currentMapId === 'city' && e.floor > 0 && !isOnSlab(e.x, e.y, e.floor, 'city')) {
-      if (e.floor === 1 && e.y > 224 && e.y < 346) {
-        e.x = Math.max(SKYBRIDGE.x + 5, Math.min(SKYBRIDGE.x + SKYBRIDGE.w - 5, e.x));
-      } else if (e.floor === 1 && e.y >= OUTPOST_BLDG.y - 6) {
-        e.x = Math.max(OUTPOST_BLDG.x + 10, Math.min(OUTPOST_BLDG.x + OUTPOST_BLDG.w - 10, e.x));
-        e.y = Math.max(OUTPOST_BLDG.y + 10, Math.min(OUTPOST_BLDG.y + OUTPOST_BLDG.h - 10, e.y));
-      } else if (e.y < MAIN_BLDG.y + MAIN_BLDG.h + 6) {
-        e.x = Math.max(MAIN_BLDG.x + 10, Math.min(MAIN_BLDG.x + MAIN_BLDG.w - 10, e.x));
-        e.y = Math.max(MAIN_BLDG.y + 10, Math.min(MAIN_BLDG.y + MAIN_BLDG.h - 10, e.y));
+      if (e.floor === 1) {
+        if (e.x >= CITY_SKYBRIDGE.x - 10 && e.x <= CITY_SKYBRIDGE.x + CITY_SKYBRIDGE.w + 10 && e.y >= CITY_SKYBRIDGE.y - 6 && e.y <= CITY_SKYBRIDGE.y + CITY_SKYBRIDGE.h + 6) {
+          e.y = Math.max(CITY_SKYBRIDGE.y + 8, Math.min(CITY_SKYBRIDGE.y + CITY_SKYBRIDGE.h - 8, e.y));
+        } else if (e.x >= CITY_OUTPOST_BLDG.x - 8) {
+          e.x = Math.max(CITY_OUTPOST_BLDG.x + 12, Math.min(CITY_OUTPOST_BLDG.x + CITY_OUTPOST_BLDG.w - 12, e.x));
+          e.y = Math.max(CITY_OUTPOST_BLDG.y + 12, Math.min(CITY_OUTPOST_BLDG.y + CITY_OUTPOST_BLDG.h - 12, e.y));
+        } else {
+          e.x = Math.max(CITY_MAIN_BLDG.x + 12, Math.min(CITY_MAIN_BLDG.x + CITY_MAIN_BLDG.w - 12, e.x));
+          e.y = Math.max(CITY_MAIN_BLDG.y + 12, Math.min(CITY_MAIN_BLDG.y + CITY_MAIN_BLDG.h - 12, e.y));
+        }
+      } else {
+        e.x = Math.max(CITY_MAIN_BLDG.x + 12, Math.min(CITY_MAIN_BLDG.x + CITY_MAIN_BLDG.w - 12, e.x));
+        e.y = Math.max(CITY_MAIN_BLDG.y + 12, Math.min(CITY_MAIN_BLDG.y + CITY_MAIN_BLDG.h - 12, e.y));
       }
     } else if (currentMapId === 'outpost' && e.floor === 1) {
       e.x = Math.max(WATCHTOWER.x + 8, Math.min(WATCHTOWER.x + WATCHTOWER.w - 8, e.x));
@@ -528,7 +632,7 @@
     let onSt = false;
     for (const st of stairs) {
       if (e.floor !== st.floorLow && e.floor !== st.floorHigh) continue;
-      if (e.x >= st.x && e.x <= st.x + st.w && e.y >= st.y - 4 && e.y <= st.y + st.h + 4) {
+      if (e.x >= st.x && e.x <= st.x + st.w && e.y >= st.y - 6 && e.y <= st.y + st.h + 6) {
         onSt = true;
         const t = Math.max(0, Math.min(1, (st.entryLowY - e.y) / (st.entryLowY - st.entryHighY)));
         e.z = (st.floorLow + t) * C.FLOOR_HEIGHT;
@@ -542,23 +646,22 @@
   }
 
   function findSafeTeleportSpot(tx, ty, floor, rad, state) {
-    const radii = [56, 42, 72, 28];
+    const radii = [70, 52, 90, 36];
     const oc = getOverclockPos(currentMapId);
     for (const dist of radii) {
       for (let i = 0; i < 12; i++) {
         const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
-        const nx = tx + Math.cos(ang) * dist;
-        const ny = ty + Math.sin(ang) * dist;
+        const nx = tx + Math.cos(ang) * dist, ny = ty + Math.sin(ang) * dist;
         if (!isOnSlab(nx, ny, floor, currentMapId)) continue;
-        if (nx < rad + 10 || nx > C.WORLD_W - rad - 10 || ny < rad + 10 || ny > C.WORLD_H - rad - 10) continue;
+        if (nx < rad + 12 || nx > worldW - rad - 12 || ny < rad + 12 || ny > worldH - rad - 12) continue;
         let blocked = false;
         for (const w of walls[floor] || []) {
           if (w.kind === 'bush') continue;
           if (nx + rad > w.x && nx - rad < w.x + w.w && ny + rad > w.y && ny - rad < w.y + w.h) { blocked = true; break; }
         }
         if (blocked) continue;
-        if (floor === oc.floor && Math.hypot(nx - oc.x, ny - oc.y) < rad + 10) continue;
-        if (state && state.barrels && state.barrels.some(b => !b.dead && b.floor === floor && Math.hypot(nx - b.x, ny - b.y) < rad + 8)) continue;
+        if (floor === oc.floor && Math.hypot(nx - oc.x, ny - oc.y) < rad + 14) continue;
+        if (state && state.barrels && state.barrels.some(b => !b.dead && b.floor === floor && Math.hypot(nx - b.x, ny - b.y) < rad + 10)) continue;
         return { x: nx, y: ny };
       }
     }
@@ -595,11 +698,17 @@
   load('city');
 
   DS.map = {
-    MAIN_BLDG, OUTPOST_BLDG, SKYBRIDGE, WATCHTOWER,
+    get MAIN_BLDG() { return MAIN_BLDG; },
+    get OUTPOST_BLDG() { return OUTPOST_BLDG; },
+    get SKYBRIDGE() { return SKYBRIDGE; },
+    CITY_MAIN_BLDG, CITY_OUTPOST_BLDG, CITY_SKYBRIDGE, CITY_ATRIUM_HOLE, WATCHTOWER,
+    get width() { return worldW; },
+    get height() { return worldH; },
     get walls() { return walls; },
     get stairs() { return stairs; },
     get groundCaches() { return groundCaches; },
     load, getOverclockPos, getSpawnBase, getMaxFloors,
+    getBlastDoorDefs, getEmpDefs, getChopperDropSpots,
     isOnSlab, isPassThroughWall, isNearStair, getStairEntranceWaypoint,
     getZombieSpawns, getBarrelSpots,
     getCrateSpots, getDestructibleCrateSpots, getMapLamps,
