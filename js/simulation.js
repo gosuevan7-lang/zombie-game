@@ -4,7 +4,6 @@
   const DS = window.DS;
   const C = DS.CONST;
 
-  // Pooled particles & floating damage numbers (Zero GC spikes on mobile!)
   const MAX_PARTICLES = 220;
   const MAX_DMGNUMS = 48;
   const particlePool = Array.from({ length: MAX_PARTICLES }, () => ({ active:false, x:0, y:0, z:0, vx:0, vy:0, vz:0, life:0, color:'#fff', size:1 }));
@@ -17,47 +16,60 @@
     particles: particlePool, dmgNums: dmgNumPool,
     casings:[], decals:[], shockwaves:[], muzzleFlashes:[],
     beams:[], explosions:[], explosionLights:[], rainDrops:[],
-    bannerTimer:0, mouseActive:false
+    bannerTimer:0, mouseActive:false, spectatingName:''
   };
 
-  function makePlayer(id, name, classId, idx = 0, mapId = 'city') {
+  function makePlayer(id, name, classId, idx = 0, mapId = 'city', perks = null) {
     const cls = DS.CLASSES[classId] || DS.CLASSES.assault;
     const pri = DS.WEAPONS[cls.primaryKey];
     const sec = DS.WEAPONS[cls.secondaryKey];
     const base = DS.map.getSpawnBase(mapId);
     const off = [[-16,0],[16,0],[-16,20],[16,20]][idx % 4];
+    const pb = DS.computePerkBonuses ? DS.computePerkBonuses(perks || {}) : { hpBonus:0, armorBonus:0, speedMult:1, reloadMult:1, startCoins:0, extraNades:0 };
+    const maxHp = cls.maxHp + pb.hpBonus;
+    const maxArmor = cls.maxArmor + pb.armorBonus;
+    const maxNades = 3 + pb.extraNades;
     return {
       id, name:(name || `SOLDIER-${id}`).slice(0, 12), classId:cls.id,
       x:base.x + off[0], y:base.y + off[1], z:0, floor:0, vx:0, vy:0,
+      targetX:base.x + off[0], targetY:base.y + off[1], targetZ:0, targetAngle:-Math.PI / 2,
       legsAngle:-Math.PI / 2, aimAngle:-Math.PI / 2, upperAngle:-Math.PI / 2,
       leanX:0, leanY:0, stridePhase:0,
-      hp:cls.maxHp, maxHp:cls.maxHp, armor:cls.maxArmor, maxArmor:cls.maxArmor,
+      hp:maxHp, maxHp, armor:maxArmor, maxArmor,
+      speed:Math.round(cls.speed * pb.speedMult),
+      reloadMult:cls.reloadMult * pb.reloadMult,
       slots:[
         { key:pri.key, ammo:pri.magSize, tier:0 },
         { key:sec.key, ammo:sec.magSize, tier:0 }
       ],
-      activeSlot:0, coins:0, candles:0,
-      nades:3, maxNades:3, nadeRegen:0,
+      activeSlot:0, coins:pb.startCoins, candles:0,
+      nades:maxNades, maxNades, nadeRegen:0,
       combo:0, comboTimer:0,
-      reloading:false, reloadTimer:0, fireTimer:0, skillCd:0, buffTimer:0,
+      reloading:false, reloadTimer:0, fireTimer:0, clientFireCd:0, skillCd:0, buffTimer:0,
       hitFlash:0, invuln:0, downed:false, bleedTimer:0, reviveProgress:0, dead:false,
-      kills:0, damageDealt:0
+      justRespawned:false, kills:0, damageDealt:0
     };
   }
 
-  function createInitialState(roster, mapId = 'city') {
+  function createInitialState(roster, mapId = 'city', difficulty = 'normal') {
+    const diff = DS.DIFFICULTIES[difficulty] || DS.DIFFICULTIES.normal;
     return {
-      mapId, tick:0, time:0, wave:1, waveState:'intermission', waveTimer:1.5,
-      zombiesToSpawn:0, spawnTimer:0, crateSpawnTimer:8, candleSpawnTimer:12, nextId:10,
-      players: roster.map((r, i) => makePlayer(r.id, r.name, r.classId, i, mapId)),
+      mapId, difficulty:diff.id, maxWaves:diff.waves,
+      tick:0, time:0, wave:1, waveState:'intermission', waveTimer:1.5,
+      zombiesToSpawn:0, spawnTimer:0, formationCounter:0, crateSpawnTimer:8, candleSpawnTimer:12, nextId:10,
+      creditsAwarded:false,
+      players: roster.map((r, i) => makePlayer(
+        r.id, r.name, r.classId, i, mapId,
+        r.perks || ((r.id === 1 && DS.storage && DS.storage.getPerks) ? DS.storage.getPerks() : null)
+      )),
       turrets:[], medStations:[], zombies:[], bullets:[], grenades:[],
-      enemyProjectiles:[], acidPools:[], mortars:[], barrels:[], pickups:[],
+      enemyProjectiles:[], acidPools:[], mortars:[], barrels:[], destructibleCrates:[], pickups:[],
       coins:[], braziers:[], candles:[], pings:[],
-      stats:{ kills:0, damageDealt:0, shotsFired:0 }
+      stats:{ kills:0, damageDealt:0, shotsFired:0, bossesKilled:0 }
     };
   }
 
-  DS.state = createInitialState([{ id:1, name:DS.storage.getCallsign(), classId:'assault' }], 'city');
+  DS.state = createInitialState([{ id:1, name:DS.storage.getCallsign(), classId:'assault' }], 'city', 'normal');
 
   function getActiveSlot(p) { return p.slots[p.activeSlot] || p.slots[0]; }
   function lerpAngle(a, b, t) { return a + (((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * t; }
@@ -77,10 +89,7 @@
   }
 
   function spawnDmgNum(x, y, z, text, color = '#ffe07d') {
-    if (DS.settings.gfxMode === 'phone') {
-      // Keep only critical/coin numbers on Phone 60FPS mode
-      if (color === '#ffffff') return;
-    }
+    if (DS.settings.gfxMode === 'phone' && color === '#ffffff') return;
     for (let i = 0; i < MAX_DMGNUMS; i++) {
       const d = dmgNumPool[i];
       if (d.active) continue;
@@ -98,7 +107,9 @@
 
   function emitFx(ev) {
     handleFx(ev);
-    if (DS.net && DS.net.mode === 'host') DS.net.pendingEvents.push(ev);
+    if (DS.net && DS.net.mode === 'host') {
+      if (ev.k !== 'burst' && ev.k !== 'dmg' && ev.k !== 'flash') DS.net.pendingEvents.push(ev);
+    }
   }
 
   function handleFx(ev) {
@@ -120,12 +131,19 @@
         DS.fx.decals.push({ x:ev.x, y:ev.y, z:ev.f * C.FLOOR_HEIGHT, floor:ev.f, r:15, color:'rgba(20,18,18,0.68)' });
       }
     } else if (ev.k === 'beam') {
-      DS.fx.beams.push({ x1:ev.x1, y1:ev.y1, z1:ev.z1, x2:ev.x2, y2:ev.y2, z2:ev.z2, life:0.14, maxLife:0.14, color:ev.c });
+      DS.fx.beams.push({ x1:ev.x1, y1:ev.y1, z1:ev.z1, x2:ev.x2, y2:ev.y2, z2:ev.z2, life:0.16, maxLife:0.16, color:ev.c });
       DS.fx.shake = Math.max(DS.fx.shake, 2.0);
     } else if (ev.k === 'flash') {
       DS.fx.muzzleFlashes.push({ x:ev.x, y:ev.y, z:ev.z, floor:ev.f, life:0.055, color:ev.c });
     } else if (ev.k === 'end') {
-      DS.ui.showEndScreen(ev.victory, ev.players);
+      const S = DS.state;
+      let earned = 0;
+      if (DS.calcMatchCredits && DS.storage.addCredits) {
+        const wc = ev.victory ? S.wave : Math.max(0, S.wave - 1);
+        earned = DS.calcMatchCredits(wc, S.stats.kills, S.stats.bossesKilled || 0, ev.victory, S.difficulty);
+        if (!S.creditsAwarded) { S.creditsAwarded = true; DS.storage.addCredits(earned); }
+      }
+      DS.ui.showEndScreen(ev.victory, ev.players, earned);
     }
   }
 
@@ -134,7 +152,24 @@
     return p && !p.dead && !p.downed && p.floor === oc.floor && Math.hypot(p.x - oc.x, p.y - oc.y) <= 29;
   }
 
+  function fuseWeapons(p) {
+    if (!isNearOverclock(p) || !p.slots[0] || !p.slots[1]) return;
+    if ((p.slots[0].tier || 0) < 3 || (p.slots[1].tier || 0) < 3) return;
+    const recipe = DS.findFusionRecipe(p.slots[0].key, p.slots[1].key);
+    if (!recipe) return;
+    const mythicWep = DS.WEAPONS[recipe.out];
+    p.slots[0] = { key:mythicWep.key, ammo:mythicWep.magSize, tier:3 };
+    p.slots[1] = null;
+    p.activeSlot = 0; p.reloading = false; p.reloadTimer = 0;
+    DS.audio.play('mythic', true);
+    emitFx({ k:'shock', x:p.x, y:p.y, z:p.z, f:p.floor, maxR:75, c:'#d96bff' });
+    emitFx({ k:'burst', x:p.x, y:p.y, z:p.z + 6, c:'#ffd447', n:18, s:65 });
+    emitFx({ k:'banner', t:`✦ EVOLVED: ${mythicWep.name}!` });
+    if (p.id === DS.net.localPlayerId) DS.ui.refreshOverclockIfOpen();
+  }
+
   function swapSlot(p, targetSlot = -1) {
+    if (targetSlot === 99) { fuseWeapons(p); return; }
     if (!p || p.dead || p.downed) return;
     const next = targetSlot >= 0 ? targetSlot : (p.activeSlot === 0 ? 1 : 0);
     if (!p.slots[next] || next === p.activeSlot) return;
@@ -147,27 +182,28 @@
 
   function triggerReload(p) {
     if (!p || p.dead || p.downed || p.reloading) return;
-    const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId);
+    const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
     if (sl.ammo >= eff.magSize) return;
     p.reloading = true; p.reloadTimer = eff.reloadTime;
     DS.audio.play('reload', true);
   }
 
-  // Overclock Upgrade: +DMG, +ROF, +20% Mag Size per tier, AND instant mag refill!
   function upgradeWeapon(p) {
     if (!isNearOverclock(p)) return;
-    const sl = getActiveSlot(p), curT = sl.tier || 0;
+    const sl = getActiveSlot(p), base = DS.WEAPONS[sl.key];
+    if (base && base.mythic) return;
+    const curT = sl.tier || 0;
     if (curT >= 3) return;
     const next = DS.OVERCLOCK_TIERS[curT + 1];
     if (p.coins < next.cost) return;
     p.coins -= next.cost;
     sl.tier = curT + 1;
-    const eff = DS.getEffectiveWeapon(sl, p.classId);
-    sl.ammo = eff.magSize; // Instant magazine refill!
+    const eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
+    sl.ammo = eff.magSize;
     p.reloading = false; p.reloadTimer = 0;
     DS.audio.play('overclock', true);
     emitFx({ k:'burst', x:p.x, y:p.y, z:p.z + 6, c:next.tracer, n:14, s:50 });
-    emitFx({ k:'dmg', x:p.x, y:p.y, z:p.z + 6, t:`T${sl.tier} MAX MAG ${eff.magSize}!`, c:next.tracer });
+    emitFx({ k:'dmg', x:p.x, y:p.y, z:p.z + 6, t:`T${sl.tier} MAG ${eff.magSize}!`, c:next.tracer });
     if (p.id === DS.net.localPlayerId) DS.ui.refreshOverclockIfOpen();
   }
 
@@ -244,19 +280,20 @@
   }
 
   function setupMapObjects(mapId) {
-    DS.state.braziers = []; DS.state.candles = []; DS.state.barrels = []; DS.state.coins = []; DS.state.pings = []; DS.state.grenades = [];
+    DS.state.braziers = []; DS.state.candles = []; DS.state.barrels = []; DS.state.destructibleCrates = [];
+    DS.state.coins = []; DS.state.pings = []; DS.state.grenades = [];
     if (mapId === 'bunker') {
       for (const b of [{x:285,y:270},{x:515,y:270},{x:400,y:160},{x:400,y:380},{x:160,y:270}]) {
         DS.state.braziers.push({ id:DS.state.nextId++, x:b.x, y:b.y, floor:0, litTimer:0 });
       }
       DS.state.pickups.push({ id:DS.state.nextId++, type:'weapon_crate', weaponKey:'flamethrower', x:345, y:270, z:0, floor:0, bob:0, ttl:120, maxTtl:120 });
     } else if (mapId === 'outpost') {
-      // Pre-lit breach fire barrels on Overgrown Outpost for gritty vibe
       for (const b of [{x:132,y:230},{x:668,y:310},{x:365,y:88},{x:435,y:452}]) {
         DS.state.braziers.push({ id:DS.state.nextId++, x:b.x, y:b.y, floor:0, litTimer:999 });
       }
     }
     spawnBarrels();
+    spawnDestructibleCrates();
   }
 
   function spawnBarrels() {
@@ -264,6 +301,37 @@
     for (const s of DS.map.getBarrelSpots(DS.state.mapId)) {
       if (!DS.state.barrels.some(b => !b.dead && !b.exploded && Math.hypot(b.x - s.x, b.y - s.y) < 18)) {
         DS.state.barrels.push({ id:DS.state.nextId++, x:s.x, y:s.y, z:s.floor * C.FLOOR_HEIGHT, floor:s.floor, hp:20, dead:false, exploded:false });
+      }
+    }
+  }
+
+  function spawnDestructibleCrates() {
+    if (!DS.map.getDestructibleCrateSpots) return;
+    const spots = DS.map.getDestructibleCrateSpots(DS.state.mapId);
+    for (const s of spots) {
+      if (!DS.state.destructibleCrates.some(dc => dc.hp > 0 && dc.floor === s.floor && Math.hypot(dc.x - s.x, dc.y - s.y) < 18)) {
+        DS.state.destructibleCrates.push({ id:DS.state.nextId++, x:s.x, y:s.y, z:s.floor * C.FLOOR_HEIGHT, floor:s.floor, hp:45, maxHp:45, hitFlash:0 });
+      }
+    }
+  }
+
+  function damageCrate(dc, dmg) {
+    if (!dc || dc.hp <= 0) return;
+    dc.hp -= dmg;
+    dc.hitFlash = 0.08;
+    emitFx({ k:'burst', x:dc.x, y:dc.y, z:dc.z + 4, c:'#a67c52', n:3, s:32 });
+    if (dc.hp <= 0) {
+      DS.audio.play('crate_break', true);
+      emitFx({ k:'burst', x:dc.x, y:dc.y, z:dc.z + 4, c:'#c99e6b', n:9, s:52 });
+      const roll = Math.random();
+      if (DS.state.mapId === 'bunker' && roll < 0.22) {
+        DS.state.pickups.push({ id:DS.state.nextId++, type:'candle', x:dc.x, y:dc.y, z:dc.z, floor:dc.floor, bob:0, ttl:60, maxTtl:60 });
+      } else if (roll < 0.24) {
+        DS.state.pickups.push({ id:DS.state.nextId++, type:'medkit', x:dc.x, y:dc.y, z:dc.z, floor:dc.floor, bob:0, ttl:45, maxTtl:45 });
+      } else {
+        const val = Math.random() < 0.4 ? 25 : 15;
+        while (DS.state.coins.length >= DS.COIN_RULES.maxActive) DS.state.coins.shift();
+        DS.state.coins.push({ id:DS.state.nextId++, x:dc.x, y:dc.y, z:dc.z, floor:dc.floor, val, bob:0, ttl:DS.COIN_RULES.lifetime });
       }
     }
   }
@@ -283,8 +351,7 @@
     }
   }
 
-  // Safe barrel chain explosion guard: mark exploded BEFORE AoE damage!
-  function detonateExplosion(x, y, z, floor, rad, maxDmg, isBarrel = false, attacker = null) {
+  function detonateExplosion(x, y, z, floor, rad, maxDmg, isBarrel = false, attacker = null, elemKind = null) {
     emitFx({ k:'explosion', x, y, z, f:floor, maxR:rad, shk:isBarrel ? 3.8 : 3.2 });
     igniteNearby(x, y, floor, rad * 0.85);
     for (const zo of DS.state.zombies) {
@@ -293,8 +360,13 @@
       if (d <= rad) {
         const falloff = 1 - (d / rad) * 0.55, a = Math.atan2(dy, dx);
         damageZombie(zo, maxDmg * falloff, Math.cos(a) * 75, Math.sin(a) * 75, true, true, attacker);
-        if (isBarrel) zo.burnTimer = Math.max(zo.burnTimer, 2.5);
+        if (isBarrel || elemKind === 'flame_bolt') zo.burnTimer = Math.max(zo.burnTimer, 3.5);
+        if (elemKind === 'cryo_bolt') zo.slowTimer = Math.max(zo.slowTimer, 4.0);
       }
+    }
+    for (const dc of DS.state.destructibleCrates) {
+      if (dc.hp <= 0 || dc.floor !== floor) continue;
+      if (Math.hypot(dc.x - x, dc.y - y) <= rad * 0.9) damageCrate(dc, maxDmg);
     }
     for (const br of DS.state.barrels) {
       if (br.exploded || br.dead || br.floor !== floor) continue;
@@ -322,112 +394,227 @@
   }
 
   function startNextWave() {
-    const w = DS.state.wave, pc = DS.state.players.length;
-    DS.state.waveState = 'active';
-    DS.state.zombiesToSpawn = 7 + Math.floor(w * 3.3) + (pc - 1) * 4;
-    DS.state.spawnTimer = 0.4;
+    const S = DS.state, w = S.wave, pc = S.players.length;
+    S.waveState = 'active';
+    S.zombiesToSpawn = 7 + Math.floor(w * 3.4) + (pc - 1) * 4;
+    S.spawnTimer = 0.4;
     spawnBarrels();
+    if (w === 1 || w % 5 === 0) spawnDestructibleCrates();
     DS.storage.saveBestWave(w);
 
-    for (const pl of DS.state.players) {
-      if (pl.dead) {
-        const b = DS.map.getSpawnBase(DS.state.mapId);
-        pl.dead = false; pl.downed = false; pl.hp = Math.round(pl.maxHp * 0.6); pl.armor = Math.round(pl.maxArmor * 0.5);
-        pl.x = b.x; pl.y = b.y; pl.floor = 0; pl.z = 0;
+    let respawnedAny = false;
+    const b = DS.map.getSpawnBase(S.mapId);
+    S.players.forEach((pl, idx) => {
+      if (pl.dead || pl.downed) {
+        respawnedAny = true;
+        const off = [[-16,0],[16,0],[-16,20],[16,20]][idx % 4];
+        pl.dead = false; pl.downed = false; pl.bleedTimer = 0; pl.reviveProgress = 0;
+        pl.hp = pl.maxHp; pl.armor = pl.maxArmor;
+        pl.x = b.x + off[0]; pl.y = b.y + off[1]; pl.floor = 0; pl.z = 0;
+        pl.invuln = 2.0; pl.justRespawned = true;
       }
-    }
-    if (DS.BOSS_INFO[w]) {
-      spawnZombie(DS.BOSS_INFO[w].type);
+    });
+    if (respawnedAny) emitFx({ k:'burst', x:b.x, y:b.y, z:4, c:'#34c768', n:14, s:45 });
+
+    const bossDef = DS.getBossForWave(w, S.difficulty);
+    if (bossDef) {
+      spawnZombie(bossDef.type, null, null, 0, bossDef.apex);
       DS.audio.play('boss', true);
-      emitFx({ k:'banner', t:`WAVE ${w} — ${DS.BOSS_INFO[w].name}!` });
-    } else if (DS.state.mapId === 'city' && w === 11) {
+      const tag = (bossDef.apex ? '[APEX] ' : '') + bossDef.name;
+      emitFx({ k:'banner', t:`WAVE ${w} — ${tag}!` });
+    } else if (S.mapId === 'city' && w === 11) {
       emitFx({ k:'banner', t:'WAVE 11 — NIGHT RAINSTORM!' });
     } else {
-      emitFx({ k:'banner', t:`WAVE ${w} / ${C.MAX_WAVES} INCOMING` });
+      emitFx({ k:'banner', t:respawnedAny ? `WAVE ${w} // SQUAD REINFORCED!` : `WAVE ${w} / ${S.maxWaves} INCOMING` });
     }
   }
 
-  function spawnZombie(forcedType = null, ax = null, ay = null, af = 0) {
-    const w = DS.state.wave, pc = DS.state.players.length;
+  function spawnZombie(forcedType = null, ax = null, ay = null, af = 0, isApex = false) {
+    const S = DS.state, w = S.wave, pc = S.players.length;
+    const diff = DS.DIFFICULTIES[S.difficulty] || DS.DIFFICULTIES.normal;
     const coopScale = 1 + (pc - 1) * 0.5;
-    const spPts = DS.map.getZombieSpawns(DS.state.mapId);
+    const spPts = DS.map.getZombieSpawns(S.mapId);
     const sp = ax !== null ? { x:ax, y:ay } : spPts[Math.floor(Math.random() * spPts.length)];
 
     let type = forcedType;
     if (!type) {
       const r = Math.random();
-      const tp = w >= 3 ? Math.min(0.20, 0.05 + (w - 3) * 0.014) : 0;
-      const spP = w >= 3 ? Math.min(0.20, 0.08 + (w - 3) * 0.012) : 0;
-      const rp = w >= 2 ? Math.min(0.32, 0.14 + (w - 2) * 0.014) : 0;
-      type = r < tp ? 'tank' : r < tp + spP ? 'spitter' : r < tp + spP + rp ? 'runner' : 'walker';
+      const spawnerP = w >= 6 ? Math.min(0.08, 0.02 + (w - 6) * 0.004) : 0;
+      const cmdP     = w >= 4 ? Math.min(0.10, 0.03 + (w - 4) * 0.004) : 0;
+      const phalP    = w >= 3 ? Math.min(0.16, 0.05 + (w - 3) * 0.008) : 0;
+      const breachP  = w >= 4 ? Math.min(0.12, 0.04 + (w - 4) * 0.006) : 0;
+      const leapP    = w >= 3 ? Math.min(0.14, 0.05 + (w - 3) * 0.006) : 0;
+      const tankP    = w >= 3 ? Math.min(0.12, 0.04 + (w - 3) * 0.005) : 0;
+      const spitP    = w >= 3 ? Math.min(0.14, 0.06 + (w - 3) * 0.005) : 0;
+      const runP     = w >= 2 ? Math.min(0.24, 0.12 + (w - 2) * 0.008) : 0;
+
+      let acc = spawnerP;
+      if (r < acc) type = 'spawner';
+      else if (r < (acc += cmdP)) type = 'commander';
+      else if (r < (acc += phalP)) type = 'phalanx';
+      else if (r < (acc += breachP)) type = 'breacher';
+      else if (r < (acc += leapP)) type = 'leaper';
+      else if (r < (acc += tankP)) type = 'tank';
+      else if (r < (acc += spitP)) type = 'spitter';
+      else if (r < (acc += runP)) type = 'runner';
+      else type = 'walker';
+
+      if ((type === 'walker' || type === 'runner') && w >= 15) {
+        const kevChance = Math.min(0.65, 0.20 + diff.armorChance + (w - 15) * 0.01);
+        if (Math.random() < kevChance) type = type + '_kevlar';
+      }
     }
 
-    const scale = (1 + (w - 1) * 0.12) * coopScale;
+    const scale = (1 + (w - 1) * 0.085) * coopScale * diff.hpMult;
+    const spdScale = diff.spdMult;
+    const dmgScale = diff.dmgMult;
+
     let hp, spd, dmg, rad, ar;
-    const bossDef = Object.values(DS.BOSS_INFO).find(b => b.type === type);
+    const bossDef = DS.BOSS_INFO[type];
     if (bossDef) {
-      hp = Math.round(bossDef.hp * coopScale);
-      spd = bossDef.speed; dmg = bossDef.dmg; rad = bossDef.rad; ar = bossDef.ar;
+      const waveBoost = 1 + Math.max(0, w - 10) * 0.015;
+      hp = Math.round(bossDef.hp * coopScale * diff.hpMult * waveBoost * (isApex ? 1.45 : 1.0));
+      spd = bossDef.speed * spdScale * (isApex ? 1.15 : 1.0);
+      dmg = Math.round(bossDef.dmg * dmgScale * (isApex ? 1.2 : 1.0));
+      rad = bossDef.rad; ar = bossDef.ar;
+    } else if (type === 'spawner') {
+      hp = Math.round(280 * scale); spd = 24 * spdScale; dmg = Math.round(16 * dmgScale); rad = 8; ar = 14;
+    } else if (type === 'commander') {
+      hp = Math.round(180 * scale); spd = 34 * spdScale; dmg = Math.round(14 * dmgScale); rad = 7; ar = 13;
+    } else if (type === 'phalanx') {
+      hp = Math.round(190 * scale); spd = 31 * spdScale; dmg = Math.round(18 * dmgScale); rad = 7; ar = 13;
+    } else if (type === 'breacher') {
+      hp = Math.round(42 * scale); spd = 62 * spdScale; dmg = Math.round(16 * dmgScale); rad = 6; ar = 11;
+    } else if (type === 'leaper') {
+      hp = Math.round(48 * scale); spd = 52 * spdScale; dmg = Math.round(14 * dmgScale); rad = 5.5; ar = 12;
     } else if (type === 'tank') {
-      hp = Math.round(230 * scale); spd = 27 + Math.min(10, w * 0.6); dmg = 22; rad = 7.5; ar = 14;
+      hp = Math.round(240 * scale); spd = (27 + Math.min(8, w * 0.4)) * spdScale; dmg = Math.round(22 * dmgScale); rad = 7.5; ar = 14;
+    } else if (type === 'runner_kevlar') {
+      hp = Math.round(68 * scale); spd = (58 + Math.min(14, w * 0.6)) * spdScale; dmg = Math.round(12 * dmgScale); rad = 5.2; ar = 10;
+    } else if (type === 'walker_kevlar') {
+      hp = Math.round(105 * scale); spd = (38 + Math.min(10, w * 0.5)) * spdScale; dmg = Math.round(14 * dmgScale); rad = 5.8; ar = 11;
     } else if (type === 'runner') {
-      hp = Math.round(38 * scale); spd = 56 + Math.min(16, w * 1.0); dmg = 10; rad = 5; ar = 10;
+      hp = Math.round(38 * scale); spd = (56 + Math.min(14, w * 0.7)) * spdScale; dmg = Math.round(10 * dmgScale); rad = 5; ar = 10;
     } else if (type === 'spitter') {
-      hp = Math.round(48 * scale); spd = 36 + Math.min(10, w * 0.6); dmg = 11; rad = 5.5; ar = 11;
+      hp = Math.round(48 * scale); spd = (36 + Math.min(9, w * 0.4)) * spdScale; dmg = Math.round(11 * dmgScale); rad = 5.5; ar = 11;
     } else {
-      hp = Math.round(56 * scale); spd = 37 + Math.random() * 9 + Math.min(12, w * 0.7); dmg = 12; rad = 5.5; ar = 11;
+      hp = Math.round(56 * scale); spd = (37 + Math.random() * 8 + Math.min(10, w * 0.5)) * spdScale; dmg = Math.round(12 * dmgScale); rad = 5.5; ar = 11;
     }
 
-    DS.state.zombies.push({
-      id:DS.state.nextId++, type, x:sp.x + (Math.random() - 0.5) * 14, y:sp.y + (Math.random() - 0.5) * 14,
+    S.zombies.push({
+      id:S.nextId++, type, apex:!!isApex,
+      x:sp.x + (Math.random() - 0.5) * 14, y:sp.y + (Math.random() - 0.5) * 14,
       z:af * C.FLOOR_HEIGHT, floor:af, vx:0, vy:0, radius:rad, angle:0, upperAngle:0, stridePhase:Math.random() * 6,
+      targetX:sp.x, targetY:sp.y, targetZ:af * C.FLOOR_HEIGHT, targetAngle:0,
       hp, maxHp:hp, speed:spd, damage:dmg, attackRange:ar,
-      state:'chase', stateTimer:0, abilityCd:2.4 + Math.random() * 1.5, abilityPhase:0,
-      enraged:false, burnTimer:0, burnTick:0, slowTimer:0, hitFlash:0,
-      stuckCount:0, slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0
+      state:'chase', stateTimer:0, abilityCd:2.2 + Math.random() * 1.4, abilityPhase:0,
+      enraged:false, buffed:false, burnTimer:0, burnTick:0, slowTimer:0, hitFlash:0,
+      stuckCount:0, slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0, _crushCrates:false
     });
   }
 
-  function damageZombie(z, dmg, kx, ky, isAP = false, isExplosive = false, attacker = null) {
-    const isBoss = z.type.startsWith('boss_');
+  function spawnSquadFormation() {
+    const S = DS.state, spPts = DS.map.getZombieSpawns(S.mapId);
+    const spA = spPts[Math.floor(Math.random() * spPts.length)];
+    const spB = spPts[(spPts.indexOf(spA) + 3) % spPts.length];
+    const roll = Math.random();
+
+    if (roll < 0.36 && S.zombiesToSpawn >= 4) {
+      spawnZombie('phalanx', spA.x - 8, spA.y, 0);
+      spawnZombie('phalanx', spA.x + 8, spA.y, 0);
+      spawnZombie('spitter', spA.x - 10, spA.y + 14, 0);
+      spawnZombie('spitter', spA.x + 10, spA.y + 14, 0);
+      S.zombiesToSpawn -= 4;
+    } else if (roll < 0.70 && S.zombiesToSpawn >= 4) {
+      spawnZombie('leaper', spA.x, spA.y, 0);
+      spawnZombie('runner', spA.x + 10, spA.y, 0);
+      spawnZombie('leaper', spB.x, spB.y, 0);
+      spawnZombie('runner', spB.x - 10, spB.y, 0);
+      S.zombiesToSpawn -= 4;
+    } else if (S.zombiesToSpawn >= 4) {
+      spawnZombie('commander', spA.x, spA.y, 0);
+      spawnZombie(S.wave >= 15 ? 'walker_kevlar' : 'walker', spA.x - 12, spA.y + 8, 0);
+      spawnZombie(S.wave >= 15 ? 'runner_kevlar' : 'runner', spA.x + 12, spA.y + 8, 0);
+      spawnZombie('breacher', spA.x, spA.y - 12, 0);
+      S.zombiesToSpawn -= 4;
+    } else {
+      spawnZombie(); S.zombiesToSpawn--;
+    }
+  }
+
+  function damageZombie(z, dmg, kx, ky, isAP = false, isExplosive = false, attacker = null, hitFromAngle = null, bypassShield = false) {
+    const isBoss = z.type.startsWith('boss_') || z.type.startsWith('mini_');
     let mult = 1.0;
-    if ((z.type === 'tank' || isBoss) && isAP) mult *= 1.65;
-    if (isBoss && isExplosive) mult *= 0.50; // 50% explosive resistance on bosses!
+
+    if ((z.type === 'walker_kevlar' || z.type === 'runner_kevlar') && !isAP && !isExplosive) mult *= 0.65;
+    if (z.buffed && z.type !== 'commander') mult *= 0.75;
+
+    let blockedByShield = false;
+    if (!bypassShield && !isExplosive && !isAP && hitFromAngle !== null && (z.type === 'phalanx' || z.type === 'boss_goliath')) {
+      const incomingFromX = Math.cos(hitFromAngle), incomingFromY = Math.sin(hitFromAngle);
+      const faceX = Math.cos(z.upperAngle), faceY = Math.sin(z.upperAngle);
+      const dot = -(incomingFromX * faceX + incomingFromY * faceY);
+      if (dot > 0.35) {
+        mult *= (z.type === 'boss_goliath' ? 0.25 : 0.20);
+        blockedByShield = true;
+      }
+    }
+
+    if ((z.type === 'tank' || isBoss) && isAP) mult *= 1.55;
+    if (isBoss && isExplosive) mult *= 0.50;
+
     const finalDmg = Math.max(1, dmg * mult);
     z.hp -= finalDmg; z.hitFlash = 0.085;
     DS.state.stats.damageDealt += Math.round(finalDmg);
     if (attacker) attacker.damageDealt += Math.round(finalDmg);
 
-    // Enraged Phase at 50% HP for Bosses!
     if (isBoss && !z.enraged && z.hp > 0 && z.hp <= z.maxHp * 0.5) {
       z.enraged = true;
       z.speed = Math.round(z.speed * 1.35);
       z.abilityCd = 0.6;
-      const bDef = Object.values(DS.BOSS_INFO).find(b => b.type === z.type);
+      const bDef = DS.BOSS_INFO[z.type];
       DS.audio.play('enrage', true);
-      emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:75, c:'#ff3838' });
-      emitFx({ k:'banner', t:`⚠ ${bDef ? bDef.name : 'BOSS'} ENRAGED!` });
-      if (DS.state.zombies.length < 48) {
+      emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:78, c:'#ff3838' });
+      emitFx({ k:'banner', t:`⚠ ${z.apex ? '[APEX] ' : ''}${bDef ? bDef.name : 'BOSS'} ENRAGED!` });
+      if (DS.state.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) {
         spawnZombie('runner', z.x - 14, z.y + 8, z.floor);
         spawnZombie('runner', z.x + 14, z.y + 8, z.floor);
       }
     }
 
-    const kbResist = isBoss ? 0.08 : z.type === 'tank' ? 0.35 : 1.0;
+    const kbResist = isBoss ? 0.08 : z.type === 'tank' || z.type === 'phalanx' ? 0.30 : 1.0;
     z.vx += kx * kbResist; z.vy += ky * kbResist;
-    emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:z.type === 'spitter' ? '#70e866' : '#b83238', n:3, s:36 });
-    emitFx({ k:'dmg', x:z.x, y:z.y, z:z.z, t:String(Math.round(finalDmg)), c:isAP ? '#48e5ff' : '#ffffff' });
+    emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:blockedByShield ? '#9ee8ff' : (z.type === 'spitter' || z.type === 'spawner' ? '#70e866' : '#b83238'), n:3, s:36 });
+    emitFx({ k:'dmg', x:z.x, y:z.y, z:z.z, t:blockedByShield ? `SHIELD ${Math.round(finalDmg)}` : String(Math.round(finalDmg)), c:blockedByShield ? '#88c8ff' : (isAP ? '#48e5ff' : '#ffffff') });
     DS.audio.play('hit', true);
 
     if (z.hp <= 0) {
       DS.state.stats.kills++;
+      if (isBoss) DS.state.stats.bossesKilled = (DS.state.stats.bossesKilled || 0) + 1;
       if (attacker) {
         attacker.kills++;
         attacker.combo = Math.min(10, (attacker.combo || 0) + 1);
         attacker.comboTimer = 3.5;
       }
       emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:'#8e2428', n:isBoss ? 22 : 8, s:58 });
-      // Coin drop rules: 25%/$10 normals, 100%/$40 Tank, 100%/$200 Boss, 25s lifetime, max 30 active
+
+      if (z.type === 'breacher') {
+        emitFx({ k:'explosion', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:48, shk:3.0 });
+        for (const zo of DS.state.zombies) {
+          if (zo.id !== z.id && zo.floor === z.floor && zo.hp > 0 && Math.hypot(zo.x - z.x, zo.y - z.y) <= 48) {
+            zo.hp -= 75; zo.hitFlash = 0.1;
+          }
+        }
+        for (const dc of DS.state.destructibleCrates) {
+          if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= 48) damageCrate(dc, 60);
+        }
+        for (const pl of DS.state.players) {
+          if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 46) {
+            damagePlayer(pl, 24, z.x, z.y);
+          }
+        }
+      }
+
       const dropChance = (isBoss || z.type === 'tank') ? 1.0 : DS.COIN_RULES.normalChance;
       if (Math.random() < dropChance) {
         const val = isBoss ? DS.COIN_RULES.bossValue : z.type === 'tank' ? DS.COIN_RULES.tankValue : DS.COIN_RULES.normalValue;
@@ -455,8 +642,8 @@
     DS.audio.play('hurt', true);
     if (p.hp <= 0) {
       if (DS.state.players.length > 1) {
-        p.downed = true; p.bleedTimer = 15; p.reviveProgress = 0;
-        emitFx({ k:'banner', t:`${p.name} IS DOWN! REVIVE (15s)` });
+        p.downed = true; p.bleedTimer = 30.0; p.reviveProgress = 0;
+        emitFx({ k:'banner', t:`${p.name} IS DOWN! REVIVE (30s)` });
       } else {
         p.dead = true;
         emitFx({ k:'end', victory:false, players:DS.state.players });
@@ -503,12 +690,12 @@
   }
 
   function fireActiveWeapon(p, aimCtx) {
-    const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId), wep = eff.base;
+    const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null), wep = eff.base;
     const isHeavyBuff = (p.classId === 'heavy' && p.buffTimer > 0);
     const isReconBuff = (p.classId === 'recon' && p.buffTimer > 0);
     const dmg = eff.damage * (isReconBuff ? 1.45 : 1.0);
-    const isAP = isHeavyBuff || isReconBuff;
-    const tCol = eff.tier > 0 ? eff.tracer : (isAP ? '#48c9ff' : wep.color);
+    const isAP = isHeavyBuff || isReconBuff || wep.kind === 'sniper' || wep.kind === 'gauss' || wep.kind === 'rail';
+    const tCol = (eff.tier > 0 && !wep.mythic) ? eff.tracer : (isAP && !wep.mythic ? '#48c9ff' : wep.color);
 
     sl.ammo--; p.fireTimer = eff.fireRate; DS.state.stats.shotsFired++;
     const mx = p.x + Math.cos(p.upperAngle) * 10, my = p.y + Math.sin(p.upperAngle) * 10, mz = p.z + 9;
@@ -518,24 +705,28 @@
     }
 
     if (wep.kind === 'rail') {
-      const len = 285, dx = Math.cos(p.upperAngle), dy = Math.sin(p.upperAngle);
+      const len = 290, dx = Math.cos(p.upperAngle), dy = Math.sin(p.upperAngle);
       let ex = mx + dx * len, ey = my + dy * len, ez = Math.max(5, mz + (vz < 0 ? (vz / wep.speed) * len : 0));
-      const hits = []; let cf = p.floor;
+      const hits = [], cHits = []; let cf = p.floor;
       for (let d = 6; d <= len; d += 6) {
         const sx = mx + dx * d, sy = my + dy * d, sz = Math.max(5, mz + (vz < 0 ? (vz / wep.speed) * d : 0));
         if (DS.state.mapId === 'city' && cf > 0 && !DS.map.isOnSlab(sx, sy, cf, 'city') && (vz < 0 || sz <= 14)) cf = 0;
         let stop = false;
-        for (const w of DS.map.walls[cf] || []) {
-          if (DS.map.isPassThroughWall(w.kind)) continue;
-          if (sx >= w.x && sx <= w.x + w.w && sy >= w.y && sy <= w.y + w.h) { stop = true; break; }
-        }
+        for (const w of DS.map.walls[cf] || []) { if (DS.map.isPassThroughWall(w.kind)) continue; if (sx >= w.x && sx <= w.x + w.w && sy >= w.y && sy <= w.y + w.h) { stop = true; break; } }
         if (stop) { ex = sx; ey = sy; ez = sz; emitFx({ k:'burst', x:sx, y:sy, z:sz, c:tCol, n:5, s:40 }); break; }
         for (const br of DS.state.barrels) if (!br.exploded && !br.dead && br.floor === cf && Math.hypot(sx - br.x, sy - br.y) < 7) { br.exploded = true; br.dead = true; detonateExplosion(br.x, br.y, br.z, br.floor, 58, 140, true, p); }
-        for (const z of DS.state.zombies) if (z.floor === cf && z.hp > 0 && !hits.includes(z.id) && Math.hypot(sx - z.x, sy - z.y) <= z.radius + 4) { hits.push(z.id); damageZombie(z, dmg, dx * wep.knockback, dy * wep.knockback, true, false, p); }
+        for (const dc of DS.state.destructibleCrates) if (dc.hp > 0 && dc.floor === cf && !cHits.includes(dc.id) && Math.hypot(sx - dc.x, sy - dc.y) < 8) { cHits.push(dc.id); damageCrate(dc, dmg); }
+        for (const z of DS.state.zombies) if (z.floor === cf && z.hp > 0 && !hits.includes(z.id) && Math.hypot(sx - z.x, sy - z.y) <= z.radius + 4) { hits.push(z.id); damageZombie(z, dmg, dx * wep.knockback, dy * wep.knockback, true, false, p, p.upperAngle, true); }
       }
       emitFx({ k:'beam', x1:mx, y1:my, z1:mz, x2:ex, y2:ey, z2:ez, c:tCol });
       DS.audio.play(wep.sfx, true);
     } else {
+      const pierceCnt = wep.kind === 'sniper' || wep.kind === 'cryo_bolt' || wep.kind === 'flame_bolt' ? 6
+        : wep.kind === 'gauss' ? 5
+        : (wep.kind === 'flame' || wep.kind === 'cryo' || wep.kind === 'thermal') ? 6
+        : (isAP ? 4 : 1);
+      const bounceCnt = wep.kind === 'grenade' ? 1 : (wep.kind === 'gauss' || wep.kind === 'smart') ? 2 : 0;
+
       for (let i = 0; i < wep.pellets; i++) {
         const ang = p.upperAngle + (Math.random() - 0.5) * (isReconBuff ? wep.spread * 0.35 : wep.spread);
         DS.state.bullets.push({
@@ -543,18 +734,74 @@
           x:mx, y:my, z:mz, prevX:mx, prevY:my, prevZ:mz,
           startFloor:p.floor, floor:p.floor, onStreet:p.floor === 0,
           vx:Math.cos(ang) * wep.speed, vy:Math.sin(ang) * wep.speed, vz,
-          dmg, color:tCol, pierce:(wep.kind === 'flame' || wep.kind === 'cryo') ? 6 : (isAP ? 4 : 1),
-          kb:wep.knockback, bounces:wep.kind === 'grenade' ? 1 : 0,
-          life:(wep.kind === 'flame' || wep.kind === 'cryo') ? 0.52 : wep.kind === 'grenade' ? 0.65 : 1.15,
-          maxLife:(wep.kind === 'flame' || wep.kind === 'cryo') ? 0.52 : wep.kind === 'grenade' ? 0.65 : 1.15,
+          dmg, color:tCol, pierce:pierceCnt, kb:wep.knockback, bounces:bounceCnt,
+          life:(wep.kind === 'flame' || wep.kind === 'cryo' || wep.kind === 'thermal') ? 0.55 : wep.kind === 'grenade' ? 0.65 : 1.15,
+          maxLife:(wep.kind === 'flame' || wep.kind === 'cryo' || wep.kind === 'thermal') ? 0.55 : wep.kind === 'grenade' ? 0.65 : 1.15,
           hitIds:[]
         });
       }
-      if (wep.kind === 'bullet' && p.id === DS.net.localPlayerId) spawnCasing(p.x, p.y, p.z, p.floor, p.upperAngle);
+      if ((wep.kind === 'bullet' || wep.kind === 'sniper' || wep.kind === 'smart' || wep.kind === 'tesla') && p.id === DS.net.localPlayerId) {
+        spawnCasing(p.x, p.y, p.z, p.floor, p.upperAngle);
+      }
       DS.audio.play(wep.sfx, true);
     }
     emitFx({ k:'flash', x:mx, y:my, z:mz, f:p.floor, c:tCol });
     if (sl.ammo === 0) triggerReload(p);
+  }
+
+  function stepGuestClient() {
+    const S = DS.state, DT = C.DT;
+    S.time += DT;
+    const p = S.players.find(pl => pl.id === DS.net.localPlayerId);
+    if (p && !p.dead && !p.downed) {
+      const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault;
+      const pb = (DS.computePerkBonuses && DS.storage.getPerks) ? DS.computePerkBonuses(DS.storage.getPerks()) : { speedMult:1 };
+      const pin = DS.ui.getLocalInput(p);
+      const spd = cls.speed * pb.speedMult * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
+      p.vx = p.vx * 0.72 + pin.mx * spd * 0.28;
+      p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
+      p.x += p.vx * DT; p.y += p.vy * DT;
+      DS.map.resolveCollisions(p, 5.5, S);
+
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp > 8) { p.legsAngle = lerpAngle(p.legsAngle, Math.atan2(p.vy, p.vx), 0.36); p.stridePhase += (sp / 55) * 0.24; }
+      else { p.legsAngle = lerpAngle(p.legsAngle, p.upperAngle, 0.14); p.stridePhase = 0; }
+      p.leanX = p.leanX * 0.8 + (p.vx / spd) * 1.1 * 0.2;
+      p.leanY = p.leanY * 0.8 + (p.vy / spd) * 0.7 * 0.2;
+      p.aimAngle = pin.aimAngle; p.upperAngle = lerpAngle(p.upperAngle, p.aimAngle, 0.35);
+
+      if (p.clientFireCd > 0) p.clientFireCd = Math.max(0, p.clientFireCd - DT);
+      const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
+      if (pin.firing && !p.reloading && sl.ammo > 0 && p.clientFireCd <= 0) {
+        p.clientFireCd = eff.fireRate;
+        const mx = p.x + Math.cos(p.upperAngle) * 10, my = p.y + Math.sin(p.upperAngle) * 10;
+        handleFx({ k:'flash', x:mx, y:my, z:p.z + 9, f:p.floor, c:eff.tracer });
+        if (eff.base.kind === 'bullet') spawnCasing(p.x, p.y, p.z, p.floor, p.upperAngle);
+        DS.audio.play(eff.base.sfx, false);
+      }
+    }
+
+    for (const m of S.players) {
+      if (m.id === DS.net.localPlayerId || m.dead) continue;
+      if (m.targetX !== undefined) {
+        const d = Math.hypot(m.targetX - m.x, m.targetY - m.y);
+        m.x += (m.targetX - m.x) * 0.30; m.y += (m.targetY - m.y) * 0.30; m.z += (m.targetZ - m.z) * 0.30;
+        m.upperAngle = lerpAngle(m.upperAngle, m.targetAngle, 0.30);
+        if (d > 0.5) { m.vx = (m.targetX - m.x) * 15; m.vy = (m.targetY - m.y) * 15; m.stridePhase += 0.22; }
+        else { m.vx = 0; m.vy = 0; m.stridePhase = 0; }
+      }
+    }
+    for (const z of S.zombies) {
+      if (z.targetX !== undefined) {
+        const d = Math.hypot(z.targetX - z.x, z.targetY - z.y);
+        z.x += (z.targetX - z.x) * 0.30; z.y += (z.targetY - z.y) * 0.30; z.z += (z.targetZ - z.z) * 0.30;
+        z.upperAngle = lerpAngle(z.upperAngle, z.targetAngle, 0.30);
+        if (d > 0.4) { z.vx = (z.targetX - z.x) * 15; z.vy = (z.targetY - z.y) * 15; z.stridePhase += 0.22; }
+        else { z.vx = 0; z.vy = 0; }
+      }
+    }
+    for (const dc of S.destructibleCrates || []) if (dc.hitFlash > 0) dc.hitFlash = Math.max(0, dc.hitFlash - DT);
+    for (const b of S.bullets) { b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z; b.x += b.vx * DT; b.y += b.vy * DT; }
   }
 
   function step() {
@@ -568,9 +815,18 @@
     } else {
       if (S.zombiesToSpawn > 0) {
         S.spawnTimer -= DT;
-        if (S.spawnTimer <= 0) { spawnZombie(); S.zombiesToSpawn--; S.spawnTimer = Math.max(0.26, 1.08 - S.wave * 0.04); }
+        if (S.spawnTimer <= 0 && S.zombies.length < C.MAX_ACTIVE_ZOMBIES) {
+          S.formationCounter++;
+          if (S.wave >= 3 && S.formationCounter % 5 === 0 && S.zombies.length <= C.MAX_ACTIVE_ZOMBIES - 4) {
+            spawnSquadFormation();
+          } else {
+            spawnZombie();
+            S.zombiesToSpawn--;
+          }
+          S.spawnTimer = Math.max(0.24, 1.04 - Math.min(0.75, S.wave * 0.025));
+        }
       } else if (S.zombies.length === 0) {
-        if (S.wave >= C.MAX_WAVES) { emitFx({ k:'end', victory:true, players:S.players }); DS.fx.running = false; return; }
+        if (S.wave >= S.maxWaves) { emitFx({ k:'end', victory:true, players:S.players }); DS.fx.running = false; return; }
         S.wave++; S.waveState = 'intermission'; S.waveTimer = 3.2;
         emitFx({ k:'banner', t:`WAVE ${S.wave - 1} CLEARED!` });
       }
@@ -591,34 +847,51 @@
     for (const bz of S.braziers) if (bz.litTimer > 0 && bz.litTimer < 500) bz.litTimer = Math.max(0, bz.litTimer - DT);
     for (let i = S.candles.length - 1; i >= 0; i--) { if (S.candles[i].lit) { S.candles[i].litTimer -= DT; if (S.candles[i].litTimer <= 0) S.candles.splice(i, 1); } }
     for (let i = S.pings.length - 1; i >= 0; i--) { S.pings[i].ttl -= DT; if (S.pings[i].ttl <= 0) S.pings.splice(i, 1); }
+    for (const dc of S.destructibleCrates) if (dc.hitFlash > 0) dc.hitFlash = Math.max(0, dc.hitFlash - DT);
 
     let anyAlive = false;
     for (const p of S.players) {
       if (p.dead) continue;
       if (p.downed) {
         p.bleedTimer -= DT;
-        const reviver = S.players.some(m => m.id !== p.id && !m.dead && !m.downed && m.floor === p.floor && Math.hypot(m.x - p.x, m.y - p.y) <= 26);
-        if (reviver) {
-          p.reviveProgress += DT / 2.2;
+        let hasReviver = false, hasMedic = false;
+        for (const m of S.players) {
+          if (m.id !== p.id && !m.dead && !m.downed && m.floor === p.floor && Math.hypot(m.x - p.x, m.y - p.y) <= 28) {
+            hasReviver = true; if (m.classId === 'medic') hasMedic = true;
+          }
+        }
+        if (hasReviver) {
+          p.reviveProgress += DT / (hasMedic ? 1.2 : 2.4);
           if (p.reviveProgress >= 1) {
-            p.downed = false; p.bleedTimer = 0; p.reviveProgress = 0; p.hp = Math.round(p.maxHp * 0.5); p.invuln = 1.5;
+            p.downed = false; p.bleedTimer = 0; p.reviveProgress = 0;
+            p.hp = Math.round(p.maxHp * 0.6); p.armor = Math.round(p.maxArmor * 0.4); p.invuln = 1.5;
             DS.audio.play('revive', true);
             emitFx({ k:'burst', x:p.x, y:p.y, z:p.z, c:'#34c768', n:12, s:40 });
             emitFx({ k:'banner', t:`${p.name} REVIVED!` });
           }
         } else {
-          p.reviveProgress = Math.max(0, p.reviveProgress - DT * 0.4);
-          if (p.bleedTimer <= 0) { p.dead = true; p.downed = false; emitFx({ k:'banner', t:`${p.name} BLED OUT!` }); }
+          p.reviveProgress = Math.max(0, p.reviveProgress - DT * 0.35);
+          if (p.bleedTimer <= 0) { p.dead = true; p.downed = false; emitFx({ k:'banner', t:`${p.name} BLED OUT! RESPAWN NEXT WAVE` }); }
         }
         continue;
       }
 
       anyAlive = true;
       const cls = DS.CLASSES[p.classId], pin = DS.ui.getPlayerInput(p);
-      const spd = cls.speed * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
-      p.vx = p.vx * 0.72 + pin.mx * spd * 0.28;
-      p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
-      p.x += p.vx * DT; p.y += p.vy * DT;
+      const spd = (p.speed || cls.speed) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
+
+      let remotePos = null;
+      if (p.id !== DS.net.localPlayerId && DS.net.mode === 'host') {
+        for (const cd of DS.net.conns.values()) if (cd.playerId === p.id) { remotePos = cd.pos; break; }
+      }
+      if (remotePos && Math.hypot(remotePos.x - p.x, remotePos.y - p.y) < 120) {
+        const oldX = p.x, oldY = p.y;
+        p.x += (remotePos.x - p.x) * 0.65; p.y += (remotePos.y - p.y) * 0.65;
+        p.vx = (p.x - oldX) / DT; p.vy = (p.y - oldY) / DT;
+      } else {
+        p.vx = p.vx * 0.72 + pin.mx * spd * 0.28; p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
+        p.x += p.vx * DT; p.y += p.vy * DT;
+      }
       DS.map.resolveCollisions(p, 5.5, S);
 
       const sp = Math.hypot(p.vx, p.vy);
@@ -626,14 +899,10 @@
       else { p.legsAngle = lerpAngle(p.legsAngle, p.upperAngle, 0.14); p.stridePhase = 0; }
       p.leanX = p.leanX * 0.8 + (p.vx / spd) * 1.1 * 0.2;
       p.leanY = p.leanY * 0.8 + (p.vy / spd) * 0.7 * 0.2;
-      p.aimAngle = pin.aimAngle; p.upperAngle = lerpAngle(p.upperAngle, p.aimAngle, 0.28);
+      p.aimAngle = pin.aimAngle; p.upperAngle = lerpAngle(p.upperAngle, p.aimAngle, 0.32);
 
-      // Regenerating Frag Grenades (1 every 18s up to 3)
-      if (p.nades < p.maxNades) {
-        p.nadeRegen += DT / 18;
-        if (p.nadeRegen >= 1) { p.nadeRegen = 0; p.nades++; }
-      } else p.nadeRegen = 0;
-
+      if (p.nades < p.maxNades) { p.nadeRegen += DT / 18; if (p.nadeRegen >= 1) { p.nadeRegen = 0; p.nades++; } }
+      else p.nadeRegen = 0;
       if (p.comboTimer > 0) { p.comboTimer -= DT; if (p.comboTimer <= 0) p.combo = 0; }
 
       let inMed = false;
@@ -644,13 +913,12 @@
       if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - DT);
       if (p.fireTimer > 0) p.fireTimer = Math.max(0, p.fireTimer - DT);
 
-      const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId);
+      const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
       if (p.reloading) { p.reloadTimer -= DT * (inMed ? 2 : 1); if (p.reloadTimer <= 0) { p.reloading = false; sl.ammo = eff.magSize; } }
       if (pin.firing && !p.reloading && p.fireTimer <= 0) { if (sl.ammo > 0) fireActiveWeapon(p, pin); else triggerReload(p); }
     }
     if (!anyAlive && S.players.length > 0) { emitFx({ k:'end', victory:false, players:S.players }); DS.fx.running = false; return; }
 
-    // Coins magnetize + shared payout to ALL players
     for (let i = S.coins.length - 1; i >= 0; i--) {
       const cn = S.coins[i]; cn.bob += DT * 6; cn.ttl -= DT;
       if (cn.ttl <= 0) { S.coins.splice(i, 1); continue; }
@@ -668,22 +936,26 @@
       }
     }
 
-    // Grenades
     for (let i = S.grenades.length - 1; i >= 0; i--) {
       const g = S.grenades[i];
-      g.x += g.vx * DT; g.y += g.vy * DT; g.vx *= 0.96; g.vy *= 0.96;
-      g.vz -= 290 * DT; g.z += g.vz * DT;
-      const baseZ = g.floor * C.FLOOR_HEIGHT + 2;
-      if (g.z <= baseZ) { g.z = baseZ; g.vz = Math.abs(g.vz) * 0.35; g.vx *= 0.72; g.vy *= 0.72; }
+      if (g.targetId) {
+        const hostZ = S.zombies.find(zz => zz.id === g.targetId && zz.hp > 0);
+        if (hostZ) { g.x = hostZ.x + g.offX; g.y = hostZ.y + g.offY; g.z = hostZ.z + 10; g.floor = hostZ.floor; }
+        else g.targetId = 0;
+      } else if (!g.stuck) {
+        g.x += g.vx * DT; g.y += g.vy * DT; g.vx *= 0.96; g.vy *= 0.96;
+        g.vz -= 290 * DT; g.z += g.vz * DT;
+        const baseZ = g.floor * C.FLOOR_HEIGHT + 2;
+        if (g.z <= baseZ) { g.z = baseZ; g.vz = Math.abs(g.vz) * 0.35; g.vx *= 0.72; g.vy *= 0.72; }
+      }
       g.fuse -= DT;
       if (g.fuse <= 0) {
         const ow = S.players.find(pl => pl.id === g.ownerId) || null;
-        detonateExplosion(g.x, g.y, g.z, g.floor, 64, 175, false, ow);
+        detonateExplosion(g.x, g.y, g.z, g.floor, g.rad || 64, g.blastDmg || 175, false, ow, g.elemKind || null);
         S.grenades.splice(i, 1);
       }
     }
 
-    // Turrets
     for (let i = S.turrets.length - 1; i >= 0; i--) {
       const t = S.turrets[i];
       if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - DT);
@@ -714,17 +986,17 @@
       if (m.timer <= 0) {
         emitFx({ k:'explosion', x:m.x, y:m.y, z:m.floor * C.FLOOR_HEIGHT, f:m.floor, maxR:m.radius, shk:3.0 });
         for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === m.floor && Math.hypot(pl.x - m.x, pl.y - m.y) <= m.radius) damagePlayer(pl, 28, m.x, m.y);
-        for (const t of S.turrets) if (t.floor === m.floor && Math.hypot(t.x - m.x, t.y - m.y) <= m.radius) { t.hp -= 35; t.hitFlash = 0.15; }
+        for (const dc of S.destructibleCrates) if (dc.hp > 0 && dc.floor === m.floor && Math.hypot(dc.x - m.x, dc.y - m.y) <= m.radius) damageCrate(dc, 60);
+        for (const t of S.turrets) if (t.floor === m.floor && Math.hypot(t.x - m.x, t.y - m.y) <= m.radius) { t.hp -= 45; t.hitFlash = 0.15; }
         S.mortars.splice(i, 1);
       }
     }
 
-    // Bullets
     for (let i = S.bullets.length - 1; i >= 0; i--) {
       const b = S.bullets[i]; b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z;
       b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT; b.life -= DT;
       if (b.kind === 'grenade') { b.vx *= 0.985; b.vy *= 0.985; }
-      if (b.kind === 'flame') igniteNearby(b.x, b.y, b.floor, 14);
+      if (b.kind === 'flame' || b.kind === 'thermal' || b.kind === 'flame_bolt') igniteNearby(b.x, b.y, b.floor, 14);
       if (S.mapId === 'city' && !b.onStreet && b.startFloor > 0 && !DS.map.isOnSlab(b.x, b.y, b.startFloor, 'city')) {
         if (b.vz >= -20) b.vz = -135;
         if (b.z <= 16) { b.onStreet = true; b.floor = 0; if (b.z < 5) { b.z = 5; b.vz = 0; } }
@@ -734,10 +1006,14 @@
       for (const w of DS.map.walls[b.floor] || []) {
         if (DS.map.isPassThroughWall(w.kind)) continue;
         if (b.x >= w.x && b.x <= w.x + w.w && b.y >= w.y && b.y <= w.y + w.h) {
-          if (b.kind === 'grenade' && b.bounces > 0) {
+          if (b.bounces > 0) {
             b.bounces--;
-            if (Math.abs(b.prevX - Math.max(w.x, Math.min(b.prevX, w.x + w.w))) > 0.5) b.vx = -b.vx * 0.7; else b.vy = -b.vy * 0.7;
+            if (Math.abs(b.prevX - Math.max(w.x, Math.min(b.prevX, w.x + w.w))) > 0.5) b.vx = -b.vx * 0.85; else b.vy = -b.vy * 0.85;
             b.x = b.prevX; b.y = b.prevY;
+            if (b.kind === 'smart') {
+              const nearZ = S.zombies.find(zz => zz.floor === b.floor && zz.hp > 0 && Math.hypot(zz.x - b.x, zz.y - b.y) < 140);
+              if (nearZ) { const spd = Math.hypot(b.vx, b.vy), a = Math.atan2(nearZ.y - b.y, nearZ.x - b.x); b.vx = Math.cos(a) * spd; b.vy = Math.sin(a) * spd; }
+            }
           } else hw = true;
           break;
         }
@@ -746,42 +1022,95 @@
       let hb = false;
       for (const br of S.barrels) if (!br.exploded && !br.dead && br.floor === b.floor && Math.hypot(b.x - br.x, b.y - br.y) <= 7) {
         hb = true; br.hp -= b.dmg;
-        if (br.hp <= 0 || b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'flame') {
-          br.exploded = true; br.dead = true;
-          detonateExplosion(br.x, br.y, br.z, br.floor, 58, 140, true, ow);
+        if (br.hp <= 0 || b.kind === 'rocket' || b.kind === 'cluster_rocket' || b.kind === 'grenade' || b.kind === 'flame') {
+          br.exploded = true; br.dead = true; detonateExplosion(br.x, br.y, br.z, br.floor, 58, 140, true, ow);
         }
         break;
       }
+      if (!hb && !hw) {
+        for (const dc of S.destructibleCrates) {
+          if (dc.hp <= 0 || dc.floor !== b.floor) continue;
+          if (Math.hypot(b.x - dc.x, b.y - dc.y) <= 8) {
+            damageCrate(dc, b.dmg);
+            if (b.kind === 'rocket' || b.kind === 'cluster_rocket' || b.kind === 'grenade') {
+              detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'grenade' ? 46 : 58, b.dmg, false, ow);
+            }
+            hb = true;
+            break;
+          }
+        }
+      }
       if (hw || hb || b.life <= 0 || b.x < 0 || b.x > C.WORLD_W || b.y < 0 || b.y > C.WORLD_H) {
-        if (b.kind === 'rocket' || b.kind === 'grenade') detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'rocket' ? 56 : 44, b.dmg, false, ow);
-        else if (b.kind === 'plasma' && hw) emitFx({ k:'burst', x:b.x, y:b.y, z:b.z, c:'#42b6ff', n:6, s:38 });
-        else if (hw) emitFx({ k:'burst', x:b.x, y:b.y, z:b.z, c:'#d8c9a8', n:3, s:28 });
+        if ((b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket') && !hb) {
+          detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'grenade' ? 46 : 58, b.dmg, false, ow);
+          if (b.kind === 'cluster_rocket') {
+            for (let k = 0; k < 3; k++) {
+              const a = Math.random() * Math.PI * 2, s = 85 + Math.random() * 45;
+              S.grenades.push({ id:S.nextId++, ownerId:b.ownerId, x:b.x, y:b.y, z:b.z, floor:b.floor, vx:Math.cos(a)*s, vy:Math.sin(a)*s, vz:70, fuse:0.45, blastDmg:75, rad:40, elemKind:'flame_bolt' });
+            }
+          }
+        } else if ((b.kind === 'xbolt' || b.kind === 'cryo_bolt' || b.kind === 'flame_bolt') && hw) {
+          S.grenades.push({ id:S.nextId++, ownerId:b.ownerId, x:b.x, y:b.y, z:b.z, floor:b.floor, vx:0, vy:0, vz:0, stuck:true, fuse:0.9, blastDmg:120, rad:46, elemKind:b.kind });
+        } else if (hw) emitFx({ k:'burst', x:b.x, y:b.y, z:b.z, c:'#d8c9a8', n:3, s:28 });
         S.bullets.splice(i, 1); continue;
       }
 
-      const pad = (b.kind === 'flame' || b.kind === 'cryo') ? 6 : 3;
+      const pad = (b.kind === 'flame' || b.kind === 'cryo' || b.kind === 'thermal') ? 6 : 3;
       let rem = false;
       for (let zi = S.zombies.length - 1; zi >= 0; zi--) {
         const z = S.zombies[zi];
         if (z.floor !== b.floor || z.hp <= 0 || b.hitIds.includes(z.id)) continue;
         if (Math.hypot(b.x - z.x, b.y - z.y) <= z.radius + pad) {
-          if (b.kind === 'rocket' || b.kind === 'grenade') { detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'rocket' ? 56 : 44, b.dmg, false, ow); S.bullets.splice(i, 1); rem = true; break; }
-          b.hitIds.push(z.id); const bs = Math.hypot(b.vx, b.vy) || 1;
-          damageZombie(z, b.dmg, (b.vx / bs) * b.kb, (b.vy / bs) * b.kb, b.pierce > 1 && b.kind !== 'flame' && b.kind !== 'cryo', false, ow);
+          if (b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket') {
+            detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'grenade' ? 46 : 58, b.dmg, false, ow);
+            if (b.kind === 'cluster_rocket') {
+              for (let k = 0; k < 3; k++) {
+                const a = Math.random() * Math.PI * 2, s = 85 + Math.random() * 45;
+                S.grenades.push({ id:S.nextId++, ownerId:b.ownerId, x:b.x, y:b.y, z:b.z, floor:b.floor, vx:Math.cos(a)*s, vy:Math.sin(a)*s, vz:70, fuse:0.45, blastDmg:75, rad:40, elemKind:'flame_bolt' });
+              }
+            }
+            S.bullets.splice(i, 1); rem = true; break;
+          }
+          b.hitIds.push(z.id);
+          const bs = Math.hypot(b.vx, b.vy) || 1, bAng = Math.atan2(b.vy, b.vx);
+          const bypassShield = (b.startFloor > b.floor) || b.kind === 'sniper' || b.kind === 'gauss' || b.kind === 'rail';
+          const isAP = (b.pierce > 1 && b.kind !== 'flame' && b.kind !== 'cryo') || b.kind === 'sniper' || b.kind === 'gauss' || b.kind === 'smart';
+          const hitDmg = b.kind === 'smart' ? b.dmg * 1.4 : b.dmg;
+
+          damageZombie(z, hitDmg, (b.vx / bs) * b.kb, (b.vy / bs) * b.kb, isAP, false, ow, bAng, bypassShield);
           if ((b.tier || 0) >= 3) emitFx({ k:'burst', x:b.x, y:b.y, z:b.z, c:'#ff6b3d', n:4, s:48 });
+
           if (b.kind === 'flame') z.burnTimer = 3.5;
           if (b.kind === 'cryo') z.slowTimer = 3.5;
+          if (b.kind === 'thermal') {
+            z.burnTimer = 3.5; z.slowTimer = 3.5;
+            if (z.hp <= 0) detonateExplosion(z.x, z.y, z.z, z.floor, 38, 65, false, ow, 'cryo_bolt');
+          }
+          if (b.kind === 'tesla') {
+            let chained = 0;
+            for (const oz of S.zombies) {
+              if (oz.id !== z.id && oz.floor === b.floor && oz.hp > 0 && Math.hypot(oz.x - z.x, oz.y - z.y) <= 55) {
+                emitFx({ k:'beam', x1:z.x, y1:z.y, z1:z.z + 10, x2:oz.x, y2:oz.y, z2:oz.z + 10, c:'#66f0ff' });
+                damageZombie(oz, b.dmg * 0.55, 0, 0, true, false, ow, null, true);
+                if (++chained >= 3) break;
+              }
+            }
+          }
           if (b.kind === 'plasma') {
             emitFx({ k:'burst', x:b.x, y:b.y, z:b.z, c:'#5ce1ff', n:7, s:44 });
             for (const oz of S.zombies) if (oz.id !== z.id && oz.floor === b.floor && oz.hp > 0 && Math.hypot(oz.x - b.x, oz.y - b.y) <= 22) damageZombie(oz, b.dmg * 0.5, 0, 0, false, false, ow);
           }
+          if ((b.kind === 'xbolt' || b.kind === 'cryo_bolt' || b.kind === 'flame_bolt') && !b.pinned) {
+            b.pinned = true;
+            S.grenades.push({ id:S.nextId++, ownerId:b.ownerId, x:b.x, y:b.y, z:z.z + 10, floor:b.floor, vx:0, vy:0, vz:0, targetId:z.id, offX:b.x - z.x, offY:b.y - z.y, fuse:b.kind === 'xbolt' ? 1.0 : 0.75, blastDmg:b.kind === 'xbolt' ? 120 : 145, rad:46, elemKind:b.kind });
+          }
+
           b.pierce--; if (b.pierce <= 0) { S.bullets.splice(i, 1); rem = true; break; }
         }
       }
       if (rem) continue;
     }
 
-    // Enemy acid projectiles
     for (let i = S.enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = S.enemyProjectiles[i]; ep.x += ep.vx * DT; ep.y += ep.vy * DT; ep.life -= DT;
       let hit = false;
@@ -789,7 +1118,7 @@
       if (!hit) for (const pl of S.players) if (!pl.dead && !pl.downed && ep.floor === pl.floor && Math.hypot(ep.x - pl.x, ep.y - pl.y) <= 7) { damagePlayer(pl, ep.dmg, ep.x - ep.vx, ep.y - ep.vy); hit = true; break; }
       if (!hit) for (const t of S.turrets) if (t.floor === ep.floor && Math.hypot(ep.x - t.x, ep.y - t.y) <= 8) { t.hp -= ep.dmg; t.hitFlash = 0.1; hit = true; break; }
       if (hit || ep.life <= 0) {
-        emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:'#70e866', n:6, s:36 });
+        emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:ep.color || '#70e866', n:6, s:36 });
         if (ep.leavesPool && S.acidPools.length < 18) S.acidPools.push({ x:ep.x, y:ep.y, floor:ep.floor, radius:18, timer:4.8, tick:0 });
         S.enemyProjectiles.splice(i, 1);
       }
@@ -797,14 +1126,22 @@
 
     for (let i = S.zombies.length - 1; i >= 0; i--) if (S.zombies[i].hp <= 0) S.zombies.splice(i, 1);
     for (let i = S.barrels.length - 1; i >= 0; i--) if (S.barrels[i].dead) S.barrels.splice(i, 1);
+    for (let i = S.destructibleCrates.length - 1; i >= 0; i--) if (S.destructibleCrates[i].hp <= 0) S.destructibleCrates.splice(i, 1);
 
-    // Zombies & Multi-Phase Tanky Bosses
+    const commanders = S.zombies.filter(z => z.type === 'commander' && z.hp > 0);
+    for (const z of S.zombies) {
+      z.buffed = false;
+      for (const cmd of commanders) {
+        if (cmd.id !== z.id && cmd.floor === z.floor && Math.hypot(z.x - cmd.x, z.y - cmd.y) <= 88) { z.buffed = true; break; }
+      }
+    }
+
     for (let i = 0; i < S.zombies.length; i++) {
       const z = S.zombies[i];
       if (z.hitFlash > 0) z.hitFlash = Math.max(0, z.hitFlash - DT);
       if (z.slowTimer > 0) z.slowTimer = Math.max(0, z.slowTimer - DT);
-      const sm = z.slowTimer > 0 ? 0.5 : 1.0;
-      const cdMult = z.enraged ? 1.4 : 1.0;
+      const sm = (z.slowTimer > 0 ? 0.5 : 1.0) * (z.buffed ? 1.3 : 1.0);
+      const cdMult = (z.enraged ? 1.45 : 1.0) * (z.apex ? 1.25 : 1.0);
       if (z.abilityCd > 0) z.abilityCd = Math.max(0, z.abilityCd - DT * sm * cdMult);
       if (z.burnTimer > 0) { z.burnTimer -= DT; z.burnTick += DT; if (z.burnTick >= 0.35) { z.burnTick = 0; damageZombie(z, 9, 0, 0, false, false, null); if (z.hp <= 0) continue; } }
 
@@ -815,19 +1152,30 @@
       const dtt = Math.hypot(tgt.x - z.x, tgt.y - z.y), sf = z.floor === tgt.floor;
 
       let isDashing = false;
-      if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup') {
+      if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
         z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
-        if (z.stateTimer <= 0) { const isS = z.state === 'stalker_dash_windup'; z.state = isS ? 'stalker_dash' : 'brute_charge'; z.stateTimer = isS ? 0.32 : 0.62; const s = (isS ? 235 : 190) * (z.enraged ? 1.2 : 1.0); z.vx = z.lungeDirX * s; z.vy = z.lungeDirY * s; }
-      } else if (z.state === 'brute_charge' || z.state === 'stalker_dash') {
+        if (z.stateTimer <= 0) {
+          const isL = z.state === 'leap_windup', isS = z.state === 'stalker_dash_windup';
+          z.state = isL ? 'leap' : isS ? 'stalker_dash' : 'brute_charge';
+          z.stateTimer = isL ? 0.28 : isS ? 0.32 : 0.62;
+          const s = (isL ? 210 : isS ? 235 : 190) * (z.enraged ? 1.2 : 1.0);
+          z.vx = z.lungeDirX * s; z.vy = z.lungeDirY * s;
+        }
+      } else if (z.state === 'brute_charge' || z.state === 'stalker_dash' || z.state === 'leap') {
         isDashing = true; z.stateTimer -= DT;
-        const s = (z.state === 'stalker_dash' ? 235 : 190) * (z.enraged ? 1.2 : 1.0);
+        const s = (z.state === 'leap' ? 210 : z.state === 'stalker_dash' ? 235 : 190) * (z.enraged ? 1.2 : 1.0);
         z.vx = z.lungeDirX * s * sm; z.vy = z.lungeDirY * s * sm;
+        for (const dc of S.destructibleCrates) {
+          if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= z.radius + 9) {
+            damageCrate(dc, 999);
+          }
+        }
         if (sf && dtt <= z.attackRange + 5) {
           if (tgt.slots) damagePlayer(tgt, z.damage * 1.25, z.x, z.y); else { tgt.hp -= z.damage * 1.25; tgt.hitFlash = 0.12; }
-          if (z.state === 'brute_charge') emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:62, c:'#ff5252' });
+          if (z.state === 'brute_charge') emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:64, c:'#ff5252' });
           z.state = 'recover'; z.stateTimer = 0.36;
         } else if (z.stateTimer <= 0) {
-          if (z.state === 'brute_charge') { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:62, c:'#ff5252' }); for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 62) damagePlayer(pl, 24, z.x, z.y); }
+          if (z.state === 'brute_charge') { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:64, c:'#ff5252' }); for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 64) damagePlayer(pl, 24, z.x, z.y); }
           z.state = 'recover'; z.stateTimer = 0.30;
         }
       } else if (z.state === 'queen_spit_windup') {
@@ -840,10 +1188,34 @@
       } else if (z.state === 'overlord_slam_windup') {
         z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
         if (z.stateTimer <= 0) {
-          emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:78, c:'#ffaa33' }); DS.audio.play('boss', true);
-          for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 78) damagePlayer(pl, 30, z.x, z.y);
-          for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 78) { t.hp -= 45; t.hitFlash = 0.15; }
+          emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:80, c:'#ffaa33' }); DS.audio.play('boss', true);
+          for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 80) damagePlayer(pl, 30, z.x, z.y);
+          for (const dc of S.destructibleCrates) if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= 80) damageCrate(dc, 90);
+          for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 80) { t.hp -= 45; t.hitFlash = 0.15; }
           z.state = 'recover'; z.stateTimer = 0.38;
+        }
+      } else if (z.state === 'goliath_barrage_windup') {
+        z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
+        if (z.stateTimer <= 0) {
+          const ba = Math.atan2(tgt.y - z.y, tgt.x - z.x);
+          for (let k = -2; k <= 2; k++) { const a = ba + k * 0.14; S.enemyProjectiles.push({ x:z.x + Math.cos(a) * 14, y:z.y + Math.sin(a) * 14, z:z.z + 14, floor:z.floor, vx:Math.cos(a) * 195, vy:Math.sin(a) * 195, dmg:18, life:1.2, leavesPool:false, color:'#ff5544' }); }
+          DS.audio.play('Gun 3', true);
+          z.state = 'recover'; z.stateTimer = 0.4;
+        }
+      } else if (z.state === 'archon_laser_windup') {
+        z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
+        if (z.stateTimer <= 0) {
+          const a = z.angle, ex = z.x + Math.cos(a) * 240, ey = z.y + Math.sin(a) * 240;
+          emitFx({ k:'beam', x1:z.x, y1:z.y, z1:z.z + 16, x2:ex, y2:ey, z2:z.z + 12, c:'#ff3864' });
+          DS.audio.play('Laser Blast 5', true);
+          for (const pl of S.players) {
+            if (!pl.dead && !pl.downed && pl.floor === z.floor) {
+              const dx = ex - z.x, dy = ey - z.y, len2 = dx * dx + dy * dy;
+              const t = Math.max(0, Math.min(1, ((pl.x - z.x) * dx + (pl.y - z.y) * dy) / len2));
+              if (Math.hypot(pl.x - (z.x + t * dx), pl.y - (z.y + t * dy)) <= 14) damagePlayer(pl, 32, z.x, z.y);
+            }
+          }
+          z.state = 'recover'; z.stateTimer = 0.45;
         }
       } else if (z.state === 'spit_windup') {
         z.stateTimer -= DT * sm; z.vx *= 0.75; z.vy *= 0.75;
@@ -858,19 +1230,57 @@
       } else if (z.state === 'recover') {
         z.stateTimer -= DT; z.vx *= 0.8; z.vy *= 0.8; if (z.stateTimer <= 0) z.state = 'chase';
       } else {
-        if (z.type === 'boss_brute' && sf && z.abilityCd <= 0 && dtt < 160 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'brute_charge_windup'; z.stateTimer = 0.55; z.abilityCd = 4.2; }
-        else if (z.type === 'boss_queen' && sf && z.abilityCd <= 0) {
+        if ((z.type === 'boss_brute' || z.type === 'mini_juggernaut') && sf && z.abilityCd <= 0 && dtt < 160 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+          const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'brute_charge_windup'; z.stateTimer = 0.55; z.abilityCd = 4.2;
+        } else if ((z.type === 'boss_queen' || z.type === 'mini_weaver') && sf && z.abilityCd <= 0) {
           if (z.abilityPhase % 2 === 0 && dtt < 175) { z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'queen_spit_windup'; z.stateTimer = 0.42; z.abilityCd = 3.5; }
-          else { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:42, c:'#70e866' }); if (S.zombies.length < 48) { spawnZombie('runner', z.x - 12, z.y + 8, z.floor); spawnZombie('runner', z.x + 12, z.y + 8, z.floor); } z.abilityCd = 5.0; }
+          else { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:42, c:'#70e866' }); if (S.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) { spawnZombie('runner', z.x - 12, z.y + 8, z.floor); spawnZombie('runner', z.x + 12, z.y + 8, z.floor); } z.abilityCd = 5.0; }
           z.abilityPhase++;
-        } else if (z.type === 'boss_stalker' && sf && z.abilityCd <= 0 && dtt < 140 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'stalker_dash_windup'; z.stateTimer = 0.25; z.abilityCd = 2.6; }
-        else if (z.type === 'boss_overlord' && z.abilityCd <= 0) {
+        } else if (z.type === 'boss_stalker' && sf && z.abilityCd <= 0 && dtt < 140 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+          const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'stalker_dash_windup'; z.stateTimer = 0.25; z.abilityCd = 2.6;
+        } else if (z.type === 'boss_overlord' && z.abilityCd <= 0) {
           if (z.abilityPhase % 2 === 0) { for (const o of [[-24,-12],[0,0],[24,12]]) S.mortars.push({ x:tgt.x + o[0], y:tgt.y + o[1], floor:tgt.floor, radius:36, timer:0.95, maxTimer:0.95 }); DS.audio.play('boss', true); z.abilityCd = 3.8; }
           else if (sf && dtt < 95) { z.state = 'overlord_slam_windup'; z.stateTimer = 0.45; z.abilityCd = 3.6; }
           z.abilityPhase++;
-        } else if (z.type === 'spitter' && sf && z.abilityCd <= 0 && dtt > 48 && dtt < 140 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'spit_windup'; z.stateTimer = 0.32; }
-        else if (sf && dtt <= z.attackRange + 3) { z.state = 'windup'; z.stateTimer = 0.14; const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; }
-        else {
+        } else if (z.type === 'boss_goliath' && z.abilityCd <= 0) {
+          if (z.abilityPhase % 2 === 0 && sf && dtt < 190) { z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'goliath_barrage_windup'; z.stateTimer = 0.45; z.abilityCd = 3.2; }
+          else { for (const o of [[-28,-14],[28,-14],[-28,14],[28,14]]) S.mortars.push({ x:tgt.x + o[0], y:tgt.y + o[1], floor:tgt.floor, radius:32, timer:0.9, maxTimer:0.9 }); DS.audio.play('boss', true); z.abilityCd = 4.2; }
+          z.abilityPhase++;
+        } else if (z.type === 'boss_archon' && z.abilityCd <= 0) {
+          if (z.abilityPhase % 3 === 0 && (!sf || dtt > 130)) {
+            emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:45, c:'#d96bff' });
+            const spot = DS.map.findSafeTeleportSpot
+              ? DS.map.findSafeTeleportSpot(tgt.x, tgt.y, tgt.floor, z.radius, S)
+              : { x:tgt.x + 56, y:tgt.y };
+            z.floor = tgt.floor; z.z = tgt.floor * C.FLOOR_HEIGHT;
+            z.x = spot.x; z.y = spot.y;
+            DS.map.resolveCollisions(z, z.radius, S);
+            DS.audio.play('teleport', true);
+            emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:52, c:'#d96bff' });
+            z.abilityCd = 3.2;
+          } else if (z.abilityPhase % 3 === 1 && sf) {
+            const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a;
+            z.state = 'archon_laser_windup'; z.stateTimer = 0.50; z.abilityCd = 3.4;
+          } else {
+            if (S.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) { spawnZombie('phalanx', z.x - 12, z.y, z.floor); spawnZombie('leaper', z.x + 12, z.y, z.floor); }
+            z.abilityCd = 4.8;
+          }
+          z.abilityPhase++;
+        } else if (z.type === 'spawner' && z.abilityCd <= 0) {
+          if (S.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) {
+            spawnZombie('runner', z.x - 10, z.y + 6, z.floor);
+            spawnZombie('runner', z.x + 10, z.y + 6, z.floor);
+            emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:'#70e866', n:8, s:36 });
+          }
+          z.abilityCd = 6.5;
+        } else if (z.type === 'leaper' && sf && z.abilityCd <= 0 && dtt > 32 && dtt < 88 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+          const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a;
+          z.state = 'leap_windup'; z.stateTimer = 0.22; z.abilityCd = 3.4;
+        } else if (z.type === 'spitter' && sf && z.abilityCd <= 0 && dtt > 48 && dtt < 140 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+          z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'spit_windup'; z.stateTimer = 0.32;
+        } else if (sf && dtt <= z.attackRange + 3) {
+          z.state = 'windup'; z.stateTimer = 0.14; const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a;
+        } else {
           let dx, dy;
           if (sf && dtt < 78 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; }
           else { const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor); if (fl) { dx = fl.dx; dy = fl.dy; } else { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; } }
@@ -886,6 +1296,7 @@
 
       z.upperAngle = lerpAngle(z.upperAngle, z.angle, 0.2);
       const oldX = z.x, oldY = z.y;
+      z._crushCrates = isDashing;
       if (isDashing) {
         let hitW = false;
         for (let sub = 0; sub < 3; sub++) { z.x += (z.vx * DT) / 3; z.y += (z.vy * DT) / 3; if (DS.map.resolveCollisions(z, z.radius, S)) hitW = true; }
@@ -898,10 +1309,10 @@
           DS.map.resolveCollisions(z, z.radius, S);
         } else z.stuckCount = 0;
       }
+      z._crushCrates = false;
     }
     for (let i = S.zombies.length - 1; i >= 0; i--) if (S.zombies[i].hp <= 0) S.zombies.splice(i, 1);
 
-    // Pickups
     for (let i = S.pickups.length - 1; i >= 0; i--) {
       const pk = S.pickups[i]; pk.bob += DT * 4; pk.ttl -= DT;
       if (pk.ttl <= 0) { S.pickups.splice(i, 1); continue; }
@@ -933,8 +1344,15 @@
 
   function updateFX() {
     const DT = C.DT, S = DS.state, fx = DS.fx;
-    const p = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
-    if (!p) return;
+    const localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
+    if (!localP) return;
+
+    let p = localP;
+    if (localP.dead) {
+      const aliveMate = S.players.find(m => !m.dead && !m.downed) || S.players.find(m => !m.dead);
+      if (aliveMate) { p = aliveMate; fx.spectatingName = aliveMate.name; }
+    } else fx.spectatingName = '';
+
     const lx = Math.cos(p.upperAngle) * 16, ly = Math.sin(p.upperAngle) * 12;
     const tx = Math.max(C.VIEW_W * 0.45, Math.min(C.WORLD_W - C.VIEW_W * 0.45, p.x + lx));
     const ty = Math.max(85, Math.min(C.WORLD_H - 65, p.y + ly));
@@ -991,11 +1409,12 @@
     for (let i = 0; i < MAX_DMGNUMS; i++) dmgNumPool[i].active = false;
     DS.fx.casings = []; DS.fx.decals = []; DS.fx.shockwaves = []; DS.fx.muzzleFlashes = [];
     DS.fx.beams = []; DS.fx.explosions = []; DS.fx.explosionLights = []; DS.fx.rainDrops = [];
+    DS.fx.spectatingName = '';
   }
 
   DS.sim = {
-    createInitialState, setupMapObjects, step, updateFX, resetFX, handleFx,
-    getActiveSlot, isNearOverclock, swapSlot, triggerReload, upgradeWeapon,
+    createInitialState, setupMapObjects, step, stepGuestClient, updateFX, resetFX, handleFx,
+    getActiveSlot, isNearOverclock, fuseWeapons, swapSlot, triggerReload, upgradeWeapon,
     placeCandle, triggerPing, throwGrenade, triggerSkill,
     findAimTarget, hasTargetInCone, spawnBurst
   };

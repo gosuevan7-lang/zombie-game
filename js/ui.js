@@ -15,7 +15,10 @@ window.DS = window.DS || {};
 
   let selectedClass = 'assault';
   let selectedMap = 'city';
+  let selectedDiff = 'normal';
   let armoryTab = 'assault';
+  let armoryMode = 'classes';
+  let selectedWeaponKey = 'barrett';
   let allowPortrait = false;
 
   const ALL_SCREENS = ['scr-menu','scr-play','scr-solo','scr-lobby','scr-armory','scr-settings','scr-help','scr-overclock','scr-disconnect','scr-end'];
@@ -54,6 +57,14 @@ window.DS = window.DS || {};
     if (el) { el.textContent = msg; el.classList.remove('hidden'); }
   }
 
+  function refreshMenuMeta() {
+    const cs = DS.storage.getCallsign();
+    document.getElementById('menu-callsign-badge').textContent = `${cs} // VANGUARD`;
+    document.getElementById('menu-best-wave').textContent = `BEST WAVE: ${DS.storage.getBestWave()}`;
+    const mc = document.getElementById('menu-credits');
+    if (mc && DS.storage.getCredits) mc.textContent = `${DS.storage.getCredits()} CR`;
+  }
+
   function isFullscreen() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement);
   }
@@ -69,9 +80,7 @@ window.DS = window.DS || {};
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
     if (req) {
       Promise.resolve(req.call(el)).then(() => {
-        if (screen.orientation && screen.orientation.lock) {
-          screen.orientation.lock('landscape').catch(() => {});
-        }
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
       }).catch(() => {});
     }
   }
@@ -109,15 +118,10 @@ window.DS = window.DS || {};
     if (sb) sb.classList.toggle('hidden', !(DS.fx.isTouch && !DS.settings.autoFire));
   }
 
-  // Floating dual-thumbstick reset
   function resetStick(js, zoneId, stickId) {
     js.active = false; js.id = null; js.dx = 0; js.dy = 0; js.mag = 0;
-    const zEl = document.getElementById(zoneId);
-    const sEl = document.getElementById(stickId);
-    if (zEl) {
-      zEl.classList.remove('active');
-      zEl.style.left = ''; zEl.style.right = ''; zEl.style.top = ''; zEl.style.bottom = '';
-    }
+    const zEl = document.getElementById(zoneId), sEl = document.getElementById(stickId);
+    if (zEl) { zEl.classList.remove('active'); zEl.style.left = ''; zEl.style.right = ''; zEl.style.top = ''; zEl.style.bottom = ''; }
     if (sEl) sEl.style.transform = 'translate(-50%, -50%)';
   }
   function resetJoysticks() {
@@ -125,7 +129,6 @@ window.DS = window.DS || {};
     resetStick(input.joyR, 'joy-right', 'stick-right');
     input.touchFireHeld = false;
   }
-
   function updateFloatingStick(js, zoneId, stickId, cx, cy) {
     const maxR = 32;
     let dx = cx - js.ox, dy = cy - js.oy;
@@ -135,22 +138,36 @@ window.DS = window.DS || {};
     const sEl = document.getElementById(stickId);
     if (sEl) sEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   }
-
   function activateFloatingStick(js, zoneId, stickId, pid, cx, cy) {
     js.active = true; js.id = pid; js.ox = cx; js.oy = cy; js.dx = 0; js.dy = 0; js.mag = 0;
     const zEl = document.getElementById(zoneId);
     if (zEl) {
-      zEl.classList.remove('hidden');
-      zEl.classList.add('active');
-      zEl.style.left = `${cx - 48}px`;
-      zEl.style.top = `${cy - 48}px`;
-      zEl.style.right = 'auto';
-      zEl.style.bottom = 'auto';
+      zEl.classList.remove('hidden'); zEl.classList.add('active');
+      zEl.style.left = `${cx - 48}px`; zEl.style.top = `${cy - 48}px`;
+      zEl.style.right = 'auto'; zEl.style.bottom = 'auto';
     }
     updateFloatingStick(js, zoneId, stickId, cx, cy);
   }
 
+  function renderDifficultyPills(containerId, activeDiff, canEdit, onSelect) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = Object.values(DS.DIFFICULTIES).map(d =>
+      `<button class="btn ${activeDiff === d.id ? 'selected' : ''}" data-diff="${d.id}" ${canEdit ? '' : 'disabled'}>${d.label}</button>`
+    ).join('');
+    if (canEdit) {
+      el.querySelectorAll('.btn').forEach(b => {
+        b.onclick = () => { DS.audio.play('ui'); onSelect(b.dataset.diff); };
+      });
+    }
+  }
+
   function renderSoloSetup() {
+    renderDifficultyPills('solo-diff-pills', selectedDiff, true, diffId => {
+      selectedDiff = diffId;
+      renderSoloSetup();
+    });
+
     document.getElementById('solo-map-list').innerHTML = DS.MAPS.map(m =>
       `<div class="sel-item ${selectedMap === m.id ? 'selected' : ''}" data-mid="${m.id}">
         <h4>${m.name}</h4><span>${m.desc}</span>
@@ -182,6 +199,15 @@ window.DS = window.DS || {};
     document.getElementById('btn-map-prev').style.visibility = net.mode === 'host' ? 'visible' : 'hidden';
     document.getElementById('btn-map-next').style.visibility = net.mode === 'host' ? 'visible' : 'hidden';
 
+    // Live synced Difficulty from Host to all Guests
+    const activeDiff = (net.mode === 'host' || net.mode === 'client') ? (net.lobbyDiff || 'normal') : selectedDiff;
+    const diffLock = document.getElementById('lobby-diff-lock');
+    if (diffLock) diffLock.textContent = net.mode === 'host' ? 'HOST DIFFICULTY CONTROL' : `LOCKED TO HOST • ${(DS.DIFFICULTIES[activeDiff] || DS.DIFFICULTIES.normal).label}`;
+    renderDifficultyPills('lobby-diff-pills', activeDiff, net.mode === 'host', diffId => {
+      selectedDiff = diffId;
+      DS.net.setDifficulty(diffId);
+    });
+
     let html = '';
     for (let i = 0; i < 4; i++) {
       const m = net.lobbyRoster[i];
@@ -211,7 +237,46 @@ window.DS = window.DS || {};
     msgEl.textContent = net.mode === 'host' ? `${net.lobbyRoster.length} / 4 Ready` : 'Waiting for Host...';
   }
 
+  function renderWeaponPreview() {
+    const w = DS.WEAPONS[selectedWeaponKey] || DS.WEAPONS.barrett;
+    const rpm = Math.round(60 / w.fireRate);
+    const det = document.getElementById('armory-wep-detail');
+    det.classList.toggle('mythic', !!w.mythic);
+    det.innerHTML = `
+      <div class="wep-prev-top">
+        <div>
+          <div style="font-size:11.5px;font-weight:900;color:${w.mythic ? 'var(--mythic)' : '#fff'};">${w.name}</div>
+          <div class="mini-lbl" style="color:${w.mythic ? 'var(--gold)' : 'var(--cyan)'};">${w.mythic ? 'MYTHIC EVOLUTION • ' : ''}${w.trait || w.mode}</div>
+        </div>
+        <div>${DS.weaponSVG(w.svg, w.mythic ? '#d96bff' : w.color)}</div>
+      </div>
+      <div class="wep-stat-grid">
+        <div class="wep-stat-cell"><b>${w.pellets > 1 ? `${w.damage}x${w.pellets}` : w.damage}</b>DMG</div>
+        <div class="wep-stat-cell"><b>${rpm}</b>RPM</div>
+        <div class="wep-stat-cell"><b>${w.magSize}</b>MAG</div>
+        <div class="wep-stat-cell"><b>${w.reloadTime.toFixed(1)}s</b>RELOAD</div>
+      </div>`;
+
+    document.getElementById('armory-wep-list').innerHTML = Object.values(DS.WEAPONS).map(wp =>
+      `<button class="wep-chip ${wp.mythic ? 'mythic' : ''} ${selectedWeaponKey === wp.key ? 'active' : ''}" data-wk="${wp.key}">${wp.mythic ? '✦ ' : ''}${wp.short}</button>`
+    ).join('');
+    document.querySelectorAll('#armory-wep-list .wep-chip').forEach(ch => {
+      ch.onclick = () => { selectedWeaponKey = ch.dataset.wk; DS.audio.play('ui'); renderWeaponPreview(); };
+    });
+  }
+
   function renderArmory() {
+    const cr = DS.storage.getCredits ? DS.storage.getCredits() : 0;
+    const perks = DS.storage.getPerks ? DS.storage.getPerks() : {};
+    const crLbl = document.getElementById('armory-credits-lbl');
+    if (crLbl) crLbl.textContent = `${cr} CR`;
+
+    document.getElementById('armory-mode-classes').classList.toggle('active', armoryMode === 'classes');
+    document.getElementById('armory-mode-weapons').classList.toggle('active', armoryMode === 'weapons');
+    document.getElementById('armory-view-classes').classList.toggle('hidden', armoryMode !== 'classes');
+    document.getElementById('armory-view-weapons').classList.toggle('hidden', armoryMode !== 'weapons');
+
+    // Classes Intel
     document.getElementById('armory-tabs').innerHTML = Object.values(DS.CLASSES).map(c =>
       `<button class="btn ${armoryTab === c.id ? 'active' : ''}" data-tab="${c.id}">${c.name.split(' ')[0]}</button>`
     ).join('');
@@ -232,13 +297,50 @@ window.DS = window.DS || {};
         <div><b style="color:var(--amber);">SKILL:</b> ${c.skillDesc}</div>
       </div>`;
 
-    document.getElementById('armory-blueprints').innerHTML = DS.BLUEPRINTS.map(bp => `
-      <div class="bp-card">
-        <div class="bp-stamp">COMING SOON // FUTURE UPDATE</div>
-        <div style="opacity:0.45;margin:2px 0;">${DS.weaponSVG(bp.svg, '#728397')}</div>
-        <h4>${bp.name}</h4>
-        <p>${bp.spec}</p>
-      </div>`).join('');
+    // Career Perks
+    document.getElementById('armory-perks-list').innerHTML = (DS.PERKS || []).map(pk => {
+      const lv = perks[pk.id] || 0;
+      const pips = [0,1,2].map(i => `<span class="perk-pip ${lv > i ? 'on' : ''}"></span>`).join('');
+      const curTxt = lv > 0 ? pk.fmt(pk.vals[lv - 1]) : 'NONE';
+      const isMax = lv >= 3;
+      const cost = isMax ? 0 : pk.costs[lv];
+      const nextTxt = isMax ? 'MAXED' : pk.fmt(pk.vals[lv]);
+      return `<div class="perk-card">
+        <div class="perk-info">
+          <div class="perk-head"><span>${pk.name}</span><span class="perk-pips">${pips}</span></div>
+          <div class="perk-desc">${pk.desc}</div>
+          <div class="perk-val">NOW: ${curTxt}${isMax ? '' : ` → ${nextTxt}`}</div>
+        </div>
+        <button class="btn sm-btn ${!isMax && cr >= cost ? 'primary' : ''}" data-perk="${pk.id}" ${isMax || cr < cost ? 'disabled' : ''}>
+          ${isMax ? 'MAX' : `${cost} CR`}
+        </button>
+      </div>`;
+    }).join('');
+    document.querySelectorAll('#armory-perks-list .btn[data-perk]').forEach(b => {
+      b.onclick = () => {
+        const res = DS.storage.upgradePerk(b.dataset.perk);
+        if (res.ok) {
+          DS.audio.play('perk_buy');
+          refreshMenuMeta();
+          renderArmory();
+        }
+      };
+    });
+
+    // Weapons Preview & Full 7-Recipe Mythic Fusions
+    renderWeaponPreview();
+    document.getElementById('armory-blueprints').innerHTML = (DS.FUSION_RECIPES || []).map(rec => {
+      const outW = DS.WEAPONS[rec.out];
+      return `<div class="bp-card" data-wk="${rec.out}" style="cursor:pointer;">
+        <div class="bp-stamp">LV.3 DUAL FUSION</div>
+        <div style="margin:2px 0;">${DS.weaponSVG(outW.svg, '#d96bff')}</div>
+        <h4>${outW.name}</h4>
+        <p><b style="color:var(--gold);">${rec.pairTxt}</b><br/>${rec.label}</p>
+      </div>`;
+    }).join('');
+    document.querySelectorAll('#armory-blueprints .bp-card').forEach(card => {
+      card.onclick = () => { selectedWeaponKey = card.dataset.wk; DS.audio.play('ui'); renderWeaponPreview(); };
+    });
   }
 
   function syncSettingsUI() {
@@ -262,16 +364,15 @@ window.DS = window.DS || {};
     const open = force !== null ? force : el.classList.contains('hidden');
     el.classList.toggle('hidden', !open);
     DS.fx.paused = (DS.fx.running && DS.net.mode === 'solo') ? open : false;
-    input.mouseDown = false;
-    resetJoysticks();
+    input.mouseDown = false; resetJoysticks();
     if (open) syncSettingsUI();
   }
 
   function renderOverclock() {
     const p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
     if (!p) return;
-    const sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId), curT = sl.tier || 0;
-    document.getElementById('oc-gun-lbl').textContent = `${eff.base.name} • TIER ${curT}${curT === 3 ? ' (MAX)' : ''}`;
+    const sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null), curT = eff.tier;
+    document.getElementById('oc-gun-lbl').textContent = `${eff.base.name} • ${eff.base.mythic ? 'MYTHIC EVOLVED' : `TIER ${curT}${curT === 3 ? ' (MAX)' : ''}`}`;
     document.getElementById('oc-wallet-lbl').textContent = `$${p.coins || 0}`;
     document.getElementById('oc-tiers-grid').innerHTML = [1,2,3].map(t => {
       const td = DS.OVERCLOCK_TIERS[t];
@@ -279,8 +380,12 @@ window.DS = window.DS || {};
       const mag = Math.round(eff.base.magSize * td.magMult);
       return `<div class="oc-tier ${cls}"><b>TIER ${t}</b><br/>$${td.cost}<br/><span style="color:var(--muted);font-size:8px">${td.label}</span><br/><b style="color:var(--cyan)">MAG: ${mag}</b></div>`;
     }).join('');
+
     const buyBtn = document.getElementById('btn-oc-buy'), prev = document.getElementById('oc-mag-preview');
-    if (curT >= 3) {
+    if (eff.base.mythic) {
+      prev.textContent = `MYTHIC WEAPON ACTIVE (MAG: ${eff.magSize})`;
+      buyBtn.textContent = 'MYTHIC MAXED'; buyBtn.disabled = true;
+    } else if (curT >= 3) {
       prev.textContent = `CURRENT MAG: ${eff.magSize} ROUNDS (MAX OVERCLOCK)`;
       buyBtn.textContent = 'MAX TIER REACHED'; buyBtn.disabled = true;
     } else {
@@ -288,6 +393,18 @@ window.DS = window.DS || {};
       prev.textContent = `MAGAZINE: ${eff.magSize} → ${nextMag} (+INSTANT REFILL)`;
       buyBtn.textContent = `UPGRADE TIER ${curT + 1} ($${nx.cost})`;
       buyBtn.disabled = (p.coins || 0) < nx.cost;
+    }
+
+    const fuseBtn = document.getElementById('btn-oc-fuse');
+    let canFuse = false, recipe = null;
+    if (p.slots[0] && p.slots[1] && (p.slots[0].tier || 0) >= 3 && (p.slots[1].tier || 0) >= 3) {
+      recipe = DS.findFusionRecipe(p.slots[0].key, p.slots[1].key);
+      if (recipe) canFuse = true;
+    }
+    fuseBtn.classList.toggle('hidden', !canFuse);
+    if (canFuse && recipe) {
+      const outWep = DS.WEAPONS[recipe.out];
+      fuseBtn.textContent = `✦ FUSE EVOLVED: ${outWep.name} (${recipe.label})`;
     }
   }
   function refreshOverclockIfOpen() {
@@ -298,8 +415,7 @@ window.DS = window.DS || {};
     const open = force !== null ? force : el.classList.contains('hidden');
     el.classList.toggle('hidden', !open);
     DS.fx.paused = (DS.fx.running && DS.net.mode === 'solo') ? open : false;
-    input.mouseDown = false;
-    resetJoysticks();
+    input.mouseDown = false; resetJoysticks();
     if (open) renderOverclock();
   }
 
@@ -310,7 +426,7 @@ window.DS = window.DS || {};
     document.getElementById('scr-disconnect').classList.remove('hidden');
   }
 
-  function showEndScreen(victory, players) {
+  function showEndScreen(victory, players, creditsEarned = 0) {
     DS.fx.running = false; DS.fx.paused = false; input.mouseDown = false; resetJoysticks();
     document.getElementById('scr-overclock').classList.add('hidden');
     document.getElementById('scr-settings').classList.add('hidden');
@@ -320,11 +436,13 @@ window.DS = window.DS || {};
     const tEl = document.getElementById('end-title'), sEl = document.getElementById('end-sub');
     tEl.textContent = victory ? 'SECTOR SECURED — VICTORY!' : 'MIA — OVERRUN';
     tEl.style.color = victory ? '#34c768' : '#e44b4b';
-    sEl.textContent = victory ? 'ALL 20 WAVES & 4 BOSSES ELIMINATED' : 'SQUAD SIGNAL LOST IN DEAD SECTOR';
-    document.getElementById('go-wave').textContent = `${DS.state.wave} / ${C.MAX_WAVES}`;
+    sEl.textContent = victory ? `ALL ${DS.state.maxWaves} WAVES CLEARED (${DS.state.difficulty.toUpperCase()})` : 'SQUAD SIGNAL LOST IN DEAD SECTOR';
+    document.getElementById('go-wave').textContent = `${DS.state.wave} / ${DS.state.maxWaves}`;
     document.getElementById('go-kills').textContent = DS.state.stats.kills;
     const sec = Math.floor(DS.state.time);
     document.getElementById('go-time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    const crEl = document.getElementById('end-credits-earned');
+    if (crEl) crEl.textContent = `+${creditsEarned || 0} CR EARNED  (TOTAL: ${DS.storage.getCredits()} CR)`;
     document.getElementById('end-scoreboard').innerHTML = (players || []).map(pl =>
       `<tr><td><b>${pl.name}</b></td><td>${(DS.CLASSES[pl.classId] || DS.CLASSES.assault).name}</td><td>${pl.kills}</td><td>${pl.damageDealt}</td></tr>`
     ).join('');
@@ -354,8 +472,7 @@ window.DS = window.DS || {};
     input.mouseDown = false; resetJoysticks();
     DS.net.cleanup();
     DS.map.load(selectedMap);
-    document.getElementById('menu-callsign-badge').textContent = `${DS.storage.getCallsign()} // VANGUARD`;
-    document.getElementById('menu-best-wave').textContent = `BEST WAVE: ${DS.storage.getBestWave()} / 20`;
+    refreshMenuMeta();
     showScreen('scr-menu');
   }
 
@@ -372,7 +489,6 @@ window.DS = window.DS || {};
     let firing = input.touchFireHeld, targeted = false;
     const ac = { tx:p.x + Math.cos(p.aimAngle) * 100, ty:p.y + Math.sin(p.aimAngle) * 100, targetZ:p.z + 8, aimAngle:p.aimAngle };
 
-    // Right floating thumbstick: aim & auto-fire immediately!
     if (input.joyR.active) {
       if (input.joyR.mag > 0.10) {
         ac.aimAngle = Math.atan2(input.joyR.dy, input.joyR.dx);
@@ -417,14 +533,14 @@ window.DS = window.DS || {};
     const S = DS.state, p = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
     if (!p) return;
     const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault;
-    const sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId);
+    const sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
     const maxF = DS.map.getMaxFloors(S.mapId);
 
     document.getElementById('hud-class').textContent = `${p.name} // ${cls.name.split(' ')[0]}`;
     document.getElementById('hud-floor').textContent = S.mapId === 'bunker' ? 'B1' : `FLOOR ${p.floor + 1} / ${maxF}`;
     document.getElementById('hud-hp-bar').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
     document.getElementById('hud-ar-bar').style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
-    document.getElementById('hud-hp-txt').textContent = p.downed ? `DOWN ${Math.ceil(p.bleedTimer)}s` : `HP ${Math.ceil(p.hp)}`;
+    document.getElementById('hud-hp-txt').textContent = p.dead ? 'SPECTATING' : p.downed ? `DOWN ${Math.ceil(p.bleedTimer)}s` : `HP ${Math.ceil(p.hp)}`;
     document.getElementById('hud-ar-txt').textContent = `AR ${Math.ceil(p.armor)}`;
     document.getElementById('hud-coins').textContent = `$${p.coins || 0}`;
 
@@ -434,19 +550,21 @@ window.DS = window.DS || {};
       ).join('');
     } else document.getElementById('squad-mini').innerHTML = '';
 
-    document.getElementById('hud-wave').textContent = `WAVE ${S.wave}/${C.MAX_WAVES}`;
+    document.getElementById('hud-wave').textContent = `WAVE ${S.wave}/${S.maxWaves}`;
     document.getElementById('hud-zrem').textContent = `Z:${S.zombies.length + S.zombiesToSpawn}`;
     const cEl = document.getElementById('hud-combo');
     cEl.classList.toggle('hidden', (p.combo || 0) < 2);
     cEl.textContent = `x${p.combo || 0}`;
 
-    const boss = S.zombies.find(z => z.type.startsWith('boss_') && z.hp > 0);
+    const boss = S.zombies.find(z => (z.type.startsWith('boss_') || z.type.startsWith('mini_')) && z.hp > 0);
     const bHud = document.getElementById('boss-hud');
     if (boss) {
       bHud.classList.remove('hidden');
-      const def = DS.BOSS_INFO[S.wave];
-      document.getElementById('boss-name').textContent = (def ? def.name : 'BOSS') + (boss.enraged ? ' [ENRAGED]' : '');
-      document.getElementById('boss-hp-txt').textContent = `${Math.ceil(boss.hp)}/${boss.maxHp}`;
+      const def = DS.BOSS_INFO[boss.type];
+      const prefix = boss.type.startsWith('mini_') ? 'MINI-BOSS: ' : 'BOSS: ';
+      document.getElementById('boss-name').textContent = `${prefix}${boss.apex ? '[APEX] ' : ''}${def ? def.name : 'MUTANT'}`;
+      document.getElementById('boss-phase').textContent = boss.enraged ? '⚡ ENRAGED (<50% HP)' : 'PHASE 1';
+      document.getElementById('boss-hp-txt').textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
       document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else bHud.classList.add('hidden');
 
@@ -454,12 +572,12 @@ window.DS = window.DS || {};
     if (S.pings.length > 0) { const pg = S.pings[S.pings.length - 1]; pt.classList.remove('hidden'); pt.textContent = `📍 ${pg.name}: REGROUP @ ${pg.loc}`; }
     else pt.classList.add('hidden');
 
-    const tTag = t => t > 0 ? ` T${t}` : '';
+    const tTag = (wKey, t) => DS.WEAPONS[wKey].mythic ? ' ✦' : (t > 0 ? ` T${t}` : '');
     const s0 = document.getElementById('hud-slot-1'), s1 = document.getElementById('hud-slot-2');
-    s0.textContent = `1:${DS.WEAPONS[p.slots[0].key].short}${tTag(p.slots[0].tier)}`; s0.classList.toggle('active', p.activeSlot === 0);
-    s1.textContent = p.slots[1] ? `2:${DS.WEAPONS[p.slots[1].key].short}${tTag(p.slots[1].tier)}` : '2:EMPTY'; s1.classList.toggle('active', p.activeSlot === 1);
-    document.getElementById('hud-wep-svg').innerHTML = DS.weaponSVG(eff.base.svg, '#f29b29');
-    document.getElementById('hud-wep-name').textContent = eff.base.name + (eff.tier > 0 ? ` [T${eff.tier}]` : '');
+    s0.textContent = `1:${DS.WEAPONS[p.slots[0].key].short}${tTag(p.slots[0].key, p.slots[0].tier)}`; s0.classList.toggle('active', p.activeSlot === 0);
+    s1.textContent = p.slots[1] ? `2:${DS.WEAPONS[p.slots[1].key].short}${tTag(p.slots[1].key, p.slots[1].tier)}` : '2:EMPTY'; s1.classList.toggle('active', p.activeSlot === 1);
+    document.getElementById('hud-wep-svg').innerHTML = DS.weaponSVG(eff.base.svg, eff.base.mythic ? '#d96bff' : '#f29b29');
+    document.getElementById('hud-wep-name').textContent = eff.base.name + (eff.base.mythic ? ' [MYTHIC]' : eff.tier > 0 ? ` [T${eff.tier}]` : '');
     document.getElementById('hud-fire-mode').textContent = eff.base.mode;
     document.getElementById('hud-ammo').textContent = sl.ammo;
     document.getElementById('hud-reload-bar').style.width = p.reloading ? `${Math.max(0, Math.min(100, (1 - p.reloadTimer / eff.reloadTime) * 100))}%` : '0%';
@@ -480,23 +598,22 @@ window.DS = window.DS || {};
   function init() {
     const csEl = document.getElementById('callsign-input');
     csEl.value = DS.storage.getCallsign();
-    document.getElementById('menu-callsign-badge').textContent = `${csEl.value} // VANGUARD`;
-    document.getElementById('menu-best-wave').textContent = `BEST WAVE: ${DS.storage.getBestWave()} / 20`;
+    refreshMenuMeta();
     csEl.addEventListener('input', () => {
-      const c = DS.storage.saveCallsign(csEl.value);
-      document.getElementById('menu-callsign-badge').textContent = `${c} // VANGUARD`;
+      DS.storage.saveCallsign(csEl.value);
+      refreshMenuMeta();
     });
 
-    // Fix Rotate-Lock Trap
     document.getElementById('btn-play-portrait').onclick = () => {
       allowPortrait = true;
       document.getElementById('rotate-overlay').classList.add('hidden');
       DS.audio.ensure();
     };
 
-    // Main Menu & Navigation (PLAY auto-requests fullscreen on mobile!)
     document.getElementById('btn-menu-play').onclick = () => { DS.audio.ensure(); enterFullscreenIfMobile(); showScreen('scr-play'); };
     document.getElementById('btn-menu-armory').onclick = () => { DS.audio.ensure(); renderArmory(); showScreen('scr-armory'); };
+    document.getElementById('armory-mode-classes').onclick = () => { armoryMode = 'classes'; DS.audio.play('ui'); renderArmory(); };
+    document.getElementById('armory-mode-weapons').onclick = () => { armoryMode = 'weapons'; DS.audio.play('ui'); renderArmory(); };
     document.getElementById('btn-menu-settings').onclick = () => toggleSettings(true);
     document.getElementById('btn-menu-help').onclick = () => showScreen('scr-help');
     document.getElementById('btn-menu-fs').onclick = toggleFullscreen;
@@ -509,14 +626,15 @@ window.DS = window.DS || {};
 
     document.getElementById('btn-play-back').onclick = () => showScreen('scr-menu');
     document.getElementById('btn-solo-back').onclick = () => showScreen('scr-play');
-    document.getElementById('btn-armory-back').onclick = () => showScreen('scr-menu');
+    document.getElementById('btn-armory-back').onclick = () => { refreshMenuMeta(); showScreen('scr-menu'); };
     document.getElementById('btn-help-back').onclick = () => showScreen('scr-menu');
     document.getElementById('btn-mode-solo').onclick = () => { renderSoloSetup(); showScreen('scr-solo'); };
-    document.getElementById('btn-mode-host').onclick = () => DS.net.hostLobby(selectedClass, selectedMap);
+    document.getElementById('btn-mode-host').onclick = () => DS.net.hostLobby(selectedClass, selectedMap, selectedDiff);
     document.getElementById('btn-mode-join').onclick = () => DS.net.joinRoom(document.getElementById('inp-join-code').value, selectedClass);
     document.getElementById('btn-solo-deploy').onclick = () => {
       DS.net.cleanup(); DS.map.load(selectedMap);
-      const st = DS.sim.createInitialState([{ id:1, name:DS.storage.saveCallsign(csEl.value), classId:selectedClass }], selectedMap);
+      const roster = [{ id:1, name:DS.storage.saveCallsign(csEl.value), classId:selectedClass, perks:DS.storage.getPerks() }];
+      const st = DS.sim.createInitialState(roster, selectedMap, selectedDiff);
       DS.state = st; DS.sim.setupMapObjects(selectedMap); launchMatch(st);
     };
 
@@ -543,11 +661,11 @@ window.DS = window.DS || {};
 
     document.getElementById('btn-oc-close').onclick = () => toggleOverclock(false);
     document.getElementById('btn-oc-buy').onclick = () => DS.net.queueAction('overclock');
+    document.getElementById('btn-oc-fuse').onclick = () => DS.net.queueAction('swap', 99);
     document.getElementById('btn-dc-reconnect').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); DS.net.reconnect(); };
     document.getElementById('btn-dc-menu').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); backToMenu(); };
     document.getElementById('btn-redeploy').onclick = backToMenu;
 
-    // HUD & Combat Buttons
     document.getElementById('btn-ping-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('ping'); };
     document.getElementById('btn-candle-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('candle'); };
     document.getElementById('btn-overclock-hud').onclick = () => { if (DS.fx.running) toggleOverclock(true); };
@@ -560,15 +678,12 @@ window.DS = window.DS || {};
     sh.addEventListener('pointerup', () => { input.touchFireHeld = false; });
     sh.addEventListener('pointercancel', () => { input.touchFireHeld = false; });
 
-    // Floating Dual-Thumbstick Touch Zones (Left 45% Move / Right 55% Aim & Auto-Fire)
     const wrap = document.getElementById('game-wrap');
     wrap.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch') return;
-      DS.audio.ensure();
-      enableTouchUI();
+      DS.audio.ensure(); enableTouchUI();
       if (!DS.fx.running || DS.fx.paused || isAnyModalOpen()) return;
       if (e.target.closest('button, input, select')) return;
-
       e.preventDefault();
       if (e.clientX < window.innerWidth * 0.45) {
         if (!input.joyL.active) activateFloatingStick(input.joyL, 'joy-left', 'stick-left', e.pointerId, e.clientX, e.clientY);
@@ -578,15 +693,11 @@ window.DS = window.DS || {};
     });
     window.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') {
-        if (input.joyL.active && e.pointerId === input.joyL.id) {
-          updateFloatingStick(input.joyL, 'joy-left', 'stick-left', e.clientX, e.clientY);
-        } else if (input.joyR.active && e.pointerId === input.joyR.id) {
-          updateFloatingStick(input.joyR, 'joy-right', 'stick-right', e.clientX, e.clientY);
-        }
+        if (input.joyL.active && e.pointerId === input.joyL.id) updateFloatingStick(input.joyL, 'joy-left', 'stick-left', e.clientX, e.clientY);
+        else if (input.joyR.active && e.pointerId === input.joyR.id) updateFloatingStick(input.joyR, 'joy-right', 'stick-right', e.clientX, e.clientY);
         return;
       }
-      const cv = document.getElementById('game');
-      const r = cv.getBoundingClientRect();
+      const cv = document.getElementById('game'), r = cv.getBoundingClientRect();
       input.mouseScreenX = ((e.clientX - r.left) / r.width) * C.VIEW_W;
       input.mouseScreenY = ((e.clientY - r.top) / r.height) * C.VIEW_H;
       DS.fx.mouseActive = true;
@@ -599,7 +710,6 @@ window.DS = window.DS || {};
     window.addEventListener('pointerup', endTouchPtr);
     window.addEventListener('pointercancel', endTouchPtr);
 
-    // Desktop Canvas Mouse
     const cv = document.getElementById('game');
     cv.addEventListener('pointerdown', e => {
       DS.audio.ensure();
@@ -611,7 +721,6 @@ window.DS = window.DS || {};
       if (e.button === 0 && !DS.fx.paused && !isAnyModalOpen()) input.mouseDown = true;
     });
 
-    // Keyboard & Scroll
     window.addEventListener('keydown', e => {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();

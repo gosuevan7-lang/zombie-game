@@ -56,7 +56,7 @@
   }
 
   function getSpawnBase(mapId = currentMapId) {
-    if (mapId === 'bunker') return { x:400, y:295 };
+    if (mapId === 'bunker') return { x:400, y:302 };
     if (mapId === 'outpost') return { x:400, y:340 };
     return { x:370, y:285 };
   }
@@ -66,7 +66,7 @@
   }
 
   function isOnSlab(x, y, f, mapId = currentMapId) {
-    if (mapId === 'bunker') return f === 0 && x >= 40 && x <= 760 && y >= 40 && y <= 500;
+    if (mapId === 'bunker') return f === 0 && x >= 52 && x <= 748 && y >= 52 && y <= 488;
     if (mapId === 'outpost') {
       if (f === 0) return true;
       return f === 1 && x >= WATCHTOWER.x && x <= WATCHTOWER.x + WATCHTOWER.w && y >= WATCHTOWER.y && y <= WATCHTOWER.y + WATCHTOWER.h;
@@ -80,14 +80,14 @@
   }
 
   function getZombieSpawns(mapId = currentMapId) {
-    if (mapId === 'bunker') return [{x:78,y:85},{x:722,y:85},{x:78,y:455},{x:722,y:455},{x:400,y:72},{x:400,y:468}];
-    if (mapId === 'outpost') return [{x:42,y:270},{x:758,y:270},{x:400,y:34},{x:400,y:506},{x:120,y:52},{x:680,y:488}];
+    if (mapId === 'bunker') return [{x:84,y:92},{x:716,y:92},{x:84,y:448},{x:716,y:448},{x:400,y:78},{x:400,y:462}];
+    if (mapId === 'outpost') return [{x:44,y:270},{x:756,y:270},{x:400,y:36},{x:400,y:504},{x:120,y:48},{x:680,y:492}];
     return [{x:36,y:275},{x:36,y:380},{x:760,y:265},{x:760,y:395},{x:145,y:505},{x:615,y:505},{x:55,y:95},{x:740,y:95}];
   }
 
   function getBarrelSpots(mapId = currentMapId) {
     if (mapId === 'bunker') return [{x:255,y:215,floor:0},{x:545,y:215,floor:0},{x:255,y:325,floor:0},{x:545,y:325,floor:0},{x:400,y:105,floor:0},{x:400,y:435,floor:0}];
-    if (mapId === 'outpost') return [{x:148,y:255,floor:0},{x:652,y:285,floor:0},{x:372,y:105,floor:0},{x:428,y:435,floor:0},{x:275,y:385,floor:0},{x:525,y:155,floor:0}];
+    if (mapId === 'outpost') return [{x:152,y:255,floor:0},{x:648,y:285,floor:0},{x:372,y:105,floor:0},{x:428,y:435,floor:0},{x:275,y:390,floor:0},{x:525,y:150,floor:0}];
     return [{x:168,y:245,floor:0},{x:318,y:288,floor:0},{x:458,y:262,floor:0},{x:560,y:250,floor:0},{x:120,y:315,floor:0},{x:635,y:235,floor:0},{x:356,y:330,floor:0},{x:405,y:175,floor:0}];
   }
 
@@ -95,6 +95,38 @@
     if (mapId === 'bunker') return [{x:400,y:215,floor:0},{x:210,y:270,floor:0},{x:590,y:270,floor:0},{x:400,y:95,floor:0},{x:400,y:445,floor:0},{x:115,y:105,floor:0},{x:685,y:105,floor:0}];
     if (mapId === 'outpost') return [{x:400,y:215,floor:1},{x:345,y:255,floor:1},{x:230,y:270,floor:0},{x:570,y:270,floor:0},{x:400,y:140,floor:0},{x:400,y:400,floor:0}];
     return [{x:370,y:285,floor:1},{x:356,y:115,floor:2},{x:345,y:410,floor:1},{x:365,y:292,floor:0},{x:105,y:225,floor:0},{x:655,y:245,floor:0},{x:290,y:165,floor:1},{x:370,y:390,floor:0}];
+  }
+
+  function getDestructibleCrateSpots(mapId = currentMapId) {
+    if (mapId === 'bunker') return [{x:104,y:160,floor:0},{x:696,y:160,floor:0},{x:104,y:380,floor:0},{x:696,y:380,floor:0},{x:330,y:126,floor:0},{x:470,y:414,floor:0}];
+    if (mapId === 'outpost') return [{x:282,y:210,floor:0},{x:518,y:330,floor:0},{x:265,y:415,floor:0},{x:535,y:125,floor:0},{x:345,y:135,floor:0},{x:455,y:405,floor:0}];
+    return [{x:210,y:298,floor:0},{x:515,y:252,floor:0},{x:330,y:185,floor:0},{x:420,y:415,floor:0},{x:265,y:130,floor:1},{x:470,y:135,floor:2}];
+  }
+
+  function getMapLamps(mapId = currentMapId) {
+    if (mapId === 'bunker') {
+      return [
+        { x:304, y:179, floor:0, color:'rgba(255,105,55,0.22)', rad:36, phase:0.4, speed:7.5 },
+        { x:496, y:179, floor:0, color:'rgba(255,165,65,0.20)', rad:34, phase:1.9, speed:9.2 },
+        { x:304, y:361, floor:0, color:'rgba(255,165,65,0.20)', rad:34, phase:3.1, speed:6.8 },
+        { x:496, y:361, floor:0, color:'rgba(255,105,55,0.22)', rad:36, phase:4.5, speed:8.4 },
+        { x:146, y:212, floor:0, color:'rgba(255,85,65,0.20)',  rad:32, phase:2.3, speed:11.0 },
+        { x:654, y:328, floor:0, color:'rgba(255,85,65,0.20)',  rad:32, phase:5.2, speed:10.5 }
+      ];
+    }
+    if (mapId === 'outpost') {
+      return [
+        { x:324, y:194, floor:1, color:'rgba(255,215,120,0.22)', rad:54, phase:0.8, speed:5.5 },
+        { x:476, y:306, floor:1, color:'rgba(255,215,120,0.22)', rad:54, phase:2.7, speed:6.2 },
+        { x:116, y:232, floor:0, color:'rgba(255,180,95,0.18)',  rad:44, phase:1.4, speed:8.0 },
+        { x:684, y:308, floor:0, color:'rgba(255,180,95,0.18)',  rad:44, phase:4.1, speed:7.2 }
+      ];
+    }
+    return [
+      { x:185, y:220, floor:0, color:'rgba(255,195,105,0.18)', rad:42, phase:0.5, speed:6.0 },
+      { x:545, y:220, floor:0, color:'rgba(255,195,105,0.18)', rad:42, phase:2.1, speed:7.5 },
+      { x:245, y:348, floor:0, color:'rgba(145,205,255,0.16)', rad:38, phase:3.8, speed:8.8 }
+    ];
   }
 
   function bakeGroundLayers(mapId) {
@@ -117,73 +149,86 @@
           g.fillStyle = '#20242d';
           for (let x = 80; x < 740; x += 36) g.fillRect(x, Math.round(40 * C.Y_SQUASH), 1, Math.round(460 * C.Y_SQUASH));
           for (let y = 76; y < 488; y += 36) g.fillRect(40, Math.round(y * C.Y_SQUASH), 720, 1);
-          // Caution stripes around central hub entrances
-          g.fillStyle = 'rgba(229,169,60,0.45)';
-          g.fillRect(374, Math.round(175 * C.Y_SQUASH), 52, 3);
-          g.fillRect(374, Math.round(362 * C.Y_SQUASH), 52, 3);
+
+          // Generator power-conduit lines leading to Overclock center (400, 270)
+          g.fillStyle = 'rgba(56, 210, 255, 0.24)';
+          g.fillRect(156, Math.round(269 * C.Y_SQUASH), 488, 2);
+          g.fillRect(399, Math.round(92 * C.Y_SQUASH), 2, Math.round(356 * C.Y_SQUASH));
+
+          // Recessed steel floor grates in all 4 wings
+          g.fillStyle = '#1a1e26';
+          for (const [gx, gy] of [[215,254],[545,254],[380,108],[380,418]]) {
+            const ry = Math.round(gy * C.Y_SQUASH);
+            g.fillRect(gx, ry, 40, 22);
+            g.fillStyle = '#2e3643';
+            for (let sx = gx + 3; sx < gx + 39; sx += 4) g.fillRect(sx, ry + 2, 2, 18);
+            g.fillStyle = '#1a1e26';
+          }
+
+          // Caution stripes around all 4 wide hub entrances
+          g.fillStyle = 'rgba(229,169,60,0.48)';
+          g.fillRect(368, Math.round(175 * C.Y_SQUASH), 64, 3);
+          g.fillRect(368, Math.round(362 * C.Y_SQUASH), 64, 3);
+          g.fillRect(300, Math.round(238 * C.Y_SQUASH), 3, Math.round(64 * C.Y_SQUASH));
+          g.fillRect(497, Math.round(238 * C.Y_SQUASH), 3, Math.round(64 * C.Y_SQUASH));
         } else if (mapId === 'outpost') {
-          // Wild overgrown pixel grass field + dirt patrol tracks
           g.fillStyle = '#2b3d24'; g.fillRect(0, 0, bw, bh);
-          // Procedural mottled grass patches
-          for (let i = 0; i < 650; i++) {
+          for (let i = 0; i < 720; i++) {
             const gx = (i * 197 + 13) % bw;
             const gy = (i * 113 + 29) % bh;
             g.fillStyle = i % 3 === 0 ? '#354b2c' : i % 3 === 1 ? '#22321c' : '#3f5732';
             g.fillRect(gx, gy, i % 4 === 0 ? 6 : 3, 2);
           }
-          // Dirt cross-paths toward the central watchtower
+          // Dirt cross-paths + vehicle tire ruts through breach gates
           g.fillStyle = '#574b38';
-          g.fillRect(60, Math.round(252 * C.Y_SQUASH), 680, Math.round(36 * C.Y_SQUASH));
-          g.fillRect(382, Math.round(52 * C.Y_SQUASH), 36, Math.round(436 * C.Y_SQUASH));
-          g.fillStyle = '#473c2c';
-          for (let i = 0; i < 90; i++) {
-            g.fillRect((i * 89) % 660 + 70, Math.round((256 + (i * 17) % 28) * C.Y_SQUASH), 3, 2);
+          g.fillRect(50, Math.round(250 * C.Y_SQUASH), 700, Math.round(40 * C.Y_SQUASH));
+          g.fillRect(380, Math.round(44 * C.Y_SQUASH), 40, Math.round(452 * C.Y_SQUASH));
+          g.fillStyle = '#3f3526';
+          g.fillRect(60, Math.round(258 * C.Y_SQUASH), 680, 2);
+          g.fillRect(60, Math.round(280 * C.Y_SQUASH), 680, 2);
+          for (let i = 0; i < 110; i++) {
+            g.fillRect((i * 89) % 660 + 70, Math.round((254 + (i * 17) % 32) * C.Y_SQUASH), 3, 2);
           }
-          // Watchtower concrete foundation pad
+          // Watchtower concrete foundation pad + hazard corner markings
           g.fillStyle = '#393f4a';
           g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, Math.round(WATCHTOWER.h * C.Y_SQUASH));
           g.fillStyle = '#2b303a';
           for (let gx = WATCHTOWER.x + 20; gx < WATCHTOWER.x + WATCHTOWER.w; gx += 20) {
             g.fillRect(gx, Math.round(WATCHTOWER.y * C.Y_SQUASH), 1, Math.round(WATCHTOWER.h * C.Y_SQUASH));
           }
+          g.fillStyle = 'rgba(229,169,60,0.40)';
+          g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, 2);
+          g.fillRect(WATCHTOWER.x, Math.round((WATCHTOWER.y + WATCHTOWER.h) * C.Y_SQUASH) - 2, WATCHTOWER.w, 2);
         } else {
           // Ruined City 3F ground canvas
           g.fillStyle = '#232830'; g.fillRect(0, 0, bw, bh);
-          // Sidewalks
           g.fillStyle = '#3d424d';
           g.fillRect(150, Math.round(40 * C.Y_SQUASH), 440, Math.round(202 * C.Y_SQUASH));
           g.fillRect(220, Math.round(330 * C.Y_SQUASH), 300, Math.round(165 * C.Y_SQUASH));
-          // Cracked asphalt road
           g.fillStyle = '#1b1e25';
           g.fillRect(0, Math.round(240 * C.Y_SQUASH), bw, Math.round(92 * C.Y_SQUASH));
           g.fillStyle = '#525967';
           g.fillRect(150, Math.round(238 * C.Y_SQUASH), 440, 2);
           g.fillRect(220, Math.round(330 * C.Y_SQUASH), 300, 2);
-          // Skybridge shadow on road
           g.fillStyle = 'rgba(8,10,14,0.38)';
           g.fillRect(SKYBRIDGE.x, Math.round((SKYBRIDGE.y + 4) * C.Y_SQUASH), SKYBRIDGE.w, Math.round((SKYBRIDGE.h - 8) * C.Y_SQUASH));
-          // Yellow lane markings
           g.fillStyle = '#b58d38';
           for (let x = 20; x < bw; x += 48) g.fillRect(x, Math.round(286 * C.Y_SQUASH), 22, 2);
-          // Subtle cracks
           g.fillStyle = '#12151a';
           for (const [cx, cy] of [[110,275],[290,310],[470,260],[630,295],[80,190],[690,150]]) {
             g.fillRect(cx, Math.round(cy * C.Y_SQUASH), 12, 1);
             g.fillRect(cx + 8, Math.round(cy * C.Y_SQUASH) + 1, 7, 1);
           }
-          // Main Building 0F concrete & tiles
           g.fillStyle = '#323742';
           g.fillRect(MAIN_BLDG.x, Math.round(MAIN_BLDG.y * C.Y_SQUASH), MAIN_BLDG.w, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
           g.fillStyle = '#292e38';
           for (let gx = MAIN_BLDG.x + 24; gx < MAIN_BLDG.x + MAIN_BLDG.w; gx += 24) {
             g.fillRect(gx, Math.round(MAIN_BLDG.y * C.Y_SQUASH), 1, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
           }
-          // Police Outpost 0F concrete
           g.fillStyle = '#2d3542';
           g.fillRect(OUTPOST_BLDG.x, Math.round(OUTPOST_BLDG.y * C.Y_SQUASH), OUTPOST_BLDG.w, Math.round(OUTPOST_BLDG.h * C.Y_SQUASH));
         }
       } else if (mapId === 'outpost' && f === 1) {
-        // Watchtower 2F wooden/steel platform deck with stair cutout
         g.fillStyle = '#4c463c';
         g.fillRect(WATCHTOWER.x, Math.round(WATCHTOWER.y * C.Y_SQUASH), WATCHTOWER.w, Math.round(WATCHTOWER.h * C.Y_SQUASH));
         g.fillStyle = '#3a352d';
@@ -193,7 +238,6 @@
         const st = TOWER_STAIRS[0];
         g.clearRect(st.x, Math.round(st.y * C.Y_SQUASH), st.w, Math.round(st.h * C.Y_SQUASH));
       } else if (mapId === 'city') {
-        // City upper floor slabs (transparent outside building!)
         g.fillStyle = f === 1 ? '#444b59' : '#4e5666';
         g.fillRect(MAIN_BLDG.x, Math.round(MAIN_BLDG.y * C.Y_SQUASH), MAIN_BLDG.w, Math.round(MAIN_BLDG.h * C.Y_SQUASH));
         const stM = f === 1 ? CITY_STAIRS[0] : CITY_STAIRS[1];
@@ -224,43 +268,47 @@
       walls[0].push(
         ...makeWall(40,40,720,12,0,26,'concrete'), ...makeWall(40,488,720,12,0,26,'concrete'),
         ...makeWall(40,52,12,436,0,26,'concrete'), ...makeWall(748,52,12,436,0,26,'concrete'),
-        ...makeWall(300,175,72,12,0,26,'concrete'), ...makeWall(428,175,72,12,0,26,'concrete'),
-        ...makeWall(300,353,72,12,0,26,'concrete'), ...makeWall(428,353,72,12,0,26,'concrete'),
-        ...makeWall(300,187,12,56,0,26,'concrete'), ...makeWall(300,297,12,56,0,26,'concrete'),
-        ...makeWall(488,187,12,56,0,26,'concrete'), ...makeWall(488,297,12,56,0,26,'concrete'),
+        // Central Hub with 64px doorways for smooth Giant Boss navigation
+        ...makeWall(300,175,68,12,0,26,'concrete'), ...makeWall(432,175,68,12,0,26,'concrete'),
+        ...makeWall(300,353,68,12,0,26,'concrete'), ...makeWall(432,353,68,12,0,26,'concrete'),
+        ...makeWall(300,187,12,51,0,26,'concrete'), ...makeWall(300,302,12,51,0,26,'concrete'),
+        ...makeWall(488,187,12,51,0,26,'concrete'), ...makeWall(488,302,12,51,0,26,'concrete'),
+        // Pillars & side bulkheads
         ...makeWall(170,115,18,18,0,26,'pillar'), ...makeWall(612,115,18,18,0,26,'pillar'),
         ...makeWall(170,405,18,18,0,26,'pillar'), ...makeWall(612,405,18,18,0,26,'pillar'),
         ...makeWall(140,210,12,120,0,26,'concrete'), ...makeWall(648,210,12,120,0,26,'concrete'),
-        ...makeWall(235,250,10,44,0,9,'barrier'), ...makeWall(555,250,10,44,0,9,'barrier'),
+        // Tactical waist-high barriers (bullets shoot over!)
+        ...makeWall(235,248,10,44,0,9,'barrier'), ...makeWall(555,248,10,44,0,9,'barrier'),
         ...makeWall(378,125,44,10,0,9,'barrier'), ...makeWall(378,405,44,10,0,9,'barrier'),
         ...makeWall(215,140,42,10,0,9,'barrier'), ...makeWall(543,140,42,10,0,9,'barrier'),
-        ...makeWall(215,390,42,10,0,9,'barrier'), ...makeWall(543,390,42,10,0,9,'barrier'),
-        ...makeWall(88,150,24,14,0,12,'crate'), ...makeWall(688,370,24,14,0,12,'crate')
+        ...makeWall(215,390,42,10,0,9,'barrier'), ...makeWall(543,390,42,10,0,9,'barrier')
       );
     } else if (currentMapId === 'outpost') {
       stairs = TOWER_STAIRS;
       walls[0].push(
-        // Breached chain-link fence perimeter (bullets pass over/through, zombies enter breaches!)
-        ...makeWall(110,80,255,6,0,14,'fence'), ...makeWall(435,80,255,6,0,14,'fence'),   // North gap 365..435
-        ...makeWall(110,454,255,6,0,14,'fence'), ...makeWall(435,454,255,6,0,14,'fence'), // South gap 365..435
-        ...makeWall(110,86,6,144,0,14,'fence'), ...makeWall(110,310,6,144,0,14,'fence'),  // West gap 230..310
-        ...makeWall(684,86,6,144,0,14,'fence'), ...makeWall(684,310,6,144,0,14,'fence'),  // East gap 230..310
-        // Wrecked car, sandbag bunkers & crates
-        ...makeWall(210,165,48,20,0,14,'car_burned'),
-        ...makeWall(545,350,48,20,0,14,'car_police'),
-        ...makeWall(215,320,44,10,0,9,'sandbag'), ...makeWall(540,210,44,10,0,9,'sandbag'),
-        ...makeWall(285,115,24,18,0,12,'crate'), ...makeWall(490,410,24,18,0,12,'crate'),
-        // Watchtower 0F support pillars (open around ground base)
+        // Breached chain-link perimeter fence (wide 70-80px openings for giant bosses)
+        ...makeWall(110,80,255,6,0,14,'fence'), ...makeWall(435,80,255,6,0,14,'fence'),
+        ...makeWall(110,454,255,6,0,14,'fence'), ...makeWall(435,454,255,6,0,14,'fence'),
+        ...makeWall(110,86,6,144,0,14,'fence'), ...makeWall(110,310,6,144,0,14,'fence'),
+        ...makeWall(684,86,6,144,0,14,'fence'), ...makeWall(684,310,6,144,0,14,'fence'),
+        // Custom 2.5D Wrecked Military Vehicles & Sandbag Bunkers
+        ...makeWall(178,150,56,24,0,16,'apc_wreck'),
+        ...makeWall(545,355,58,22,0,16,'mil_truck'),
+        ...makeWall(210,375,44,18,0,13,'car_burned'),
+        ...makeWall(215,318,44,10,0,9,'sandbag'), ...makeWall(540,210,44,10,0,9,'sandbag'),
+        // Overgrown Perimeter Foliage Shrubs (pass-through cover)
+        ...makeWall(66,130,22,16,0,8,'bush'), ...makeWall(70,400,24,18,0,8,'bush'),
+        ...makeWall(710,120,24,18,0,8,'bush'), ...makeWall(708,392,22,16,0,8,'bush'),
+        ...makeWall(150,468,26,14,0,8,'bush'), ...makeWall(620,58,26,14,0,8,'bush'),
+        // Watchtower 0F support pillars
         ...makeWall(320,190,14,14,0,24,'pillar'), ...makeWall(466,190,14,14,0,24,'pillar'),
         ...makeWall(320,296,14,14,0,24,'pillar'), ...makeWall(466,296,14,14,0,24,'pillar'),
         ...makeWall(372,226,8,76,0,24,'concrete'), ...makeWall(420,226,8,76,0,24,'concrete')
       );
       walls[1].push(
-        // Watchtower 2F perimeter firing ledges overlooking grass field
         ...makeWall(320,190,160,6,1,6,'ledge_low'),
         ...makeWall(320,304,58,6,1,6,'ledge_low'), ...makeWall(422,304,58,6,1,6,'ledge_low'),
         ...makeWall(320,196,6,108,1,6,'ledge_low'), ...makeWall(474,196,6,108,1,6,'ledge_low'),
-        // Stair well guardrails on 2F (open at North y=232)
         ...makeWall(374,232,6,72,1,9,'ledge'), ...makeWall(420,232,6,72,1,9,'ledge'),
         ...makeWall(374,300,52,6,1,9,'ledge')
       );
@@ -301,7 +349,6 @@
       );
     }
 
-    // Build 3-floor flow-field walkable grid
     const maxF = getMaxFloors(currentMapId);
     for (let f = 0; f < 3; f++) {
       navWalk[f].fill(0);
@@ -313,6 +360,7 @@
           let ok = cx > 8 && cx < C.WORLD_W - 8 && cy > 8 && cy < C.WORLD_H - 8 && isOnSlab(cx, cy, f, currentMapId);
           if (ok) {
             for (const w of walls[f]) {
+              if (w.kind === 'bush') continue;
               if (cx + 3 > w.x && cx - 3 < w.x + w.w && cy + 3 > w.y && cy - 3 < w.y + w.h) { ok = false; break; }
             }
           }
@@ -425,6 +473,7 @@
       e.y = Math.max(52 + rad, Math.min(488 - rad, e.y));
     }
     for (const w of walls[e.floor] || []) {
+      if (w.kind === 'bush') continue;
       if (circleRectPush(e, w.x, w.y, w.w, w.h, rad)) hit = true;
     }
     if (state && state.barrels) {
@@ -437,6 +486,12 @@
         }
       }
     }
+    if (state && state.destructibleCrates && !e._crushCrates) {
+      for (const dc of state.destructibleCrates) {
+        if (dc.floor !== e.floor || dc.hp <= 0) continue;
+        if (circleRectPush(e, dc.x - 6, dc.y - 5, 12, 10, rad)) hit = true;
+      }
+    }
     const oc = getOverclockPos(currentMapId);
     if (e.floor === oc.floor) {
       const dx = e.x - oc.x, dy = e.y - oc.y, md = rad + 7, d2 = dx * dx + dy * dy;
@@ -446,8 +501,12 @@
       }
     }
     if (currentMapId === 'city' && e.floor > 0 && !isOnSlab(e.x, e.y, e.floor, 'city')) {
-      if (e.floor === 1 && e.y > 224 && e.y < 346) e.x = Math.max(SKYBRIDGE.x + 5, Math.min(SKYBRIDGE.x + SKYBRIDGE.w - 5, e.x));
-      else if (e.y < MAIN_BLDG.y + MAIN_BLDG.h + 6) {
+      if (e.floor === 1 && e.y > 224 && e.y < 346) {
+        e.x = Math.max(SKYBRIDGE.x + 5, Math.min(SKYBRIDGE.x + SKYBRIDGE.w - 5, e.x));
+      } else if (e.floor === 1 && e.y >= OUTPOST_BLDG.y - 6) {
+        e.x = Math.max(OUTPOST_BLDG.x + 10, Math.min(OUTPOST_BLDG.x + OUTPOST_BLDG.w - 10, e.x));
+        e.y = Math.max(OUTPOST_BLDG.y + 10, Math.min(OUTPOST_BLDG.y + OUTPOST_BLDG.h - 10, e.y));
+      } else if (e.y < MAIN_BLDG.y + MAIN_BLDG.h + 6) {
         e.x = Math.max(MAIN_BLDG.x + 10, Math.min(MAIN_BLDG.x + MAIN_BLDG.w - 10, e.x));
         e.y = Math.max(MAIN_BLDG.y + 10, Math.min(MAIN_BLDG.y + MAIN_BLDG.h - 10, e.y));
       }
@@ -472,6 +531,30 @@
     return hit;
   }
 
+  function findSafeTeleportSpot(tx, ty, floor, rad, state) {
+    const radii = [56, 42, 72, 28];
+    const oc = getOverclockPos(currentMapId);
+    for (const dist of radii) {
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.25;
+        const nx = tx + Math.cos(ang) * dist;
+        const ny = ty + Math.sin(ang) * dist;
+        if (!isOnSlab(nx, ny, floor, currentMapId)) continue;
+        if (nx < rad + 10 || nx > C.WORLD_W - rad - 10 || ny < rad + 10 || ny > C.WORLD_H - rad - 10) continue;
+        let blocked = false;
+        for (const w of walls[floor] || []) {
+          if (w.kind === 'bush') continue;
+          if (nx + rad > w.x && nx - rad < w.x + w.w && ny + rad > w.y && ny - rad < w.y + w.h) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        if (floor === oc.floor && Math.hypot(nx - oc.x, ny - oc.y) < rad + 10) continue;
+        if (state && state.barrels && state.barrels.some(b => !b.dead && b.floor === floor && Math.hypot(nx - b.x, ny - b.y) < rad + 8)) continue;
+        return { x: nx, y: ny };
+      }
+    }
+    return { x: tx, y: ty };
+  }
+
   function segRect(x1, y1, x2, y2, rx, ry, rw, rh) {
     let t0 = 0, t1 = 1;
     const dx = x2 - x1, dy = y2 - y1;
@@ -488,7 +571,7 @@
   }
 
   function isPassThroughWall(kind) {
-    return kind === 'ledge' || kind === 'ledge_low' || kind === 'barrier' || kind === 'sandbag' || kind === 'fence';
+    return kind === 'ledge' || kind === 'ledge_low' || kind === 'barrier' || kind === 'sandbag' || kind === 'fence' || kind === 'bush';
   }
 
   function hasLOS(x1, y1, x2, y2, f) {
@@ -507,7 +590,8 @@
     get stairs() { return stairs; },
     get groundCaches() { return groundCaches; },
     load, getOverclockPos, getSpawnBase, getMaxFloors,
-    isOnSlab, isPassThroughWall, getZombieSpawns, getBarrelSpots, getCrateSpots,
-    rebuildFlowField, getFlowDir, resolveCollisions, hasLOS
+    isOnSlab, isPassThroughWall, getZombieSpawns, getBarrelSpots,
+    getCrateSpots, getDestructibleCrateSpots, getMapLamps,
+    rebuildFlowField, getFlowDir, resolveCollisions, findSafeTeleportSpot, hasLOS
   };
 })();

@@ -15,7 +15,7 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
-  // Guard touch scroll & long-press callouts ONLY during active gameplay (never blocks menu modal scroll!)
+  // Guard touch scroll & callouts ONLY during active gameplay (never blocks menu modal scroll!)
   const wrap = document.getElementById('game-wrap');
   const blockCombatTouch = e => {
     if (!DS.fx.running || DS.fx.paused || DS.ui.isAnyModalOpen()) return;
@@ -27,7 +27,6 @@
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   document.getElementById('controls-layer').addEventListener('contextmenu', e => e.preventDefault());
 
-  // Crisp 3x5 Bitmap Pixel Font for overhead Callsigns & timers
   const FONT_3X5 = {
     'A':[2,5,7,5,5],'B':[6,5,6,5,6],'C':[3,4,4,4,3],'D':[6,5,5,5,6],'E':[7,4,6,4,7],'F':[7,4,6,4,4],
     'G':[3,4,5,5,3],'H':[5,5,7,5,5],'I':[7,2,2,2,7],'J':[1,1,1,5,2],'K':[5,5,6,5,5],'L':[4,4,4,4,7],
@@ -60,13 +59,22 @@
     lower:{ soldier:[], zombie:[], tank:[], boss:[] },
     upper:{
       assault:{ default:[], alt:[] }, medic:{ default:[], alt:[] }, heavy:{ default:[], alt:[] }, recon:{ default:[], alt:[] },
-      walker:{ normal:[], flash:[] }, runner:{ normal:[], flash:[] }, spitter:{ normal:[], flash:[] }, tank:{ normal:[], flash:[] },
-      boss_brute:{ normal:[], flash:[] }, boss_queen:{ normal:[], flash:[] }, boss_stalker:{ normal:[], flash:[] }, boss_overlord:{ normal:[], flash:[] }
+      walker:{ normal:[], flash:[] }, walker_kevlar:{ normal:[], flash:[] },
+      runner:{ normal:[], flash:[] }, runner_kevlar:{ normal:[], flash:[] },
+      spitter:{ normal:[], flash:[] }, tank:{ normal:[], flash:[] },
+      phalanx:{ normal:[], flash:[] }, breacher:{ normal:[], flash:[] },
+      commander:{ normal:[], flash:[] }, leaper:{ normal:[], flash:[] }, spawner:{ normal:[], flash:[] },
+      mini_juggernaut:{ normal:[], flash:[] }, mini_weaver:{ normal:[], flash:[] },
+      boss_brute:{ normal:[], flash:[] }, boss_queen:{ normal:[], flash:[] },
+      boss_stalker:{ normal:[], flash:[] }, boss_overlord:{ normal:[], flash:[] },
+      boss_goliath:{ normal:[], flash:[] }, boss_archon:{ normal:[], flash:[] }
     },
-    turretBase:null, turretHead:[], medStation:null, barrel:null, crate:null, overclock:null, brazier:null, candle:null, coin:null
+    turretBase:null, turretHead:[], medStation:null, barrel:null, crate:null, supplyCrate:null, overclock:null, brazier:null, candle:null, coin:null
   };
+
   const PAL = {
     K:[24,27,34], G:[66,74,86], L:[115,126,142], S:[220,175,140], W:[232,238,246], M:[195,150,75],
+    CW:[108,78,48], CL:[148,110,68],
     O1:[58,76,52], O2:[78,102,68], O3:[98,124,84],
     H1:[48,56,70], H2:[68,80,98], H3:[94,110,134], Y:[226,170,62],
     C1:[112,122,136], C2:[164,174,188], R:[206,52,58], V:[84,198,245],
@@ -77,6 +85,7 @@
     B1:[56,26,36], B2:[98,38,52], B3:[148,54,68], BG:[255,160,52],
     Q1:[42,92,54], Q2:[78,168,76], Q3:[148,248,102],
     S1:[34,28,48], S2:[64,48,88], S3:[116,74,138],
+    P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
     E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75]
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
@@ -134,21 +143,76 @@
     const zlIdle = bv([['........','..KK....','..KK....','........','........','..KK....','..KK....','........'],['........','..PP....','..PP....','........','........','..PB....','..PP....','........'],['........','..PPP...','..PBP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..PPP...','..PPP...','..PBP...','..PPP...','..PPP...','..PPP...','........']], { K:'ZD',P:'ZD',B:'ZB' });
     const zlA = lA.map(l => ({ ...l, grid:l.grid.map(r => r.map(c => c ? 'ZD' : null)) }));
     const zlB = lB.map(l => ({ ...l, grid:l.grid.map(r => r.map(c => c ? 'ZD' : null)) }));
-    const mkZ = (s1,s2,s3,sh,e) => bv([['............','............','....CCCC....','....CCCC....','....CCBC....','....CCBC....','....CCCC....','....CCCC....','............','............'],['............','............','....CCCC....','....CBCC....','....CCCC....','....CCCC....','....CCBC....','....CCCC....','............','............'],['............','....CCCC....','....CCCCZZZ.','....CCBC....','....CCCC....','....CCBC....','....CCCCZZZ.','....CCCC....','............','............'],['............','....CCCC....','....CCCCZZZZ','....CCBC....','....CCCC....','....CCCC....','....CBCCZZZZ','....CCCC....','............','............'],['............','............','.....ZZZ....','....ZZZZ....','....ZZZZ....','.....ZZZ....','............','............','............','............'],['............','............','.....Z11....','....Z222E...','....Z222E...','.....Z11....','............','............','............','............'],['............','............','.....Z22....','....Z233....','....Z233....','.....Z22....','............','............','............','............'],['............','............','............','.....Z3.....','.....Z3.....','............','............','............','............','............']], { C:sh,B:'ZB',Z:s2,'1':s1,'2':s2,'3':s3,E:e });
-    const wUp = mkZ('Z1','Z2','Z3','ZC','TE'), rUp = mkZ('ZB','RN','RN','ZB','BG'), sUp = mkZ('Z1','SP','SG','ZC','SG');
+
+    const mkZ = (s1,s2,s3,sh,e,hasShield=false) => {
+      const shRow = hasShield ? '.........LL.' : '............';
+      const shArm = hasShield ? '....CCCCZZGL' : '....CCCCZZZ.';
+      const shFrt = hasShield ? '....CCCCZZVL' : '....CCCCZZZZ';
+      return bv([
+        ['............','............','....CCCC....','....CCCC....','....CCBC....','....CCBC....','....CCCC....','....CCCC....','............','............'],
+        ['............','............','....CCCC....','....CBCC....','....CCCC....','....CCCC....','....CCBC....','....CCCC....','............','............'],
+        ['............',shRow,         shArm,         '....CCBC.GL.', '....CCCC.VL.', '....CCBC.VL.', shArm,         shRow,         '............','............'],
+        ['............',shRow,         shFrt,         '....CCBC.GL.', '....CCCC.GL.', '....CCCC.GL.', shFrt,         shRow,         '............','............'],
+        ['............','............','.....ZZZ....','....ZZZZ....','....ZZZZ....','.....ZZZ....','............','............','............','............'],
+        ['............','............','.....Z11....','....Z222E...','....Z222E...','.....Z11....','............','............','............','............'],
+        ['............','............','.....Z22....','....Z233....','....Z233....','.....Z22....','............','............','............','............'],
+        ['............','............','............','.....Z3.....','.....Z3.....','............','............','............','............','............']
+      ], { C:sh,B:'ZB',Z:s2,'1':s1,'2':s2,'3':s3,E:e,G:'G',L:'L',V:'V' });
+    };
+
+    const zVariants = {
+      walker:        mkZ('Z1','Z2','Z3','ZC','TE',false),
+      walker_kevlar: mkZ('Z1','Z2','H3','H1','TE',false),
+      runner:        mkZ('ZB','RN','RN','ZB','BG',false),
+      runner_kevlar: mkZ('ZB','RN','H3','H2','BG',false),
+      spitter:       mkZ('Z1','SP','SG','ZC','SG',false),
+      phalanx:       mkZ('H1','H2','H3','H1','TE',true),
+      breacher:      mkZ('BR','BY','BG','BR','BY',false),
+      commander:     mkZ('P1','P2','P3','P1','P3',false),
+      leaper:        mkZ('S1','RN','ZB','S2','TE',false),
+      spawner:       mkZ('Q1','Q2','Q3','Q1','SG',false)
+    };
 
     const tL = bv([['..........','..KKK.....','..KKK.....','..........','..........','..........','..KKK.....','..KKK.....','..........','..........'],['..........','..TTT.....','..TTT.....','..........','..........','..........','..TTT.....','..TTT.....','..........','..........'],['..........','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..........','..........'],['..........','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..........','..........']], { K:'T1',T:'T2' });
     const tU = bv([['..............','..............','...TTTTTTTT...','...TBBTTTTT...','...TTTTTTTT...','...TTTBBTTT...','...TTTTTTTT...','...TTTTTTTT...','..............','..............'],['..............','..TTTTTTTTTT..','..T22222222T..','..T22BB2222T..','..T22222222T..','..T2222BB22T..','..T22222222T..','..TTTTTTTTTT..','..............','..............'],['..............','..T2222222222.','..T22222222222','..T2222BB222..','..T222222222..','..T222222222..','..T22222222222','..T2222222222.','..............','..............'],['..............','..T2222222222.','..T223322222BB','..T2233BB222..','..T222222222..','..T222222222..','..T223322222BB','..T2222222222.','..............','..............'],['..............','...T2222222...','...T2333222...','...T2333222...','...T2333222...','...T2333222...','...T2222222...','..............','..............','..............'],['..............','....TTTTTT....','....T22222....','....T2332EE...','....T2332EE...','....T22222....','....TTTTTT....','..............','..............','..............'],['..............','.....T2222....','....T23332....','....T23BB2....','....T23BB2....','....T23332....','.....T2222....','..............','..............','..............'],['..............','..............','.....T333.....','.....T3B3.....','.....T3B3.....','.....T333.....','..............','..............','..............','..............']], { T:'T1','2':'T2','3':'T3',B:'TB',E:'TE' });
 
     const bL = bv([['............','..KKKK......','..KKKK......','............','............','............','............','..KKKK......','..KKKK......','............','............','............'],['............','..BBBB......','..BBBB......','............','............','............','............','..BBBB......','..BBBB......','............','............','............'],['............','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','............','............','............'],['............','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','............','............','............']], { K:'B1',B:'B2' });
-    const mkB = (c1,c2,c3,g,e) => bv([['................','................','...BBBBBBBBBB...','...BGGGBBBBBB...','...BBBBBBBBBB...','...BBBBBBGGGB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','................','................'],['................','..BBBBBBBBBBBB..','..B2222222222B..','..B22GG222222B..','..B2222222222B..','..B222222GG22B..','..B2222222222B..','..B2222222222B..','..B2222222222B..','..BBBBBBBBBBBB..','................','................'],['................','.B2222222222222.','.B22222222222222','.B22222GG222222.','.B222222222222..','.B222222222222..','.B222222222222..','.B222222222222..','.B22222GG222222.','.B22222222222222','.B2222222222222.','................'],['................','.B22332222222GG.','.B223322222222GG','.B222222222222..','.B222222222222..','.B222222222222..','.B222222222222..','.B222222222222..','.B222222222222..','.B223322222222GG','.B22332222222GG.','................'],['................','..BB22222222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB22222222BB..','................','................','................'],['................','....BBBBBBBB....','....B2222222....','....B2333EEE....','....B2333222....','....B2333222....','....B2333EEE....','....B2222222....','....BBBBBBBB....','................','................','................'],['................','.....B22222.....','....B233332.....','....B23GG32.....','....B233332.....','....B233332.....','....B23GG32.....','....B233332.....','.....B22222.....','................','................','................'],['................','......B333......','.....B3GG3B.....','.....B3333B.....','.....B3333B.....','.....B3333B.....','.....B3GG3B.....','......B333......','................','................','................','................']], { B:c1,'2':c2,'3':c3,G:g,E:e });
-    const bBr = mkB('B1','B2','B3','BG','TE'), bQu = mkB('Q1','Q2','Q3','SG','SG'), bSt = mkB('S1','S2','S3','TE','TE'), bOv = mkB('K','B2','Y','Y','TE');
+    const mkB = (c1,c2,c3,g,e,hasFrontPlate=false) => {
+      const fp = hasFrontPlate ? '..............GG' : '................';
+      return bv([
+        ['................','................','...BBBBBBBBBB...','...BGGGBBBBBB...','...BBBBBBBBBB...','...BBBBBBGGGB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','................','................'],
+        ['................','..BBBBBBBBBBBB..','..B2222222222B..','..B22GG222222B..','..B2222222222B..','..B222222GG22B..','..B2222222222B..','..B2222222222B..','..B2222222222B..','..BBBBBBBBBBBB..','................','................'],
+        ['................','.B2222222222222.','.B22222222222222','.B22222GG222222.','.B222222222222GG',fp,               fp,               '.B222222222222GG','.B22222GG222222.','.B22222222222222','.B2222222222222.','................'],
+        ['................','.B22332222222GG.','.B223322222222GG','.B222222222222..','.B222222222222GG',fp,               fp,               '.B222222222222GG','.B222222222222..','.B223322222222GG','.B22332222222GG.','................'],
+        ['................','..BB22222222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB23332222BB..','..BB22222222BB..','................','................','................'],
+        ['................','....BBBBBBBB....','....B2222222....','....B2333EEE....','....B2333222....','....B2333222....','....B2333EEE....','....B2222222....','....BBBBBBBB....','................','................','................'],
+        ['................','.....B22222.....','....B233332.....','....B23GG32.....','....B233332.....','....B233332.....','....B23GG32.....','....B233332.....','.....B22222.....','................','................','................'],
+        ['................','......B333......','.....B3GG3B.....','.....B3333B.....','.....B3333B.....','.....B3333B.....','.....B3GG3B.....','......B333......','................','................','................','................']
+      ], { B:c1,'2':c2,'3':c3,G:g,E:e });
+    };
+
+    const bossVariants = {
+      mini_juggernaut: mkB('T1','T2','T3','TB','TE',false),
+      mini_weaver:     mkB('Q1','Q2','Q3','SG','SG',false),
+      boss_brute:      mkB('B1','B2','B3','BG','TE',false),
+      boss_queen:      mkB('Q1','Q2','Q3','SG','SG',false),
+      boss_stalker:    mkB('S1','S2','S3','TE','TE',false),
+      boss_overlord:   mkB('K','B2','Y','Y','TE',false),
+      boss_goliath:    mkB('H1','H2','H3','V','TE',true),
+      boss_archon:     mkB('P1','P2','P3','Y','TE',false)
+    };
 
     const tb = bv([['K........K','.K......K.','..K....K..','...KKKK...','...KKKK...','..K....K..','.K......K.','K........K'],['..........','..G....G..','..G....G..','...GGGG...','...GGGG...','..G....G..','..G....G..','..........'],['..........','..........','...KKKK...','...KLLK...','...KLLK...','...KKKK...','..........','..........']], { K:'K',G:'G',L:'L' });
     const th = bv([['............','............','...GGGGGG...','...GLLLLGGGG','...GLLLLGGGG','...GGGGGG...','............','............'],['............','............','...KKKKKK...','...KGGGGK...','...KGGEEK...','...KKKKKK...','............','............'],['............','............','....GGGG....','....GLLG....','....GEEG....','....GGGG....','............','............']], { K:'K',G:'G',L:'L',E:'E' });
     const medL = bv([['..KKKKKK..','.KGGGGGGK.','KGGWWWWGGK','KGWWRRWWGK','KGWWRRWWGK','KGGWWWWGGK','.KGGGGGGK.','..KKKKKK..'],['..........','..GGGGGG..','.GWWWWWWG.','.GWWRRWWG.','.GWWRRWWG.','.GWWWWWWG.','..GGGGGG..','..........'],['..........','..........','...EEEE...','...EWWE...','...EWWE...','...EEEE...','..........','..........']], { K:'K',G:'G',W:'W',R:'R',E:'E' });
     const barL = bv([['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..RRRR..','.RYYYYR.','RYYYYYYR','RYYYYYYR','RYYYYYYR','RYYYYYYR','.RYYYYR.','..RRRR..'],['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..GGGG..','.GRRRRG.','GRRRRRRG','GRRRRRRG','GRRRRRRG','GRRRRRRG','.GRRRRG.','..GGGG..']], { K:'K',R:'BR',Y:'BY',G:'G' });
     const crtL = bv([['KKKKKKKKKK','KGGGGGGGGK','KGYYYYYYGK','KGYYYYYYGK','KGYYYYYYGK','KGGGGGGGGK','KKKKKKKKKK'],['KKKKKKKKKK','KGGGGGGGGK','KGYVVVVYGK','KGYVVVVYGK','KGYVVVVYGK','KGGGGGGGGK','KKKKKKKKKK'],['.KKKKKKKK.','.KLLLLLLK.','.KLWWWWLK.','.KLWWWWLK.','.KLWWWWLK.','.KLLLLLLK.','.KKKKKKKK.']], { K:'K',G:'G',Y:'BY',V:'V',L:'L',W:'W' });
+    const scL  = bv([
+      ['KKKKKKKKKKKK','KDDDDDDDDDDK','KDDDDYYDDDDK','KDDDDYYDDDDK','KDDDDDDDDDDK','KKKKKKKKKKKK'],
+      ['KKKKKKKKKKKK','KMMDDDDDDMMK','KDDDDYYDDDDK','KDDDDYYDDDDK','KMMDDDDDDMMK','KKKKKKKKKKKK'],
+      ['KDDDDDDDDDDK','KMMLLLLLLMMK','KLLDDYYDDLLK','KLLDDYYDDLLK','KMMLLLLLLMMK','KDDDDDDDDDDK'],
+      ['KKKKKKKKKKKK','KLLMMLLMMLLK','KLLDDDDDDLLK','KLLDDDDDDLLK','KLLMMLLMMLLK','KKKKKKKKKKKK']
+    ], { K:'K', D:'CW', L:'CL', M:'G', Y:'BY' });
     const ocL = bv([['KKKKKKKKKKKKKK','KGGGGGGGGGGGGK','KGLLLLLLLLLLGK','KGGGGGGGGGGGGK','KKKKKKKKKKKKKK'],['KKKKKKKKKKKKKK','KGGGGGGGGGGGGK','KGLVVVVVVVVLGK','KGLVVWWWWVVLGK','KKKKKKKKKKKKKK'],['.KKKKKKKKKKKK.','.KGGGGGGGGGGK.','.KGVVVVVVVVGK.','.KLLLLLLLLLLK.','.KKKKKKKKKKKK.'],['..KKKKKKKKKK..','..KGGGGGGGGK..','..KGVVVVVVGK..','..KKKKKKKKKK..','..............']], { K:'K',G:'G',L:'L',V:'V',W:'W' });
     const brzL = bv([['..KKKKKK..','.KGGGGGGK.','KGGGGGGGGK','KGGGGGGGGK','.KGGGGGGK.','..KKKKKK..'],['..KKKKKK..','.KGGGGGGK.','KGGKKKKGGK','KGGKKKKGGK','.KGGGGGGK.','..KKKKKK..'],['...KKKK...','..KLLLLK..','.KLKKKKLK.','.KLKKKKLK.','..KLLLLK..','...KKKK...']], { K:'K',G:'G',L:'L' });
     const cndL = bv([['..KKKK..','.KGGGGK.','KGWWWWGK','.KGGGGK.','..KKKK..'],['........','..WWWW..','.WWWWWW.','..WWWW..','........'],['........','...WW...','..WWWW..','...WW...','........']], { K:'K',G:'G',W:'W' });
@@ -160,17 +224,18 @@
       SPR.lower.zombie.push([stackSprite(zlIdle,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlA,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlB,a,{canvasSize:28,zStart:0,totalNormSteps:24})]);
       SPR.lower.tank.push([stackSprite(tL,a,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a+0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a-0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23})]);
       SPR.lower.boss.push([stackSprite(bL,a,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a+0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a-0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27})]);
+
       for (const cid of ['assault','medic','heavy','recon']) {
         SPR.upper[cid].default.push(stackSprite(mkSol(cid,false),a,{canvasSize:28,zStart:8,totalNormSteps:24}));
         SPR.upper[cid].alt.push(stackSprite(mkSol(cid,true),a,{canvasSize:28,zStart:8,totalNormSteps:24}));
       }
-      for (const [zk, ul] of [['walker',wUp],['runner',rUp],['spitter',sUp]]) {
+      for (const [zk, ul] of Object.entries(zVariants)) {
         SPR.upper[zk].normal.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24}));
         SPR.upper[zk].flash.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24,whiteFlash:true}));
       }
       SPR.upper.tank.normal.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23}));
       SPR.upper.tank.flash.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23,whiteFlash:true}));
-      for (const [bk, bl] of [['boss_brute',bBr],['boss_queen',bQu],['boss_stalker',bSt],['boss_overlord',bOv]]) {
+      for (const [bk, bl] of Object.entries(bossVariants)) {
         SPR.upper[bk].normal.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27}));
         SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true}));
       }
@@ -180,6 +245,7 @@
     SPR.medStation = stackSprite(medL,0,{canvasSize:24,zStart:0,totalNormSteps:10,baseY:16});
     SPR.barrel = stackSprite(barL,0,{canvasSize:22,zStart:0,totalNormSteps:10,baseY:16});
     SPR.crate = stackSprite(crtL,0,{canvasSize:20,zStart:0,totalNormSteps:8,baseY:14});
+    SPR.supplyCrate = stackSprite(scL,0,{canvasSize:22,zStart:0,totalNormSteps:10,baseY:16});
     SPR.overclock = stackSprite(ocL,0,{canvasSize:28,zStart:0,totalNormSteps:12,baseY:20});
     SPR.brazier = stackSprite(brzL,0,{canvasSize:20,zStart:0,totalNormSteps:8,baseY:14});
     SPR.candle = stackSprite(cndL,0,{canvasSize:14,zStart:0,totalNormSteps:6,baseY:10});
@@ -206,6 +272,40 @@
       ctx.fillRect(Math.round(sx), Math.round(syTop), Math.round(w.w), 1);
       ctx.fillRect(Math.round(sx), Math.round(syBot) - 1, Math.round(w.w), 1);
       for (let xx = 0; xx < w.w; xx += 6) ctx.fillRect(Math.round(sx + xx), Math.round(syTop), 1, Math.max(2, Math.round(syBot - syTop)));
+      return;
+    }
+    if (w.kind === 'bush') {
+      const [sx, sy] = worldToScreen(w.x + w.w * 0.5, w.y + w.h * 0.5, bz);
+      const ix = Math.round(sx), iy = Math.round(sy);
+      ctx.fillStyle = 'rgba(10,14,10,0.35)';
+      ctx.beginPath(); ctx.ellipse(ix, iy + 2, w.w * 0.52, w.h * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#22351b'; ctx.fillRect(ix - Math.round(w.w * 0.45), iy - 7, Math.round(w.w * 0.9), 8);
+      ctx.fillStyle = '#314d26'; ctx.fillRect(ix - Math.round(w.w * 0.38), iy - 9, Math.round(w.w * 0.76), 7);
+      ctx.fillStyle = '#466933'; ctx.fillRect(ix - 5, iy - 10, 8, 3); ctx.fillRect(ix + 2, iy - 8, 4, 3);
+      return;
+    }
+    if (w.kind === 'apc_wreck') {
+      // Custom 2.5D wrecked armored personnel carrier (olive steel hull + turret ring + treads)
+      draw25DBox(w.x, w.y, w.w, w.h, bz, w.heightZ - 3, '#4c5844', '#2e362a', '#1f241c');
+      draw25DBox(w.x + 12, w.y + 4, 24, 14, bz + w.heightZ - 3, 5, '#5b6851', '#384132', '#262b22');
+      const [tx, ty] = worldToScreen(w.x + 24, w.y + 11, bz + w.heightZ + 2);
+      ctx.fillStyle = '#1d2024'; ctx.fillRect(Math.round(tx) - 4, Math.round(ty) - 3, 8, 6);
+      ctx.fillStyle = '#6d7564'; ctx.fillRect(Math.round(tx) + 4, Math.round(ty) - 1, 14, 2);
+      // Scorched tread wheels
+      const [wx, wy] = worldToScreen(w.x + 4, w.y + w.h, bz + 2);
+      ctx.fillStyle = '#181a1f';
+      for (let i = 0; i < 4; i++) ctx.fillRect(Math.round(wx) + i * 13, Math.round(wy) - 2, 7, 3);
+      return;
+    }
+    if (w.kind === 'mil_truck') {
+      // Custom 2.5D wrecked military cargo truck (armored cab + ribbed canvas/steel bed)
+      draw25DBox(w.x, w.y + 2, 18, w.h - 4, bz, w.heightZ - 2, '#4a5743', '#2e3528', '#1e241b');
+      draw25DBox(w.x + 19, w.y, 38, w.h, bz, w.heightZ + 1, '#635c47', '#403b2d', '#2b281e');
+      const [cx, cy] = worldToScreen(w.x + 4, w.y + 6, bz + w.heightZ - 2);
+      ctx.fillStyle = '#202b36'; ctx.fillRect(Math.round(cx), Math.round(cy), 8, 6);
+      const [bx, by] = worldToScreen(w.x + 20, w.y + 2, bz + w.heightZ + 1);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      for (let rx = 6; rx < 36; rx += 8) ctx.fillRect(Math.round(bx) + rx, Math.round(by), 2, Math.round((w.h - 4) * C.Y_SQUASH));
       return;
     }
     if (w.kind === 'car_police') {
@@ -295,25 +395,70 @@
     for (const cd of S.candles) if (cd.floor === f) dl.push({ sortY:cd.y, fn:() => { const [cx, cy] = worldToScreen(cd.x, cd.y, 0), ix = Math.round(cx), iy = Math.round(cy); ctx.drawImage(SPR.candle, ix - 7, iy - 10); if (cd.lit) { ctx.fillStyle = '#ffaa33'; ctx.fillRect(ix - 1, iy - 11, 2, 3); ctx.fillStyle = '#fff3a8'; ctx.fillRect(ix, iy - 12, 1, 2); drawPixelText(ctx, `${Math.ceil(cd.litTimer)}S`, ix, iy - 18, '#ffe088'); } else drawPixelText(ctx, 'UNLIT', ix, iy - 17, '#9aa8ba'); } });
     for (const cn of S.coins) if (cn.floor === f) dl.push({ sortY:cn.y, fn:() => { const bz = cn.z + 1 + Math.abs(Math.sin(cn.bob)) * 2; const [cx, cy] = worldToScreen(cn.x, cn.y, bz); ctx.drawImage(SPR.coin, Math.round(cx) - 6, Math.round(cy) - 8); } });
     for (const br of S.barrels) if (!br.dead && !br.exploded && br.floor === f) dl.push({ sortY:br.y, fn:() => { drawShadow(br.x, br.y, br.z, 4.5, 2.6); const [bx, by] = worldToScreen(br.x, br.y, br.z); ctx.drawImage(SPR.barrel, Math.round(bx) - 11, Math.round(by) - 16); } });
+    for (const dc of S.destructibleCrates || []) if (dc.hp > 0 && dc.floor === f) dl.push({ sortY:dc.y, fn:() => {
+      drawShadow(dc.x, dc.y, dc.z, 6, 3.2);
+      const [cx, cy] = worldToScreen(dc.x, dc.y, dc.z), ix = Math.round(cx), iy = Math.round(cy);
+      ctx.drawImage(SPR.supplyCrate, ix - 11, iy - 16);
+      if (dc.hitFlash > 0) { ctx.fillStyle = 'rgba(255,245,220,0.65)'; ctx.fillRect(ix - 6, iy - 11, 12, 8); }
+      if (dc.hp < dc.maxHp) { ctx.fillStyle = '#111'; ctx.fillRect(ix - 6, iy - 14, 12, 2); ctx.fillStyle = '#f2b144'; ctx.fillRect(ix - 6, iy - 14, Math.max(1, Math.round((dc.hp / dc.maxHp) * 12)), 2); }
+    } });
     for (const pk of S.pickups) if (pk.floor === f) dl.push({ sortY:pk.y, fn:() => { const bz = pk.z + 2 + Math.sin(pk.bob) * 1.6; drawShadow(pk.x, pk.y, pk.z, 5, 2.8); const [sx, sy] = worldToScreen(pk.x, pk.y, bz), ix = Math.round(sx), iy = Math.round(sy); if (pk.type === 'weapon_crate') { if (pk.ttl < 10 && Math.floor(pk.ttl * 6) % 2 === 0) return; ctx.fillStyle = 'rgba(72,201,255,0.24)'; ctx.fillRect(ix - 7, iy - 11, 14, 12); ctx.drawImage(SPR.crate, ix - 10, iy - 14); const fr = Math.max(0, pk.ttl / pk.maxTtl); ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 16, 14, 2); ctx.fillStyle = pk.ttl < 12 ? '#ff5e57' : '#48c9ff'; ctx.fillRect(ix - 7, iy - 16, Math.max(1, Math.round(fr * 14)), 2); drawPixelText(ctx, DS.WEAPONS[pk.weaponKey].short, ix, iy - 23, '#9ef5ff'); } else if (pk.type === 'medkit') { ctx.fillStyle = '#e8eef5'; ctx.fillRect(ix - 4, iy - 5, 8, 5); ctx.fillStyle = '#d93d43'; ctx.fillRect(ix - 1, iy - 4, 2, 3); ctx.fillRect(ix - 2, iy - 3, 4, 1); } else if (pk.type === 'candle') { ctx.fillStyle = 'rgba(255,180,70,0.25)'; ctx.fillRect(ix - 5, iy - 9, 10, 10); ctx.drawImage(SPR.candle, ix - 7, iy - 10); drawPixelText(ctx, 'CANDLE', ix, iy - 17, '#ffd480'); } } });
     for (const ms of S.medStations) if (ms.floor === f) dl.push({ sortY:ms.y, fn:() => { const [mx, my] = worldToScreen(ms.x, ms.y, ms.z); ctx.drawImage(SPR.medStation, Math.round(mx) - 12, Math.round(my) - 16); } });
     for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => { const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy); drawShadow(t.x, t.y, t.z, 5.5, 3); ctx.drawImage(SPR.turretBase, ix - 12, iy - 17); ctx.drawImage(SPR.turretHead[angleToIdx(t.angle)], ix - 12, iy - 17); if (t.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(ix - 4, iy - 13, 8, 8); } ctx.fillStyle = '#111'; ctx.fillRect(ix - 6, iy - 18, 12, 2); ctx.fillStyle = '#34c768'; ctx.fillRect(ix - 6, iy - 18, Math.max(1, Math.round((t.hp / t.maxHp) * 12)), 2); } });
     for (const g of S.grenades) if (g.floor === f) dl.push({ sortY:g.y, fn:() => { drawShadow(g.x, g.y, f * C.FLOOR_HEIGHT, 3, 2); const [gx, gy] = worldToScreen(g.x, g.y, g.z), ix = Math.round(gx), iy = Math.round(gy); ctx.fillStyle = '#4e5d43'; ctx.fillRect(ix - 2, iy - 3, 4, 4); ctx.fillStyle = Math.floor(g.fuse * 12) % 2 ? '#ff4444' : '#ffe066'; ctx.fillRect(ix - 1, iy - 4, 2, 1); } });
+
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
-      const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy), isB = z.type.startsWith('boss_'), isT = z.type === 'tank';
-      if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup') { const [tx, ty] = worldToScreen(z.x + z.lungeDirX * 110, z.y + z.lungeDirY * 110, z.z + 2); ctx.save(); ctx.strokeStyle = 'rgba(255,55,55,0.88)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ix, iy - 2); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore(); }
-      drawShadow(z.x, z.y, z.z, isB ? 9.5 : isT ? 7.5 : 5, isB ? 5 : isT ? 4 : 2.8);
-      const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2), bc = mv ? -Math.abs(ss) : Math.sin(S.time * 3 + z.id) * 0.4;
-      let wx = 0, wy = 0; if (z.state === 'windup' || z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup') { wx = -z.lungeDirX * 2; wy = -z.lungeDirY * 1.2 - 1; } else if (z.state === 'overlord_slam_windup') wy = -3;
-      const hf = isB ? 18 : isT ? 16 : 14, bo = isB ? 27 : isT ? 23 : 20, la = isB ? SPR.lower.boss : isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
-      ctx.drawImage(la[angleToIdx(z.angle)][pose], ix - hf, Math.round(iy - bo + bc));
-      ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], Math.round(ix - hf + wx), Math.round(iy - bo + bc + wy));
-      if (z.slowTimer > 0) { ctx.fillStyle = 'rgba(130,235,255,0.35)'; ctx.fillRect(ix - 5, iy - (isB ? 22 : 16), 10, isB ? 18 : 13); }
-      if (z.enraged) { ctx.strokeStyle = 'rgba(255,60,60,0.65)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 10, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
-      if (z.state === 'windup' || z.state === 'brute_charge_windup' || z.state === 'overlord_slam_windup' || z.state === 'stalker_dash_windup') { ctx.fillStyle = '#ff4444'; ctx.fillRect(ix - 2, iy - (isB ? 22 : 15), 4, 2); }
-      else if (z.state === 'spit_windup' || z.state === 'queen_spit_windup') { ctx.fillStyle = '#88ff66'; ctx.fillRect(ix - 2, iy - (isB ? 22 : 15), 4, 2); }
-      if (isT && z.hp < z.maxHp) { ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 24, 14, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - 7, iy - 24, Math.max(1, Math.round((z.hp / z.maxHp) * 14)), 2); }
+      const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
+      const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
+      const sc = DS.ZOMBIE_SCALE[z.type] || 1.0;
+
+      if (z.type === 'commander') {
+        ctx.strokeStyle = 'rgba(180, 95, 255, 0.42)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 78, 78 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (isBoss) {
+        const pulse = 1 + Math.sin(S.time * 6) * 0.10;
+        ctx.strokeStyle = z.apex ? 'rgba(217, 107, 255, 0.85)' : 'rgba(255, 52, 52, 0.78)';
+        ctx.lineWidth = isTrueBoss ? 2 : 1;
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 14 * sc * pulse * 0.55, 7.5 * sc * pulse * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup' || z.state === 'archon_laser_windup') {
+        const len = z.state === 'archon_laser_windup' ? 220 : z.state === 'leap_windup' ? 68 : 120;
+        const [tx, ty] = worldToScreen(z.x + z.lungeDirX * len, z.y + z.lungeDirY * len, z.z + 4);
+        ctx.save(); ctx.strokeStyle = 'rgba(255,55,55,0.9)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(ix, iy - 4); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
+      }
+
+      drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
+      const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
+      const bc = mv ? -Math.abs(ss) * Math.min(1.5, sc) : Math.sin(S.time * 3 + z.id) * 0.4;
+      let wx = 0, wy = 0;
+      if (z.state === 'windup' || z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') { wx = -z.lungeDirX * 2; wy = -z.lungeDirY * 1.2 - 1; }
+      else if (z.state === 'overlord_slam_windup') wy = -3;
+
+      const rawSz = isBoss ? 36 : isT ? 32 : 28;
+      const baseOff = isBoss ? 27 : isT ? 23 : 20;
+      const la = isBoss ? SPR.lower.boss : isT ? SPR.lower.tank : SPR.lower.zombie;
+      const uo = SPR.upper[z.type] || SPR.upper.walker;
+      const legSpr = la[angleToIdx(z.angle)][pose];
+      const upSpr = (z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)];
+
+      const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc);
+      const dx = Math.round(ix - (rawSz * 0.5) * sc), dy = Math.round(iy - baseOff * sc + bc);
+      ctx.drawImage(legSpr, dx, dy, dw, dh);
+      ctx.drawImage(upSpr, Math.round(dx + wx), Math.round(dy + wy), dw, dh);
+
+      if (z.slowTimer > 0) { ctx.fillStyle = 'rgba(130,235,255,0.32)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
+      if (z.buffed && z.type !== 'commander') { ctx.fillStyle = '#c875ff'; ctx.fillRect(ix - 1, iy - Math.round(20 * sc), 2, 2); }
+      if (z.enraged) { ctx.strokeStyle = 'rgba(255,60,60,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9 * sc * 0.6, 4.5 * sc * 0.6, 0, 0, Math.PI * 2); ctx.stroke(); }
+
+      if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
+        const bw = Math.round(14 * Math.min(1.5, sc));
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2);
+        ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
+      }
     } });
+
     for (const pl of S.players) if (!pl.dead && pl.floor === f) dl.push({ sortY:pl.y, fn:() => {
       const [sx, sy] = worldToScreen(pl.x, pl.y, pl.z), ix = Math.round(sx), iy = Math.round(sy);
       drawShadow(pl.x, pl.y, pl.z, 5.5, 3);
@@ -330,19 +475,49 @@
       if (pl.hitFlash > 0) { ctx.fillStyle = 'rgba(255,70,70,0.55)'; ctx.fillRect(ix - 4, iy - 15, 8, 12); }
       drawPixelText(ctx, pl.name, ix, iy - 26, pl.id === DS.net.localPlayerId ? '#ffe07d' : '#9dd4ff');
     } });
+
     dl.sort((a, b) => a.sortY - b.sortY);
     for (let i = 0; i < dl.length; i++) dl[i].fn();
 
     for (const b of S.bullets) {
       if (b.floor !== f) continue;
       const [bx1, by1] = worldToScreen(b.prevX, b.prevY, b.prevZ), [bx2, by2] = worldToScreen(b.x, b.y, b.z);
-      if (b.kind === 'flame') { const t = b.life / b.maxLife; ctx.fillStyle = t > 0.65 ? '#fff3a8' : t > 0.35 ? '#ff9d2e' : '#e03e1a'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, t > 0.5 ? 2 : 3, t > 0.5 ? 2 : 3); }
-      else if (b.kind === 'cryo') { ctx.fillStyle = '#bff8ff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 3, 3); }
-      else if (b.kind === 'plasma') { ctx.fillStyle = '#5ce1ff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 3, 3); ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2), Math.round(by2), 1, 1); }
-      else if (b.kind === 'rocket' || b.kind === 'grenade') { ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2); }
-      else { ctx.strokeStyle = b.color; ctx.lineWidth = (b.pierce > 1 || (b.tier || 0) >= 3) ? 2 : 1; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke(); }
+      if (b.kind === 'flame' || b.kind === 'thermal') {
+        const t = b.life / b.maxLife;
+        ctx.fillStyle = b.kind === 'thermal' ? (t > 0.55 ? '#b9f5ff' : '#ff6ee6') : (t > 0.65 ? '#fff3a8' : t > 0.35 ? '#ff9d2e' : '#e03e1a');
+        ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, t > 0.5 ? 2 : 3, t > 0.5 ? 2 : 3);
+      } else if (b.kind === 'cryo') {
+        ctx.fillStyle = '#bff8ff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 3, 3);
+      } else if (b.kind === 'plasma') {
+        ctx.fillStyle = '#5ce1ff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 3, 3);
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2), Math.round(by2), 1, 1);
+      } else if (b.kind === 'xbolt' || b.kind === 'cryo_bolt' || b.kind === 'flame_bolt') {
+        const col = b.kind === 'cryo_bolt' ? '#a8f8ff' : b.kind === 'flame_bolt' ? '#ff7b33' : '#ffbe55';
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2);
+      } else if (b.kind === 'tesla') {
+        ctx.strokeStyle = '#66f0ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+        ctx.fillStyle = '#e8ffff'; ctx.fillRect(Math.round(bx2), Math.round(by2), 1, 1);
+      } else if (b.kind === 'gauss') {
+        ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2);
+      } else if (b.kind === 'smart') {
+        ctx.strokeStyle = '#ffd447'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2), Math.round(by2), 1, 1);
+      } else if (b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket') {
+        ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2);
+      } else {
+        ctx.strokeStyle = b.color; ctx.lineWidth = (b.pierce > 1 || (b.tier || 0) >= 3 || b.kind === 'sniper') ? 2 : 1;
+        ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
+      }
     }
-    for (const ep of S.enemyProjectiles) { if (ep.floor !== f) continue; const [ex, ey] = worldToScreen(ep.x, ep.y, ep.z); ctx.fillStyle = '#8aff59'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 4, 4); ctx.fillStyle = '#ebffd9'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2); }
+    for (const ep of S.enemyProjectiles) {
+      if (ep.floor !== f) continue;
+      const [ex, ey] = worldToScreen(ep.x, ep.y, ep.z);
+      ctx.fillStyle = ep.color || '#8aff59'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 4, 4);
+      ctx.fillStyle = ep.color ? '#ffd8d0' : '#ebffd9'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2);
+    }
     for (const mf of DS.fx.muzzleFlashes) { if (mf.floor !== f) continue; const [fx, fy] = worldToScreen(mf.x, mf.y, mf.z); ctx.fillStyle = mf.color; ctx.fillRect(Math.round(fx) - 2, Math.round(fy) - 2, 4, 4); ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(fx) - 1, Math.round(fy) - 1, 2, 2); }
     for (const ex of DS.fx.explosions) { if (ex.floor !== f) continue; const [xx, xy] = worldToScreen(ex.x, ex.y, ex.z + 4), fr = ex.life / ex.maxLife; ctx.fillStyle = `rgba(255,130,40,${fr * 0.65})`; ctx.beginPath(); ctx.ellipse(Math.round(xx), Math.round(xy), ex.r, ex.r * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = `rgba(255,240,150,${fr})`; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.restore();
@@ -362,33 +537,56 @@
   }
 
   function renderLighting() {
-    const S = DS.state, isBunker = S.mapId === 'bunker', isRain = (S.mapId === 'city' && S.wave >= 11 && DS.fx.running);
-    if (!isBunker && !isRain) return;
-    lightCtx.globalCompositeOperation = 'source-over';
-    lightCtx.clearRect(0, 0, C.VIEW_W, C.VIEW_H);
-    lightCtx.fillStyle = isBunker ? 'rgba(2,3,6,0.97)' : 'rgba(6,10,18,0.54)';
-    lightCtx.fillRect(0, 0, C.VIEW_W, C.VIEW_H);
-    lightCtx.globalCompositeOperation = 'destination-out';
-    for (const pl of S.players) { if (pl.dead) continue; const [px, py] = worldToScreen(pl.x, pl.y, pl.z + 8); carveCircle(px, py + 4, isBunker ? 14 : 22, 0.85); if (!pl.downed) carveCone(px, py, pl.upperAngle, isBunker ? 118 : 105, 0.46); }
-    const oc = DS.map.getOverclockPos(S.mapId), [ocx, ocy] = worldToScreen(oc.x, oc.y, 10); carveCircle(ocx, ocy, 24, 0.65);
-    for (const mf of DS.fx.muzzleFlashes) { const [fx, fy] = worldToScreen(mf.x, mf.y, mf.z); carveCircle(fx, fy, 17, 0.85); }
-    for (const el of DS.fx.explosionLights) { const [ex, ey] = worldToScreen(el.x, el.y, el.z + 4); carveCircle(ex, ey, el.r, Math.min(1, (el.life / el.maxLife) * 1.4)); }
-    for (const b of S.bullets) if (b.kind === 'flame') { const [bx, by] = worldToScreen(b.x, b.y, b.z); carveCircle(bx, by, 42, 0.92); }
-    for (const bm of DS.fx.beams) { const [x1, y1] = worldToScreen(bm.x1, bm.y1, bm.z1), [x2, y2] = worldToScreen(bm.x2, bm.y2, bm.z2); carveCircle((x1 + x2) * 0.5, (y1 + y2) * 0.5, 40, 0.8); }
-    for (const bz of S.braziers) if (bz.litTimer > 0) { const [bx, by] = worldToScreen(bz.x, bz.y, 8); carveCircle(bx, by, 62 + Math.sin(S.time * 14 + bz.id) * 4, 0.96); }
-    for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); carveCircle(cx, cy, 46 + Math.sin(S.time * 16 + cd.id) * 3, 0.92); }
-    if (isRain) for (const [lx, ly] of [[115,235],[255,235],[425,235],[585,235],[235,335],[495,335]]) if (Math.sin(S.time * 23 + lx) > -0.88) { const [sx, sy] = worldToScreen(lx, ly, 18); carveCircle(sx, sy, 42, 0.88); }
-    ctx.drawImage(lightCanvas, 0, 0);
+    const S = DS.state, isBunker = S.mapId === 'bunker', isOutpost = S.mapId === 'outpost';
+    const isRain = (S.mapId === 'city' && S.wave >= 11 && DS.fx.running);
+    const lamps = DS.map.getMapLamps ? DS.map.getMapLamps(S.mapId) : [];
 
-    if (isBunker) {
-      if (DS.settings.gfxMode !== 'phone') {
-        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    if (isBunker || isRain) {
+      lightCtx.globalCompositeOperation = 'source-over';
+      lightCtx.clearRect(0, 0, C.VIEW_W, C.VIEW_H);
+      lightCtx.fillStyle = isBunker ? 'rgba(2,3,6,0.97)' : 'rgba(6,10,18,0.54)';
+      lightCtx.fillRect(0, 0, C.VIEW_W, C.VIEW_H);
+      lightCtx.globalCompositeOperation = 'destination-out';
+      for (const pl of S.players) { if (pl.dead) continue; const [px, py] = worldToScreen(pl.x, pl.y, pl.z + 8); carveCircle(px, py + 4, isBunker ? 14 : 22, 0.85); if (!pl.downed) carveCone(px, py, pl.upperAngle, isBunker ? 118 : 105, 0.46); }
+      const oc = DS.map.getOverclockPos(S.mapId), [ocx, ocy] = worldToScreen(oc.x, oc.y, 10); carveCircle(ocx, ocy, 24, 0.65);
+      for (const mf of DS.fx.muzzleFlashes) { const [fx, fy] = worldToScreen(mf.x, mf.y, mf.z); carveCircle(fx, fy, 17, 0.85); }
+      for (const el of DS.fx.explosionLights) { const [ex, ey] = worldToScreen(el.x, el.y, el.z + 4); carveCircle(ex, ey, el.r, Math.min(1, (el.life / el.maxLife) * 1.4)); }
+      for (const b of S.bullets) if (b.kind === 'flame' || b.kind === 'thermal') { const [bx, by] = worldToScreen(b.x, b.y, b.z); carveCircle(bx, by, 42, 0.92); }
+      for (const bm of DS.fx.beams) { const [x1, y1] = worldToScreen(bm.x1, bm.y1, bm.z1), [x2, y2] = worldToScreen(bm.x2, bm.y2, bm.z2); carveCircle((x1 + x2) * 0.5, (y1 + y2) * 0.5, 40, 0.8); }
+      for (const bz of S.braziers) if (bz.litTimer > 0) { const [bx, by] = worldToScreen(bz.x, bz.y, 8); carveCircle(bx, by, 62 + Math.sin(S.time * 14 + bz.id) * 4, 0.96); }
+      for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); carveCircle(cx, cy, 46 + Math.sin(S.time * 16 + cd.id) * 3, 0.92); }
+      for (const lp of lamps) {
+        const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 0.58 : 0.16;
+        const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16);
+        carveCircle(lx, ly, lp.rad, isBunker ? fl * 0.65 : fl);
+      }
+      if (isRain) for (const [lx, ly] of [[115,235],[255,235],[425,235],[585,235],[235,335],[495,335]]) if (Math.sin(S.time * 23 + lx) > -0.88) { const [sx, sy] = worldToScreen(lx, ly, 18); carveCircle(sx, sy, 42, 0.88); }
+      ctx.drawImage(lightCanvas, 0, 0);
+    }
+
+    // Additive flickering lamp & fire halos (skipped in PHONE 60FPS mode)
+    if (DS.settings.gfxMode !== 'phone' && (isBunker || isOutpost || isRain)) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const lp of lamps) {
+        const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 1 : 0.25;
+        const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16);
+        ctx.globalAlpha = fl;
+        ctx.fillStyle = lp.color;
+        ctx.beginPath(); ctx.arc(lx, ly, lp.rad * 0.72, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffe6a8';
+        ctx.fillRect(Math.round(lx) - 1, Math.round(ly) - 1, 2, 2);
+      }
+      ctx.globalAlpha = 1;
+      if (isBunker) {
         for (const bz of S.braziers) if (bz.litTimer > 0) { const [bx, by] = worldToScreen(bz.x, bz.y, 8); ctx.fillStyle = 'rgba(255,120,30,0.12)'; ctx.beginPath(); ctx.arc(bx, by, 48, 0, Math.PI * 2); ctx.fill(); }
         for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); ctx.fillStyle = 'rgba(255,140,40,0.12)'; ctx.beginPath(); ctx.arc(cx, cy, 34, 0, Math.PI * 2); ctx.fill(); }
         for (const b of S.bullets) if (b.kind === 'flame') { const [bx, by] = worldToScreen(b.x, b.y, b.z); ctx.fillStyle = 'rgba(255,130,30,0.14)'; ctx.beginPath(); ctx.arc(bx, by, 28, 0, Math.PI * 2); ctx.fill(); }
-        ctx.restore();
       }
-      for (const z of S.zombies) { const [zx, zy] = worldToScreen(z.x, z.y, z.z + 13), ix = Math.round(zx + Math.cos(z.upperAngle) * 2), iy = Math.round(zy + Math.sin(z.upperAngle) * 1.2); ctx.fillStyle = z.type === 'spitter' || z.type === 'boss_queen' ? '#7eff66' : z.type.startsWith('boss_') ? '#ffaa22' : '#ff3838'; ctx.fillRect(ix - 1, iy, 1, 1); ctx.fillRect(ix + 1, iy, 1, 1); }
+      ctx.restore();
+    }
+
+    if (isBunker) {
+      for (const z of S.zombies) { const sc = DS.ZOMBIE_SCALE[z.type] || 1; const [zx, zy] = worldToScreen(z.x, z.y, z.z + 13 * sc), ix = Math.round(zx + Math.cos(z.upperAngle) * 2 * sc), iy = Math.round(zy + Math.sin(z.upperAngle) * 1.2 * sc); ctx.fillStyle = z.type === 'spitter' || z.type === 'boss_queen' ? '#7eff66' : z.type.startsWith('boss_') ? '#ffaa22' : '#ff3838'; ctx.fillRect(ix - 1, iy, 1, 1); ctx.fillRect(ix + 1, iy, 1, 1); }
     }
     if (isRain) {
       ctx.strokeStyle = 'rgba(155,195,255,0.42)'; ctx.lineWidth = 1; ctx.beginPath();
@@ -398,7 +596,8 @@
   }
 
   function renderRadar() {
-    const p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
+    let p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
+    if (p && p.dead) p = DS.state.players.find(pl => !pl.dead && !pl.downed) || DS.state.players.find(pl => !pl.dead) || p;
     if (!p) return;
     const w = 96, c = 48, scale = 0.22;
     radarCtx.clearRect(0, 0, w, w);
@@ -406,13 +605,14 @@
     radarCtx.strokeStyle = 'rgba(56,210,255,0.16)'; radarCtx.lineWidth = 1;
     radarCtx.beginPath(); radarCtx.arc(c, c, 20, 0, Math.PI * 2); radarCtx.arc(c, c, 36, 0, Math.PI * 2); radarCtx.stroke();
     radarCtx.fillStyle = 'rgba(120,150,180,0.45)';
-    for (const wl of DS.map.walls[p.floor] || []) radarCtx.fillRect(c + (wl.x - p.x) * scale, c + (wl.y - p.y) * scale, Math.max(1.5, wl.w * scale), Math.max(1.5, wl.h * scale));
+    for (const wl of DS.map.walls[p.floor] || []) { if (wl.kind === 'bush') continue; radarCtx.fillRect(c + (wl.x - p.x) * scale, c + (wl.y - p.y) * scale, Math.max(1.5, wl.w * scale), Math.max(1.5, wl.h * scale)); }
     radarCtx.fillStyle = '#38d2ff';
     for (const st of DS.map.stairs) if (st.floorLow === p.floor || st.floorHigh === p.floor) radarCtx.fillRect(c + (st.x + st.w * 0.5 - p.x) * scale - 2, c + (st.y + st.h * 0.5 - p.y) * scale - 2, 4, 4);
     for (const z of DS.state.zombies) {
       if (z.floor !== p.floor) continue;
-      radarCtx.fillStyle = z.type.startsWith('boss_') ? '#ffd447' : '#ff4444';
-      radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, z.type.startsWith('boss_') ? 3 : 1.8, 0, Math.PI * 2); radarCtx.fill();
+      const isB = z.type.startsWith('boss_') || z.type.startsWith('mini_');
+      radarCtx.fillStyle = isB ? '#ffd447' : z.type === 'commander' ? '#d96bff' : '#ff4444';
+      radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, isB ? 3.2 : 1.8, 0, Math.PI * 2); radarCtx.fill();
     }
     for (const m of DS.state.players) {
       if (m.dead || m.id === p.id || m.floor !== p.floor) continue;
@@ -440,6 +640,9 @@
       if (px >= 6 && px <= C.VIEW_W - 6 && py >= 6 && py <= C.VIEW_H - 6) { ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(Math.round(px), Math.round(py), 8 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke(); drawPixelText(ctx, `PING:${pg.loc}`, px, py - 14, '#9ef5ff'); }
       else { const ang = Math.atan2(py - C.VIEW_H * 0.5, px - C.VIEW_W * 0.5), ex = Math.max(12, Math.min(C.VIEW_W - 12, C.VIEW_W * 0.5 + Math.cos(ang) * 142)), ey = Math.max(14, Math.min(C.VIEW_H - 14, C.VIEW_H * 0.5 + Math.sin(ang) * 72)); ctx.fillStyle = '#38d2ff'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 5, 5); drawPixelText(ctx, pg.loc, ex, ey - 10, '#9ef5ff'); }
     }
+    if (DS.fx.spectatingName) {
+      drawPixelText(ctx, `SPECTATING ${DS.fx.spectatingName} - RESPAWN NEXT WAVE`, C.VIEW_W * 0.5, C.VIEW_H - 36, '#ffd447', 'rgba(10,13,18,0.85)');
+    }
     if (DS.fx.running && !DS.fx.paused && !DS.fx.isTouch && !DS.settings.autoAim && DS.fx.mouseActive) {
       const mx = Math.round(DS.ui.input.mouseScreenX), my = Math.round(DS.ui.input.mouseScreenY);
       ctx.fillStyle = 'rgba(242,155,41,0.92)'; ctx.fillRect(mx - 4, my, 3, 1); ctx.fillRect(mx + 2, my, 3, 1); ctx.fillRect(mx, my - 4, 1, 3); ctx.fillRect(mx, my + 2, 1, 3);
@@ -448,7 +651,6 @@
     renderRadar();
   }
 
-  // Live Animated Main Menu Backdrop (Ruined Street + Armed Survivor on Right)
   function renderMenuBackdrop(ts) {
     const w = C.VIEW_W, h = C.VIEW_H, t = ts * 0.001;
     const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -495,12 +697,12 @@
     }
   }
 
-  // Boot & Fixed 60 FPS Main Loop
   buildCaches();
   DS.ui.init();
 
-  let lastTs = performance.now(), acc = 0;
+  let lastTs = performance.now(), acc = 0, lastRafTime = performance.now();
   function loop(ts) {
+    lastRafTime = performance.now();
     const dt = Math.min(0.1, (ts - lastTs) / 1000);
     lastTs = ts;
     DS.audio.tickMusic();
@@ -514,11 +716,12 @@
             DS.sim.step();
             if (DS.net.mode === 'host') {
               DS.net.syncAccum += C.DT;
-              if (DS.net.syncAccum >= 1 / 24) { DS.net.syncAccum = 0; DS.net.sendSnapshot(); }
+              if (DS.net.syncAccum >= 1 / 20) { DS.net.syncAccum = 0; DS.net.sendSnapshot(); }
             }
           } else {
+            DS.sim.stepGuestClient();
             DS.net.syncAccum += C.DT;
-            if (DS.net.syncAccum >= 1 / 30) { DS.net.syncAccum = 0; DS.net.sendInput(); }
+            if (DS.net.syncAccum >= 1 / 20) { DS.net.syncAccum = 0; DS.net.sendInput(); }
           }
           DS.sim.updateFX();
           acc -= C.DT; steps++;
@@ -532,4 +735,12 @@
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
+
+  setInterval(() => {
+    if (!document.hidden) return;
+    if (!DS.fx.running || DS.fx.paused || DS.net.mode !== 'host') return;
+    if (performance.now() - lastRafTime < 80) return;
+    for (let i = 0; i < 3; i++) DS.sim.step();
+    DS.net.sendSnapshot();
+  }, 50);
 })();
