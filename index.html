@@ -9,7 +9,33 @@
   <meta name="theme-color" content="#080b0f" />
   <title>DEAD SECTOR 2.5D — Tactical Zombie Assault</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    (function () {
+      function showBootErr(msg) {
+        var box = document.getElementById('boot-err');
+        if (!box) {
+          box = document.createElement('div');
+          box.id = 'boot-err';
+          box.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:rgba(45,8,12,0.96);border:2px solid #ff4d4d;color:#ffd2d2;font:12px/1.4 monospace;padding:10px;white-space:pre-wrap;max-height:42vh;overflow:auto;user-select:text;-webkit-user-select:text;';
+          (document.body || document.documentElement).appendChild(box);
+        }
+        box.textContent += (box.textContent ? '\n' : 'GAME ERROR:\n') + msg;
+      }
+      window.addEventListener('error', function (e) {
+        if (e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
+          var src = e.target.src || e.target.href || 'unknown file';
+          if (src.indexOf('unpkg.com') !== -1) return; // Offline PeerJS won't break Solo
+          showBootErr('FAILED TO LOAD: ' + src);
+        } else if (e.message) {
+          showBootErr(e.message + ' (' + (e.filename || '?').split('/').pop() + ':' + (e.lineno || '?') + ')');
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        showBootErr('PROMISE ERROR: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+      });
+    })();
+  </script>
 </head>
 <body>
   <div id="game-wrap">

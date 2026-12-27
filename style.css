@@ -31,6 +31,8 @@ html, body {
 
 canvas#game {
   display: block;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
   width: min(100vw, calc(100dvh * 16 / 9));
   height: min(100dvh, calc(100vw * 9 / 16));
   image-rendering: -moz-crisp-edges; image-rendering: -webkit-crisp-edges;
