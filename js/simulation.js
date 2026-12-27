@@ -15,7 +15,7 @@
     mainRoofAlpha:1, outpostRoofAlpha:1, floorAlphas:[1,0,0],
     particles: particlePool, dmgNums: dmgNumPool,
     casings:[], decals:[], shockwaves:[], muzzleFlashes:[],
-    beams:[], explosions:[], explosionLights:[], rainDrops:[],
+    beams:[], explosions:[], explosionLights:[], rainDrops:[], dashTrails:[],
     bannerTimer:0, mouseActive:false, spectatingName:''
   };
 
@@ -46,7 +46,10 @@
       nades:maxNades, maxNades, nadeRegen:0,
       combo:0, comboTimer:0,
       reloading:false, reloadTimer:0, fireTimer:0, clientFireCd:0, skillCd:0, buffTimer:0,
-      hitFlash:0, invuln:0, downed:false, bleedTimer:0, reviveProgress:0, dead:false,
+      dashCd:0, dashTimer:0, dashDirX:0, dashDirY:0,
+      hitFlash:0, invuln:0,
+      downed:false, bleedTimer:0, reviveProgress:0, isBeingRevived:false, dead:false,
+      reconnecting:false, reconnectTimer:0,
       justRespawned:false, kills:0, damageDealt:0
     };
   }
@@ -56,8 +59,9 @@
     return {
       mapId, difficulty:diff.id, maxWaves:diff.waves,
       tick:0, time:0, wave:1, waveState:'intermission', waveTimer:1.5,
-      zombiesToSpawn:0, spawnTimer:0, formationCounter:0, crateSpawnTimer:8, candleSpawnTimer:12, nextId:10,
-      creditsAwarded:false,
+      zombiesToSpawn:0, spawnTimer:0, formationCounter:0,
+      crateSpawnTimer:12, goldChestTimer:60 + Math.random() * 25, candleSpawnTimer:12, nextId:10,
+      creditsAwarded:false, matchEnded:false,
       players: roster.map((r, i) => makePlayer(
         r.id, r.name, r.classId, i, mapId,
         r.perks || ((r.id === 1 && DS.storage && DS.storage.getPerks) ? DS.storage.getPerks() : null)
@@ -94,7 +98,7 @@
       const d = dmgNumPool[i];
       if (d.active) continue;
       d.active = true; d.x = x + (Math.random() - 0.5) * 6; d.y = y; d.z = z + 14;
-      d.vy = 20; d.life = 0.55; d.text = text; d.color = color;
+      d.vy = 20; d.life = 0.65; d.text = text; d.color = color;
       return;
     }
   }
@@ -105,11 +109,60 @@
     DS.fx.casings.push({ x, y, z:z + 9, floorZ:floor * C.FLOOR_HEIGHT, vx:Math.cos(ea) * s, vy:Math.sin(ea) * s, vz:28 + Math.random() * 18, life:1.3 });
   }
 
+  function spawnDashTrail(p) {
+    if (DS.fx.dashTrails.length >= 24) DS.fx.dashTrails.shift();
+    DS.fx.dashTrails.push({
+      x:p.x, y:p.y, z:p.z, floor:p.floor, angle:p.upperAngle, classId:p.classId,
+      life:0.22, maxLife:0.22
+    });
+  }
+
   function emitFx(ev) {
     handleFx(ev);
     if (DS.net && DS.net.mode === 'host') {
       if (ev.k !== 'burst' && ev.k !== 'dmg' && ev.k !== 'flash') DS.net.pendingEvents.push(ev);
     }
+  }
+
+  function endMatch(victory) {
+    const S = DS.state;
+    if (S.matchEnded) return;
+    S.matchEnded = true;
+    const payload = {
+      type: 'MATCH_END',
+      victory: !!victory,
+      wave: S.wave,
+      maxWaves: S.maxWaves,
+      difficulty: S.difficulty,
+      time: S.time,
+      stats: { ...S.stats },
+      players: S.players.map(pl => ({ id:pl.id, name:pl.name, classId:pl.classId, kills:pl.kills, damageDealt:pl.damageDealt }))
+    };
+    if (DS.net && DS.net.mode === 'host' && DS.net.broadcastMatchEnd) {
+      DS.net.broadcastMatchEnd(payload);
+    }
+    handleMatchEnd(payload);
+    DS.fx.running = false;
+  }
+
+  function handleMatchEnd(payload) {
+    const S = DS.state;
+    if (S.creditsAwarded && S.matchEnded && document.getElementById('scr-end') && !document.getElementById('scr-end').classList.contains('hidden')) return;
+    S.matchEnded = true;
+    S.wave = payload.wave || S.wave;
+    S.maxWaves = payload.maxWaves || S.maxWaves;
+    S.difficulty = payload.difficulty || S.difficulty;
+    S.time = payload.time !== undefined ? payload.time : S.time;
+    if (payload.stats) S.stats = payload.stats;
+
+    let earned = 0;
+    if (DS.calcMatchCredits && DS.storage.addCredits) {
+      const wc = payload.victory ? S.wave : Math.max(0, S.wave - 1);
+      earned = DS.calcMatchCredits(wc, S.stats.kills, S.stats.bossesKilled || 0, payload.victory, S.difficulty);
+      if (!S.creditsAwarded) { S.creditsAwarded = true; DS.storage.addCredits(earned); }
+    }
+    if (DS.storage.clearSession) DS.storage.clearSession();
+    DS.ui.showEndScreen(!!payload.victory, payload.players || S.players, earned);
   }
 
   function handleFx(ev) {
@@ -136,20 +189,13 @@
     } else if (ev.k === 'flash') {
       DS.fx.muzzleFlashes.push({ x:ev.x, y:ev.y, z:ev.z, floor:ev.f, life:0.055, color:ev.c });
     } else if (ev.k === 'end') {
-      const S = DS.state;
-      let earned = 0;
-      if (DS.calcMatchCredits && DS.storage.addCredits) {
-        const wc = ev.victory ? S.wave : Math.max(0, S.wave - 1);
-        earned = DS.calcMatchCredits(wc, S.stats.kills, S.stats.bossesKilled || 0, ev.victory, S.difficulty);
-        if (!S.creditsAwarded) { S.creditsAwarded = true; DS.storage.addCredits(earned); }
-      }
-      DS.ui.showEndScreen(ev.victory, ev.players, earned);
+      handleMatchEnd({ victory:ev.victory, players:ev.players, wave:DS.state.wave, maxWaves:DS.state.maxWaves, difficulty:DS.state.difficulty, time:DS.state.time, stats:DS.state.stats });
     }
   }
 
   function isNearOverclock(p) {
     const oc = DS.map.getOverclockPos(DS.state.mapId);
-    return p && !p.dead && !p.downed && p.floor === oc.floor && Math.hypot(p.x - oc.x, p.y - oc.y) <= 29;
+    return p && !p.dead && !p.downed && !p.reconnecting && p.floor === oc.floor && Math.hypot(p.x - oc.x, p.y - oc.y) <= 29;
   }
 
   function fuseWeapons(p) {
@@ -170,7 +216,7 @@
 
   function swapSlot(p, targetSlot = -1) {
     if (targetSlot === 99) { fuseWeapons(p); return; }
-    if (!p || p.dead || p.downed) return;
+    if (!p || p.dead || p.downed || p.reconnecting) return;
     const next = targetSlot >= 0 ? targetSlot : (p.activeSlot === 0 ? 1 : 0);
     if (!p.slots[next] || next === p.activeSlot) return;
     p.activeSlot = next; p.reloading = false; p.reloadTimer = 0;
@@ -181,11 +227,27 @@
   }
 
   function triggerReload(p) {
-    if (!p || p.dead || p.downed || p.reloading) return;
+    if (!p || p.dead || p.downed || p.reconnecting || p.reloading) return;
     const sl = getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
     if (sl.ammo >= eff.magSize) return;
     p.reloading = true; p.reloadTimer = eff.reloadTime;
     DS.audio.play('reload', true);
+  }
+
+  function triggerDash(p) {
+    if (!p || p.dead || p.downed || p.reconnecting || p.dashCd > 0) return;
+    const pin = DS.ui.getPlayerInput(p);
+    let dx = pin.mx, dy = pin.my;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 0.15) { dx /= mag; dy /= mag; }
+    else { dx = Math.cos(p.upperAngle); dy = Math.sin(p.upperAngle); }
+    p.dashCd = C.DASH_COOLDOWN || 3.0;
+    p.dashTimer = C.DASH_DURATION || 0.16;
+    p.invuln = Math.max(p.invuln || 0, C.DASH_IFRAMES || 0.25);
+    p.dashDirX = dx; p.dashDirY = dy;
+    spawnDashTrail(p);
+    DS.audio.play('dash', true);
+    emitFx({ k:'burst', x:p.x, y:p.y, z:p.z + 4, c:'#38d2ff', n:7, s:46 });
   }
 
   function upgradeWeapon(p) {
@@ -208,7 +270,7 @@
   }
 
   function placeCandle(p) {
-    if (!p || p.dead || p.downed || p.candles <= 0 || DS.state.mapId !== 'bunker') return;
+    if (!p || p.dead || p.downed || p.reconnecting || p.candles <= 0 || DS.state.mapId !== 'bunker') return;
     p.candles--;
     DS.state.candles.push({ id:DS.state.nextId++, x:p.x, y:p.y, floor:p.floor, lit:false, litTimer:0 });
     DS.audio.play('swap', true);
@@ -223,7 +285,7 @@
   }
 
   function triggerPing(p) {
-    if (!p || p.dead) return;
+    if (!p || p.dead || p.reconnecting) return;
     const loc = getLocTag(p);
     DS.state.pings = DS.state.pings.filter(pg => pg.ownerId !== p.id);
     DS.state.pings.push({ id:DS.state.nextId++, ownerId:p.id, name:p.name, x:p.x, y:p.y, z:p.z, floor:p.floor, loc, ttl:4.5 });
@@ -231,7 +293,7 @@
   }
 
   function throwGrenade(p) {
-    if (!p || p.dead || p.downed || p.nades <= 0) return;
+    if (!p || p.dead || p.downed || p.reconnecting || p.nades <= 0) return;
     p.nades--;
     const spd = 195;
     DS.state.grenades.push({
@@ -244,7 +306,7 @@
   }
 
   function triggerSkill(p) {
-    if (!p || p.dead || p.downed || p.skillCd > 0) return;
+    if (!p || p.dead || p.downed || p.reconnecting || p.skillCd > 0) return;
     const cls = DS.CLASSES[p.classId];
     p.skillCd = cls.skillCooldown;
     DS.audio.play('skill', true);
@@ -385,6 +447,20 @@
     emitFx({ k:'banner', t:`${DS.WEAPONS[wk].short} CRATE (${sp.floor + 1}F — 60s)` });
   }
 
+  // Rare high-value Gold Supply Chest (max 1 active on map, 3.5x wave-scaled coin payout!)
+  function spawnGoldSupplyChest() {
+    if (DS.state.pickups.some(pk => pk.type === 'supply_chest')) return;
+    const spots = DS.map.getCrateSpots(DS.state.mapId);
+    const sp = spots[Math.floor(Math.random() * spots.length)];
+    DS.state.pickups.push({
+      id:DS.state.nextId++, type:'supply_chest',
+      x:sp.x, y:sp.y, z:sp.floor * C.FLOOR_HEIGHT, floor:sp.floor,
+      bob:0, ttl:45, maxTtl:45
+    });
+    DS.audio.play('coin', true);
+    emitFx({ k:'banner', t:`★ RARE GOLD CHEST (${sp.floor + 1}F — 45s)!` });
+  }
+
   function spawnCandlePickup() {
     if (DS.state.mapId !== 'bunker') return;
     if (DS.state.pickups.filter(pk => pk.type === 'candle').length >= 2) return;
@@ -405,10 +481,11 @@
     let respawnedAny = false;
     const b = DS.map.getSpawnBase(S.mapId);
     S.players.forEach((pl, idx) => {
+      if (pl.reconnecting) return;
       if (pl.dead || pl.downed) {
         respawnedAny = true;
         const off = [[-16,0],[16,0],[-16,20],[16,20]][idx % 4];
-        pl.dead = false; pl.downed = false; pl.bleedTimer = 0; pl.reviveProgress = 0;
+        pl.dead = false; pl.downed = false; pl.isBeingRevived = false; pl.bleedTimer = 0; pl.reviveProgress = 0;
         pl.hp = pl.maxHp; pl.armor = pl.maxArmor;
         pl.x = b.x + off[0]; pl.y = b.y + off[1]; pl.floor = 0; pl.z = 0;
         pl.invuln = 2.0; pl.justRespawned = true;
@@ -471,6 +548,7 @@
 
     let hp, spd, dmg, rad, ar;
     const bossDef = DS.BOSS_INFO[type];
+    const isBoss = !!bossDef;
     if (bossDef) {
       const waveBoost = 1 + Math.max(0, w - 10) * 0.015;
       hp = Math.round(bossDef.hp * coopScale * diff.hpMult * waveBoost * (isApex ? 1.45 : 1.0));
@@ -502,7 +580,7 @@
     }
 
     S.zombies.push({
-      id:S.nextId++, type, apex:!!isApex,
+      id:S.nextId++, type, apex:!!isApex, _isBoss:isBoss,
       x:sp.x + (Math.random() - 0.5) * 14, y:sp.y + (Math.random() - 0.5) * 14,
       z:af * C.FLOOR_HEIGHT, floor:af, vx:0, vy:0, radius:rad, angle:0, upperAngle:0, stridePhase:Math.random() * 6,
       targetX:sp.x, targetY:sp.y, targetZ:af * C.FLOOR_HEIGHT, targetAngle:0,
@@ -609,7 +687,7 @@
           if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= 48) damageCrate(dc, 60);
         }
         for (const pl of DS.state.players) {
-          if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 46) {
+          if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 46) {
             damagePlayer(pl, 24, z.x, z.y);
           }
         }
@@ -628,7 +706,7 @@
   }
 
   function damagePlayer(p, dmg, sx, sy) {
-    if (p.dead || p.downed || p.invuln > 0) return;
+    if (p.dead || p.downed || p.reconnecting || p.invuln > 0) return;
     p.hitFlash = 0.14; p.invuln = 0.25;
     if (p.armor > 0) {
       const absorb = Math.min(p.armor, dmg * 0.6);
@@ -642,11 +720,11 @@
     DS.audio.play('hurt', true);
     if (p.hp <= 0) {
       if (DS.state.players.length > 1) {
-        p.downed = true; p.bleedTimer = 30.0; p.reviveProgress = 0;
+        p.downed = true; p.bleedTimer = 30.0; p.reviveProgress = 0; p.isBeingRevived = false;
         emitFx({ k:'banner', t:`${p.name} IS DOWN! REVIVE (30s)` });
       } else {
         p.dead = true;
-        emitFx({ k:'end', victory:false, players:DS.state.players });
+        endMatch(false);
       }
     }
   }
@@ -753,15 +831,24 @@
     const S = DS.state, DT = C.DT;
     S.time += DT;
     const p = S.players.find(pl => pl.id === DS.net.localPlayerId);
-    if (p && !p.dead && !p.downed) {
+    if (p && !p.dead && !p.downed && !p.reconnecting) {
       const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault;
       const pb = (DS.computePerkBonuses && DS.storage.getPerks) ? DS.computePerkBonuses(DS.storage.getPerks()) : { speedMult:1 };
       const pin = DS.ui.getLocalInput(p);
       const spd = cls.speed * pb.speedMult * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
-      p.vx = p.vx * 0.72 + pin.mx * spd * 0.28;
-      p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
-      p.x += p.vx * DT; p.y += p.vy * DT;
-      DS.map.resolveCollisions(p, 5.5, S);
+
+      if (p.dashTimer > 0) {
+        p.dashTimer = Math.max(0, p.dashTimer - DT);
+        const ds = (C.DASH_SPEED || 310) * DT;
+        for (let sub = 0; sub < 3; sub++) { p.x += (p.dashDirX * ds) / 3; p.y += (p.dashDirY * ds) / 3; DS.map.resolveCollisions(p, 5.5, S); }
+        if (Math.random() < 0.65) spawnDashTrail(p);
+      } else {
+        p.vx = p.vx * 0.72 + pin.mx * spd * 0.28;
+        p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
+        p.x += p.vx * DT; p.y += p.vy * DT;
+        DS.map.resolveCollisions(p, 5.5, S);
+      }
+      if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - DT);
 
       const sp = Math.hypot(p.vx, p.vy);
       if (sp > 8) { p.legsAngle = lerpAngle(p.legsAngle, Math.atan2(p.vy, p.vx), 0.36); p.stridePhase += (sp / 55) * 0.24; }
@@ -783,6 +870,7 @@
 
     for (const m of S.players) {
       if (m.id === DS.net.localPlayerId || m.dead) continue;
+      if (m.dashing && Math.random() < 0.5) spawnDashTrail(m);
       if (m.targetX !== undefined) {
         const d = Math.hypot(m.targetX - m.x, m.targetY - m.y);
         m.x += (m.targetX - m.x) * 0.30; m.y += (m.targetY - m.y) * 0.30; m.z += (m.targetZ - m.z) * 0.30;
@@ -806,6 +894,7 @@
 
   function step() {
     const S = DS.state, DT = C.DT;
+    if (S.matchEnded) return;
     S.tick++; S.time += DT;
     if (S.tick % 10 === 1) DS.map.rebuildFlowField(S.players);
 
@@ -817,16 +906,12 @@
         S.spawnTimer -= DT;
         if (S.spawnTimer <= 0 && S.zombies.length < C.MAX_ACTIVE_ZOMBIES) {
           S.formationCounter++;
-          if (S.wave >= 3 && S.formationCounter % 5 === 0 && S.zombies.length <= C.MAX_ACTIVE_ZOMBIES - 4) {
-            spawnSquadFormation();
-          } else {
-            spawnZombie();
-            S.zombiesToSpawn--;
-          }
+          if (S.wave >= 3 && S.formationCounter % 5 === 0 && S.zombies.length <= C.MAX_ACTIVE_ZOMBIES - 4) spawnSquadFormation();
+          else { spawnZombie(); S.zombiesToSpawn--; }
           S.spawnTimer = Math.max(0.24, 1.04 - Math.min(0.75, S.wave * 0.025));
         }
       } else if (S.zombies.length === 0) {
-        if (S.wave >= S.maxWaves) { emitFx({ k:'end', victory:true, players:S.players }); DS.fx.running = false; return; }
+        if (S.wave >= S.maxWaves) { endMatch(true); return; }
         S.wave++; S.waveState = 'intermission'; S.waveTimer = 3.2;
         emitFx({ k:'banner', t:`WAVE ${S.wave - 1} CLEARED!` });
       }
@@ -835,7 +920,12 @@
     S.crateSpawnTimer -= DT;
     if (S.crateSpawnTimer <= 0) {
       if (S.pickups.filter(pk => pk.type === 'weapon_crate').length < 3) spawnCrate();
-      S.crateSpawnTimer = 25 + Math.random() * 10;
+      S.crateSpawnTimer = 28 + Math.random() * 12;
+    }
+    S.goldChestTimer -= DT;
+    if (S.goldChestTimer <= 0) {
+      spawnGoldSupplyChest();
+      S.goldChestTimer = 65 + Math.random() * 35; // Rare spawn rate!
     }
     if (S.mapId === 'bunker') {
       S.candleSpawnTimer -= DT;
@@ -849,29 +939,45 @@
     for (let i = S.pings.length - 1; i >= 0; i--) { S.pings[i].ttl -= DT; if (S.pings[i].ttl <= 0) S.pings.splice(i, 1); }
     for (const dc of S.destructibleCrates) if (dc.hitFlash > 0) dc.hitFlash = Math.max(0, dc.hitFlash - DT);
 
+    // Expire preserved reconnecting slots only after 90 seconds
+    for (let i = S.players.length - 1; i >= 0; i--) {
+      const pl = S.players[i];
+      if (pl.reconnecting) {
+        pl.reconnectTimer -= DT;
+        pl.invuln = 999;
+        if (pl.reconnectTimer <= 0) {
+          emitFx({ k:'banner', t:`${pl.name} TIMED OUT (REMOVED)` });
+          if (DS.net && DS.net.lobbyRoster) DS.net.lobbyRoster = DS.net.lobbyRoster.filter(r => r.id !== pl.id);
+          S.players.splice(i, 1);
+        }
+      }
+    }
+
     let anyAlive = false;
     for (const p of S.players) {
-      if (p.dead) continue;
+      if (p.dead || p.reconnecting) continue;
       if (p.downed) {
-        p.bleedTimer -= DT;
         let hasReviver = false, hasMedic = false;
         for (const m of S.players) {
-          if (m.id !== p.id && !m.dead && !m.downed && m.floor === p.floor && Math.hypot(m.x - p.x, m.y - p.y) <= 28) {
+          if (m.id !== p.id && !m.dead && !m.downed && !m.reconnecting && m.floor === p.floor && Math.hypot(m.x - p.x, m.y - p.y) <= 28) {
             hasReviver = true; if (m.classId === 'medic') hasMedic = true;
           }
         }
+        p.isBeingRevived = hasReviver;
         if (hasReviver) {
+          // Freeze/pause the 30s bleed-out countdown completely while being revived!
           p.reviveProgress += DT / (hasMedic ? 1.2 : 2.4);
           if (p.reviveProgress >= 1) {
-            p.downed = false; p.bleedTimer = 0; p.reviveProgress = 0;
+            p.downed = false; p.isBeingRevived = false; p.bleedTimer = 0; p.reviveProgress = 0;
             p.hp = Math.round(p.maxHp * 0.6); p.armor = Math.round(p.maxArmor * 0.4); p.invuln = 1.5;
             DS.audio.play('revive', true);
             emitFx({ k:'burst', x:p.x, y:p.y, z:p.z, c:'#34c768', n:12, s:40 });
             emitFx({ k:'banner', t:`${p.name} REVIVED!` });
           }
         } else {
+          p.bleedTimer -= DT;
           p.reviveProgress = Math.max(0, p.reviveProgress - DT * 0.35);
-          if (p.bleedTimer <= 0) { p.dead = true; p.downed = false; emitFx({ k:'banner', t:`${p.name} BLED OUT! RESPAWN NEXT WAVE` }); }
+          if (p.bleedTimer <= 0) { p.dead = true; p.downed = false; p.isBeingRevived = false; emitFx({ k:'banner', t:`${p.name} BLED OUT! RESPAWN NEXT WAVE` }); }
         }
         continue;
       }
@@ -880,19 +986,27 @@
       const cls = DS.CLASSES[p.classId], pin = DS.ui.getPlayerInput(p);
       const spd = (p.speed || cls.speed) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
 
-      let remotePos = null;
-      if (p.id !== DS.net.localPlayerId && DS.net.mode === 'host') {
-        for (const cd of DS.net.conns.values()) if (cd.playerId === p.id) { remotePos = cd.pos; break; }
-      }
-      if (remotePos && Math.hypot(remotePos.x - p.x, remotePos.y - p.y) < 120) {
-        const oldX = p.x, oldY = p.y;
-        p.x += (remotePos.x - p.x) * 0.65; p.y += (remotePos.y - p.y) * 0.65;
-        p.vx = (p.x - oldX) / DT; p.vy = (p.y - oldY) / DT;
+      if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - DT);
+      if (p.dashTimer > 0) {
+        p.dashTimer = Math.max(0, p.dashTimer - DT);
+        const ds = (C.DASH_SPEED || 310) * DT;
+        for (let sub = 0; sub < 3; sub++) { p.x += (p.dashDirX * ds) / 3; p.y += (p.dashDirY * ds) / 3; DS.map.resolveCollisions(p, 5.5, S); }
+        if (S.tick % 2 === 0) spawnDashTrail(p);
       } else {
-        p.vx = p.vx * 0.72 + pin.mx * spd * 0.28; p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
-        p.x += p.vx * DT; p.y += p.vy * DT;
+        let remotePos = null;
+        if (p.id !== DS.net.localPlayerId && DS.net.mode === 'host') {
+          for (const cd of DS.net.conns.values()) if (cd.playerId === p.id) { remotePos = cd.pos; break; }
+        }
+        if (remotePos && Math.hypot(remotePos.x - p.x, remotePos.y - p.y) < 120) {
+          const oldX = p.x, oldY = p.y;
+          p.x += (remotePos.x - p.x) * 0.65; p.y += (remotePos.y - p.y) * 0.65;
+          p.vx = (p.x - oldX) / DT; p.vy = (p.y - oldY) / DT;
+        } else {
+          p.vx = p.vx * 0.72 + pin.mx * spd * 0.28; p.vy = p.vy * 0.72 + pin.my * spd * 0.28;
+          p.x += p.vx * DT; p.y += p.vy * DT;
+        }
+        DS.map.resolveCollisions(p, 5.5, S);
       }
-      DS.map.resolveCollisions(p, 5.5, S);
 
       const sp = Math.hypot(p.vx, p.vy);
       if (sp > 8) { p.legsAngle = lerpAngle(p.legsAngle, Math.atan2(p.vy, p.vx), 0.36); p.stridePhase += (sp / 55) * 0.24; }
@@ -917,13 +1031,13 @@
       if (p.reloading) { p.reloadTimer -= DT * (inMed ? 2 : 1); if (p.reloadTimer <= 0) { p.reloading = false; sl.ammo = eff.magSize; } }
       if (pin.firing && !p.reloading && p.fireTimer <= 0) { if (sl.ammo > 0) fireActiveWeapon(p, pin); else triggerReload(p); }
     }
-    if (!anyAlive && S.players.length > 0) { emitFx({ k:'end', victory:false, players:S.players }); DS.fx.running = false; return; }
+    if (!anyAlive && S.players.some(p => !p.reconnecting)) { endMatch(false); return; }
 
     for (let i = S.coins.length - 1; i >= 0; i--) {
       const cn = S.coins[i]; cn.bob += DT * 6; cn.ttl -= DT;
       if (cn.ttl <= 0) { S.coins.splice(i, 1); continue; }
       let nearPl = null, nd = DS.COIN_RULES.magnetRadius;
-      for (const pl of S.players) { if (pl.dead || pl.downed || pl.floor !== cn.floor) continue; const d = Math.hypot(pl.x - cn.x, pl.y - cn.y); if (d < nd) { nd = d; nearPl = pl; } }
+      for (const pl of S.players) { if (pl.dead || pl.downed || pl.reconnecting || pl.floor !== cn.floor) continue; const d = Math.hypot(pl.x - cn.x, pl.y - cn.y); if (d < nd) { nd = d; nearPl = pl; } }
       if (nearPl) {
         const a = Math.atan2(nearPl.y - cn.y, nearPl.x - cn.x);
         cn.x += Math.cos(a) * 120 * DT; cn.y += Math.sin(a) * 120 * DT;
@@ -978,14 +1092,14 @@
     for (let i = S.medStations.length - 1; i >= 0; i--) { const ms = S.medStations[i]; ms.timer -= DT; ms.pulse = (ms.pulse + DT * 1.4) % 1; if (ms.timer <= 0) S.medStations.splice(i, 1); }
     for (let i = S.acidPools.length - 1; i >= 0; i--) {
       const ap = S.acidPools[i]; ap.timer -= DT; ap.tick += DT;
-      if (ap.tick >= 0.35) { ap.tick = 0; for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === ap.floor && Math.hypot(pl.x - ap.x, pl.y - ap.y) <= ap.radius) damagePlayer(pl, 8, ap.x, ap.y); }
+      if (ap.tick >= 0.35) { ap.tick = 0; for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === ap.floor && Math.hypot(pl.x - ap.x, pl.y - ap.y) <= ap.radius) damagePlayer(pl, 8, ap.x, ap.y); }
       if (ap.timer <= 0) S.acidPools.splice(i, 1);
     }
     for (let i = S.mortars.length - 1; i >= 0; i--) {
       const m = S.mortars[i]; m.timer -= DT;
       if (m.timer <= 0) {
         emitFx({ k:'explosion', x:m.x, y:m.y, z:m.floor * C.FLOOR_HEIGHT, f:m.floor, maxR:m.radius, shk:3.0 });
-        for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === m.floor && Math.hypot(pl.x - m.x, pl.y - m.y) <= m.radius) damagePlayer(pl, 28, m.x, m.y);
+        for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === m.floor && Math.hypot(pl.x - m.x, pl.y - m.y) <= m.radius) damagePlayer(pl, 28, m.x, m.y);
         for (const dc of S.destructibleCrates) if (dc.hp > 0 && dc.floor === m.floor && Math.hypot(dc.x - m.x, dc.y - m.y) <= m.radius) damageCrate(dc, 60);
         for (const t of S.turrets) if (t.floor === m.floor && Math.hypot(t.x - m.x, t.y - m.y) <= m.radius) { t.hp -= 45; t.hitFlash = 0.15; }
         S.mortars.splice(i, 1);
@@ -1032,11 +1146,8 @@
           if (dc.hp <= 0 || dc.floor !== b.floor) continue;
           if (Math.hypot(b.x - dc.x, b.y - dc.y) <= 8) {
             damageCrate(dc, b.dmg);
-            if (b.kind === 'rocket' || b.kind === 'cluster_rocket' || b.kind === 'grenade') {
-              detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'grenade' ? 46 : 58, b.dmg, false, ow);
-            }
-            hb = true;
-            break;
+            if (b.kind === 'rocket' || b.kind === 'cluster_rocket' || b.kind === 'grenade') detonateExplosion(b.x, b.y, b.z, b.floor, b.kind === 'grenade' ? 46 : 58, b.dmg, false, ow);
+            hb = true; break;
           }
         }
       }
@@ -1115,7 +1226,7 @@
       const ep = S.enemyProjectiles[i]; ep.x += ep.vx * DT; ep.y += ep.vy * DT; ep.life -= DT;
       let hit = false;
       for (const w of DS.map.walls[ep.floor] || []) { if (DS.map.isPassThroughWall(w.kind)) continue; if (ep.x >= w.x && ep.x <= w.x + w.w && ep.y >= w.y && ep.y <= w.y + w.h) { hit = true; break; } }
-      if (!hit) for (const pl of S.players) if (!pl.dead && !pl.downed && ep.floor === pl.floor && Math.hypot(ep.x - pl.x, ep.y - pl.y) <= 7) { damagePlayer(pl, ep.dmg, ep.x - ep.vx, ep.y - ep.vy); hit = true; break; }
+      if (!hit) for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && ep.floor === pl.floor && Math.hypot(ep.x - pl.x, ep.y - pl.y) <= 7) { damagePlayer(pl, ep.dmg, ep.x - ep.vx, ep.y - ep.vy); hit = true; break; }
       if (!hit) for (const t of S.turrets) if (t.floor === ep.floor && Math.hypot(ep.x - t.x, ep.y - t.y) <= 8) { t.hp -= ep.dmg; t.hitFlash = 0.1; hit = true; break; }
       if (hit || ep.life <= 0) {
         emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:ep.color || '#70e866', n:6, s:36 });
@@ -1146,9 +1257,10 @@
       if (z.burnTimer > 0) { z.burnTimer -= DT; z.burnTick += DT; if (z.burnTick >= 0.35) { z.burnTick = 0; damageZombie(z, 9, 0, 0, false, false, null); if (z.hp <= 0) continue; } }
 
       let tgt = null, bd = 99999;
-      for (const pl of S.players) { if (pl.dead || pl.downed) continue; const d = (z.floor === pl.floor ? 0 : 350) + Math.hypot(pl.x - z.x, pl.y - z.y); if (d < bd) { bd = d; tgt = pl; } }
+      for (const pl of S.players) { if (pl.dead || pl.downed || pl.reconnecting) continue; const d = (z.floor === pl.floor ? 0 : 350) + Math.hypot(pl.x - z.x, pl.y - z.y); if (d < bd) { bd = d; tgt = pl; } }
       for (const t of S.turrets) { if (t.floor !== z.floor) continue; const d = Math.hypot(t.x - z.x, t.y - z.y); if (d < bd) { bd = d; tgt = t; } }
-      if (!tgt) tgt = S.players[0];
+      if (!tgt) tgt = S.players.find(pl => !pl.reconnecting) || S.players[0];
+      if (!tgt) continue;
       const dtt = Math.hypot(tgt.x - z.x, tgt.y - z.y), sf = z.floor === tgt.floor;
 
       let isDashing = false;
@@ -1166,16 +1278,14 @@
         const s = (z.state === 'leap' ? 210 : z.state === 'stalker_dash' ? 235 : 190) * (z.enraged ? 1.2 : 1.0);
         z.vx = z.lungeDirX * s * sm; z.vy = z.lungeDirY * s * sm;
         for (const dc of S.destructibleCrates) {
-          if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= z.radius + 9) {
-            damageCrate(dc, 999);
-          }
+          if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= z.radius + 9) damageCrate(dc, 999);
         }
         if (sf && dtt <= z.attackRange + 5) {
           if (tgt.slots) damagePlayer(tgt, z.damage * 1.25, z.x, z.y); else { tgt.hp -= z.damage * 1.25; tgt.hitFlash = 0.12; }
           if (z.state === 'brute_charge') emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:64, c:'#ff5252' });
           z.state = 'recover'; z.stateTimer = 0.36;
         } else if (z.stateTimer <= 0) {
-          if (z.state === 'brute_charge') { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:64, c:'#ff5252' }); for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 64) damagePlayer(pl, 24, z.x, z.y); }
+          if (z.state === 'brute_charge') { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:64, c:'#ff5252' }); for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 64) damagePlayer(pl, 24, z.x, z.y); }
           z.state = 'recover'; z.stateTimer = 0.30;
         }
       } else if (z.state === 'queen_spit_windup') {
@@ -1189,7 +1299,7 @@
         z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
         if (z.stateTimer <= 0) {
           emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:80, c:'#ffaa33' }); DS.audio.play('boss', true);
-          for (const pl of S.players) if (!pl.dead && !pl.downed && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 80) damagePlayer(pl, 30, z.x, z.y);
+          for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 80) damagePlayer(pl, 30, z.x, z.y);
           for (const dc of S.destructibleCrates) if (dc.hp > 0 && dc.floor === z.floor && Math.hypot(dc.x - z.x, dc.y - z.y) <= 80) damageCrate(dc, 90);
           for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 80) { t.hp -= 45; t.hitFlash = 0.15; }
           z.state = 'recover'; z.stateTimer = 0.38;
@@ -1209,7 +1319,7 @@
           emitFx({ k:'beam', x1:z.x, y1:z.y, z1:z.z + 16, x2:ex, y2:ey, z2:z.z + 12, c:'#ff3864' });
           DS.audio.play('Laser Blast 5', true);
           for (const pl of S.players) {
-            if (!pl.dead && !pl.downed && pl.floor === z.floor) {
+            if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor) {
               const dx = ex - z.x, dy = ey - z.y, len2 = dx * dx + dy * dy;
               const t = Math.max(0, Math.min(1, ((pl.x - z.x) * dx + (pl.y - z.y) * dy) / len2));
               if (Math.hypot(pl.x - (z.x + t * dx), pl.y - (z.y + t * dy)) <= 14) damagePlayer(pl, 32, z.x, z.y);
@@ -1281,9 +1391,35 @@
         } else if (sf && dtt <= z.attackRange + 3) {
           z.state = 'windup'; z.stateTimer = 0.14; const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a;
         } else {
-          let dx, dy;
-          if (sf && dtt < 78 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; }
-          else { const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor); if (fl) { dx = fl.dx; dy = fl.dy; } else { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; } }
+          // Stair Waypoint Routing: if on a different floor, path directly to the connecting staircase entrance first!
+          let dx = 0, dy = 0;
+          if (!sf) {
+            const wp = DS.map.getStairEntranceWaypoint ? DS.map.getStairEntranceWaypoint(z.x, z.y, z.floor, tgt.floor) : null;
+            if (wp) {
+              if (wp.onStair) {
+                const d = Math.hypot(wp.x - z.x, wp.exitY - z.y) || 1;
+                dx = (wp.x - z.x) / d; dy = (wp.exitY - z.y) / d;
+              } else if (DS.map.hasLOS(z.x, z.y, wp.x, wp.y, z.floor)) {
+                const d = Math.hypot(wp.x - z.x, wp.y - z.y) || 1;
+                dx = (wp.x - z.x) / d; dy = (wp.y - z.y) / d;
+              } else {
+                const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor);
+                if (fl) { dx = fl.dx; dy = fl.dy; }
+                else { const d = Math.hypot(wp.x - z.x, wp.y - z.y) || 1; dx = (wp.x - z.x) / d; dy = (wp.y - z.y) / d; }
+              }
+            } else {
+              const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor);
+              if (fl) { dx = fl.dx; dy = fl.dy; }
+              else { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; }
+            }
+          } else if (dtt < 78 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+            const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d;
+          } else {
+            const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor);
+            if (fl) { dx = fl.dx; dy = fl.dy; }
+            else { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; }
+          }
+
           const spd = z.speed * sm; z.vx = z.vx * 0.80 + dx * spd * 0.20; z.vy = z.vy * 0.80 + dy * spd * 0.20;
           for (let j = i + 1; j < S.zombies.length; j++) {
             const o = S.zombies[j]; if (o.floor !== z.floor) continue;
@@ -1317,10 +1453,18 @@
       const pk = S.pickups[i]; pk.bob += DT * 4; pk.ttl -= DT;
       if (pk.ttl <= 0) { S.pickups.splice(i, 1); continue; }
       for (const pl of S.players) {
-        if (pl.dead || pl.downed || pk.floor !== pl.floor) continue;
+        if (pl.dead || pl.downed || pl.reconnecting || pk.floor !== pl.floor) continue;
         if (Math.hypot(pk.x - pl.x, pk.y - pl.y) < 15) {
-          DS.audio.play('pickup', true);
-          if (pk.type === 'weapon_crate') {
+          if (pk.type === 'supply_chest') {
+            const val = Math.round((45 + S.wave * 12) * 3.5);
+            for (const allP of S.players) allP.coins += val;
+            DS.audio.play('coin', true);
+            DS.audio.play('overclock', true);
+            emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z + 6, c:'#ffd447', n:18, s:65 });
+            emitFx({ k:'dmg', x:pk.x, y:pk.y, z:pk.z + 10, t:`+$${val}`, c:'#ffd447' });
+            emitFx({ k:'banner', t:`★ GOLD CHEST LOOTED: +$${val} EACH!` });
+          } else if (pk.type === 'weapon_crate') {
+            DS.audio.play('pickup', true);
             const wd = DS.WEAPONS[pk.weaponKey];
             if (!pl.slots[1]) { pl.slots[1] = { key:pk.weaponKey, ammo:wd.magSize, tier:0 }; pl.activeSlot = 1; }
             else pl.slots[pl.activeSlot] = { key:pk.weaponKey, ammo:wd.magSize, tier:0 };
@@ -1328,10 +1472,12 @@
             emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:wd.color, n:12, s:45 });
             if (pl.id === DS.net.localPlayerId) DS.ui.showToast(`EQUIPPED ${wd.name}!`);
           } else if (pk.type === 'medkit') {
+            DS.audio.play('pickup', true);
             pl.hp = Math.min(pl.maxHp, pl.hp + 45);
             pl.armor = Math.min(pl.maxArmor, pl.armor + 25);
             emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:'#34c768', n:10, s:36 });
           } else if (pk.type === 'candle') {
+            DS.audio.play('pickup', true);
             pl.candles = Math.min(3, (pl.candles || 0) + 1);
             emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:'#ffaa44', n:8, s:30 });
             if (pl.id === DS.net.localPlayerId) DS.ui.showToast('CANDLE ACQUIRED! [C] TO PLACE');
@@ -1349,7 +1495,7 @@
 
     let p = localP;
     if (localP.dead) {
-      const aliveMate = S.players.find(m => !m.dead && !m.downed) || S.players.find(m => !m.dead);
+      const aliveMate = S.players.find(m => !m.dead && !m.downed && !m.reconnecting) || S.players.find(m => !m.dead && !m.reconnecting);
       if (aliveMate) { p = aliveMate; fx.spectatingName = aliveMate.name; }
     } else fx.spectatingName = '';
 
@@ -1401,6 +1547,7 @@
     for (let i = fx.beams.length - 1; i >= 0; i--) { fx.beams[i].life -= DT; if (fx.beams[i].life <= 0) fx.beams.splice(i, 1); }
     for (let i = fx.explosions.length - 1; i >= 0; i--) { const ex = fx.explosions[i]; ex.r += (ex.maxR / ex.maxLife) * DT; ex.life -= DT; if (ex.life <= 0) fx.explosions.splice(i, 1); }
     for (let i = fx.explosionLights.length - 1; i >= 0; i--) { fx.explosionLights[i].life -= DT; if (fx.explosionLights[i].life <= 0) fx.explosionLights.splice(i, 1); }
+    for (let i = fx.dashTrails.length - 1; i >= 0; i--) { fx.dashTrails[i].life -= DT; if (fx.dashTrails[i].life <= 0) fx.dashTrails.splice(i, 1); }
     if (fx.bannerTimer > 0) { fx.bannerTimer -= DT; if (fx.bannerTimer <= 0) document.getElementById('wave-toast').classList.add('hidden'); }
   }
 
@@ -1409,12 +1556,13 @@
     for (let i = 0; i < MAX_DMGNUMS; i++) dmgNumPool[i].active = false;
     DS.fx.casings = []; DS.fx.decals = []; DS.fx.shockwaves = []; DS.fx.muzzleFlashes = [];
     DS.fx.beams = []; DS.fx.explosions = []; DS.fx.explosionLights = []; DS.fx.rainDrops = [];
-    DS.fx.spectatingName = '';
+    DS.fx.dashTrails = []; DS.fx.spectatingName = '';
   }
 
   DS.sim = {
     createInitialState, setupMapObjects, step, stepGuestClient, updateFX, resetFX, handleFx,
-    getActiveSlot, isNearOverclock, fuseWeapons, swapSlot, triggerReload, upgradeWeapon,
+    endMatch, handleMatchEnd,
+    getActiveSlot, isNearOverclock, fuseWeapons, swapSlot, triggerReload, triggerDash, upgradeWeapon,
     placeCandle, triggerPing, throwGrenade, triggerSkill,
     findAimTarget, hasTargetInCone, spawnBurst
   };

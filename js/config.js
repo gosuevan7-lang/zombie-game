@@ -17,7 +17,11 @@ window.DS = window.DS || {};
     MAX_WAVES: 20,
     MAX_ACTIVE_ZOMBIES: 40,
     GRID_SIZE: 12,
-    DT: 1 / 60
+    DT: 1 / 60,
+    DASH_COOLDOWN: 3.0,
+    DASH_DURATION: 0.16,
+    DASH_IFRAMES: 0.25,
+    DASH_SPEED: 310
   };
   DS.CONST.GRID_COLS = Math.ceil(DS.CONST.WORLD_W / DS.CONST.GRID_SIZE);
   DS.CONST.GRID_ROWS = Math.ceil(DS.CONST.WORLD_H / DS.CONST.GRID_SIZE);
@@ -58,14 +62,12 @@ window.DS = window.DS || {};
 
   // Standard, Crate & Mythic Evolved Weapons
   DS.WEAPONS = {
-    // Class Primaries & Secondaries
     m4:          { key:'m4',          short:'M4A1',    name:'RIA 20MM CARBINE',     mode:'AUTO',  magSize:30,  fireRate:0.105, reloadTime:1.25, damage:24,  speed:375, spread:0.04,  pellets:1, knockback:22, color:'#ffe07d', kind:'bullet',  sfx:'Gun',          svg:'rifle',   trait:'Balanced Assault Primary' },
     smg:         { key:'smg',         short:'KR-9',    name:'KR-9 VECTOR SMG',      mode:'AUTO',  magSize:36,  fireRate:0.072, reloadTime:0.95, damage:17,  speed:355, spread:0.055, pellets:1, knockback:14, color:'#ffe89a', kind:'bullet',  sfx:'Gun 2',        svg:'smg',     trait:'High ROF • Fast Reload' },
     lmg:         { key:'lmg',         short:'M-240',   name:'M-240 VULCAN LMG',     mode:'AUTO',  magSize:80,  fireRate:0.082, reloadTime:1.85, damage:21,  speed:365, spread:0.075, pellets:1, knockback:26, color:'#ffd066', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     trait:'80-Round Suppression Belt' },
     ebr:         { key:'ebr',         short:'MK-14',   name:'MK-14 EBR MARKSMAN',   mode:'SEMI',  magSize:18,  fireRate:0.20,  reloadTime:1.25, damage:54,  speed:480, spread:0.015, pellets:1, knockback:38, color:'#c9f1ff', kind:'bullet',  sfx:'Gun 4',        svg:'sniper',  trait:'High-Velocity Precision' },
     pistol:      { key:'pistol',      short:'HVM-9',   name:'HVM-9 TACTICAL',       mode:'SEMI',  magSize:15,  fireRate:0.16,  reloadTime:0.85, damage:20,  speed:340, spread:0.025, pellets:1, knockback:16, color:'#ffdf91', kind:'bullet',  sfx:'Gun 2',        svg:'pistol',  trait:'Quick-Draw Sidearm' },
 
-    // Timed Crate Drops
     flamethrower:{ key:'flamethrower',short:'FLAME',   name:'XM-202 FLAMETHROWER',  mode:'AUTO',  magSize:60,  fireRate:0.052, reloadTime:1.10, damage:11,  speed:180, spread:0.20,  pellets:1, knockback:6,  color:'#ff7b29', kind:'flame',   sfx:'shoot_flame',  svg:'flame',   trait:'Ignites Crowds & Braziers' },
     shotgun:     { key:'shotgun',     short:'12G',     name:'COMBAT SHOTGUN',       mode:'SEMI',  magSize:8,   fireRate:0.48,  reloadTime:1.25, damage:22,  speed:340, spread:0.24,  pellets:6, knockback:60, color:'#ff9f43', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'6-Pellet Heavy Knockback' },
     railgun:     { key:'railgun',     short:'RAIL',    name:'ARC RAILGUN',          mode:'SEMI',  magSize:6,   fireRate:0.60,  reloadTime:1.30, damage:120, speed:900, spread:0.0,   pellets:1, knockback:48, color:'#5ce1ff', kind:'rail',    sfx:'Laser Blast 5',svg:'rail',    trait:'Instant Piercing Beam • AP' },
@@ -78,7 +80,6 @@ window.DS = window.DS || {};
     aa12:        { key:'aa12',        short:'AA-12',   name:'AA-12 AUTO-SHOTGUN',   mode:'AUTO',  magSize:16,  fireRate:0.22,  reloadTime:1.45, damage:19,  speed:350, spread:0.24,  pellets:6, knockback:48, color:'#ffaa44', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'Full-Auto 12-Gauge Drum' },
     crossbow:    { key:'crossbow',    short:'XBOW',    name:'EXPLOSIVE CROSSBOW',   mode:'SEMI',  magSize:10,  fireRate:0.46,  reloadTime:1.25, damage:70,  speed:420, spread:0.015, pellets:1, knockback:32, color:'#ffbe55', kind:'xbolt',   sfx:'xbow',         svg:'sniper',  trait:'Pins Sticky Blast Bolts' },
 
-    // Mythic Dual-Gun Evolutions (Lv.3 Fusion)
     thermal_cannon:   { key:'thermal_cannon',   short:'THERMAL', name:'THERMAL SHOCK CANNON',     mode:'AUTO', magSize:110, fireRate:0.052, reloadTime:1.05, damage:36,  speed:225, spread:0.16,  pellets:1, knockback:16, color:'#ff88ee', kind:'thermal',       sfx:'shoot_flame',   svg:'plasma', mythic:true, trait:'Freeze + Burn Shatter Nova' },
     tesla_minigun:    { key:'tesla_minigun',    short:'TESLA',   name:'TESLA STORM MINIGUN',      mode:'AUTO', magSize:190, fireRate:0.042, reloadTime:1.45, damage:38,  speed:410, spread:0.08,  pellets:1, knockback:22, color:'#66f0ff', kind:'tesla',         sfx:'tesla',         svg:'lmg',    mythic:true, trait:'3-Target Chain Lightning' },
     gauss_flak:       { key:'gauss_flak',       short:'GAUSS',   name:'ORBITAL GAUSS FLAK',       mode:'AUTO', magSize:16,  fireRate:0.28,  reloadTime:1.25, damage:74,  speed:460, spread:0.16,  pellets:5, knockback:55, color:'#7af7ff', kind:'gauss',         sfx:'gauss',         svg:'rail',   mythic:true, trait:'AP Ricochet • Shield Bypass' },
@@ -90,7 +91,6 @@ window.DS = window.DS || {};
 
   DS.CRATE_WEAPONS = ['flamethrower','shotgun','railgun','rpg','minigun','plasma','cryo','grenade','barrett','aa12','crossbow'];
 
-  // Dual-Gun Fusion Recipes (both equipped slots must be Overclock Tier 3)
   DS.FUSION_RECIPES = [
     { a:['flamethrower'],                 b:['cryo'],                     out:'thermal_cannon',   label:'Freezes & shatters crowds',      pairTxt:'Flamethrower + Cryo' },
     { a:['lmg','minigun'],                b:['plasma'],                   out:'tesla_minigun',    label:'Chain-lightning rotary storm',   pairTxt:'LMG/Minigun + Plasma' },
@@ -150,7 +150,6 @@ window.DS = window.DS || {};
     { id:'outpost', name:'OVERGROWN PERIMETER OUTPOST',floors:2, desc:'Wild Grass, Wrecked APC/Truck, Floodlamps & 2F Watchtower' }
   ];
 
-  // Visual Scale & Boss Definitions
   DS.ZOMBIE_SCALE = {
     walker:1.0, walker_kevlar:1.05, runner:1.0, runner_kevlar:1.05, spitter:1.0, tank:1.35,
     phalanx:1.35, breacher:1.15, commander:1.35, leaper:1.05, spawner:1.50,
@@ -273,6 +272,15 @@ window.DS = window.DS || {};
       m.perks[perkId] = cur + 1;
       this.saveMeta(m);
       return { ok:true, credits:m.credits, tier:cur + 1 };
+    },
+    saveSession(data) {
+      try { sessionStorage.setItem('ds25d_session', JSON.stringify(data)); } catch {}
+    },
+    loadSession() {
+      try { const raw = sessionStorage.getItem('ds25d_session'); return raw ? JSON.parse(raw) : null; } catch { return null; }
+    },
+    clearSession() {
+      try { sessionStorage.removeItem('ds25d_session'); } catch {}
     }
   };
   DS.settings = DS.storage.loadSettings();

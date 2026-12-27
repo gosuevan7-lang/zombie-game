@@ -57,6 +57,17 @@ window.DS = window.DS || {};
     if (el) { el.textContent = msg; el.classList.remove('hidden'); }
   }
 
+  function showReconnectBanner(msg) {
+    const el = document.getElementById('reconnect-banner');
+    const txt = document.getElementById('reconnect-banner-txt');
+    if (txt) txt.textContent = msg || 'CONNECTION LOST — RECONNECTING...';
+    if (el) el.classList.remove('hidden');
+  }
+  function hideReconnectBanner() {
+    const el = document.getElementById('reconnect-banner');
+    if (el) el.classList.add('hidden');
+  }
+
   function refreshMenuMeta() {
     const cs = DS.storage.getCallsign();
     document.getElementById('menu-callsign-badge').textContent = `${cs} // VANGUARD`;
@@ -167,7 +178,6 @@ window.DS = window.DS || {};
       selectedDiff = diffId;
       renderSoloSetup();
     });
-
     document.getElementById('solo-map-list').innerHTML = DS.MAPS.map(m =>
       `<div class="sel-item ${selectedMap === m.id ? 'selected' : ''}" data-mid="${m.id}">
         <h4>${m.name}</h4><span>${m.desc}</span>
@@ -176,7 +186,6 @@ window.DS = window.DS || {};
     document.querySelectorAll('#solo-map-list .sel-item').forEach(el => {
       el.onclick = () => { selectedMap = el.dataset.mid; DS.audio.play('ui'); renderSoloSetup(); };
     });
-
     document.getElementById('solo-class-list').innerHTML = Object.values(DS.CLASSES).map(c =>
       `<div class="sel-item ${selectedClass === c.id ? 'selected' : ''}" data-cid="${c.id}">
         <h4>${c.name} <span style="color:var(--cyan)">(${c.role})</span></h4>
@@ -199,7 +208,6 @@ window.DS = window.DS || {};
     document.getElementById('btn-map-prev').style.visibility = net.mode === 'host' ? 'visible' : 'hidden';
     document.getElementById('btn-map-next').style.visibility = net.mode === 'host' ? 'visible' : 'hidden';
 
-    // Live synced Difficulty from Host to all Guests
     const activeDiff = (net.mode === 'host' || net.mode === 'client') ? (net.lobbyDiff || 'normal') : selectedDiff;
     const diffLock = document.getElementById('lobby-diff-lock');
     if (diffLock) diffLock.textContent = net.mode === 'host' ? 'HOST DIFFICULTY CONTROL' : `LOCKED TO HOST • ${(DS.DIFFICULTIES[activeDiff] || DS.DIFFICULTIES.normal).label}`;
@@ -213,8 +221,9 @@ window.DS = window.DS || {};
       const m = net.lobbyRoster[i];
       if (m) {
         const cls = DS.CLASSES[m.classId] || DS.CLASSES.assault;
+        const badge = m.disconnected ? '<span class="badge-recon">RECON</span>' : `<span class="badge-ready">${m.isHost ? 'HOST' : 'READY'}</span>`;
         html += `<div class="slot-card ${m.id === net.localPlayerId ? 'you' : ''}">
-          <div class="slot-head"><span>${m.name}</span><span class="badge-ready">${m.isHost ? 'HOST' : 'READY'}</span></div>
+          <div class="slot-head"><span>${m.name}</span>${badge}</div>
           <div class="slot-avatar">${DS.weaponSVG(DS.WEAPONS[cls.primaryKey].svg, m.id === net.localPlayerId ? '#38d2ff' : '#9fb2c7')}</div>
           <div style="font-size:10px;font-weight:800;color:#fff;">${cls.name}</div>
         </div>`;
@@ -276,7 +285,6 @@ window.DS = window.DS || {};
     document.getElementById('armory-view-classes').classList.toggle('hidden', armoryMode !== 'classes');
     document.getElementById('armory-view-weapons').classList.toggle('hidden', armoryMode !== 'weapons');
 
-    // Classes Intel
     document.getElementById('armory-tabs').innerHTML = Object.values(DS.CLASSES).map(c =>
       `<button class="btn ${armoryTab === c.id ? 'active' : ''}" data-tab="${c.id}">${c.name.split(' ')[0]}</button>`
     ).join('');
@@ -297,7 +305,6 @@ window.DS = window.DS || {};
         <div><b style="color:var(--amber);">SKILL:</b> ${c.skillDesc}</div>
       </div>`;
 
-    // Career Perks
     document.getElementById('armory-perks-list').innerHTML = (DS.PERKS || []).map(pk => {
       const lv = perks[pk.id] || 0;
       const pips = [0,1,2].map(i => `<span class="perk-pip ${lv > i ? 'on' : ''}"></span>`).join('');
@@ -319,15 +326,10 @@ window.DS = window.DS || {};
     document.querySelectorAll('#armory-perks-list .btn[data-perk]').forEach(b => {
       b.onclick = () => {
         const res = DS.storage.upgradePerk(b.dataset.perk);
-        if (res.ok) {
-          DS.audio.play('perk_buy');
-          refreshMenuMeta();
-          renderArmory();
-        }
+        if (res.ok) { DS.audio.play('perk_buy'); refreshMenuMeta(); renderArmory(); }
       };
     });
 
-    // Weapons Preview & Full 7-Recipe Mythic Fusions
     renderWeaponPreview();
     document.getElementById('armory-blueprints').innerHTML = (DS.FUSION_RECIPES || []).map(rec => {
       const outW = DS.WEAPONS[rec.out];
@@ -420,6 +422,7 @@ window.DS = window.DS || {};
   }
 
   function showDisconnect(msg) {
+    hideReconnectBanner();
     DS.fx.running = false; DS.fx.paused = true; input.mouseDown = false; resetJoysticks();
     document.getElementById('dc-msg').textContent = msg || 'Lost connection to Host.';
     document.getElementById('btn-dc-reconnect').classList.toggle('hidden', !DS.net.lastRoomCode);
@@ -427,6 +430,7 @@ window.DS = window.DS || {};
   }
 
   function showEndScreen(victory, players, creditsEarned = 0) {
+    hideReconnectBanner();
     DS.fx.running = false; DS.fx.paused = false; input.mouseDown = false; resetJoysticks();
     document.getElementById('scr-overclock').classList.add('hidden');
     document.getElementById('scr-settings').classList.add('hidden');
@@ -451,6 +455,7 @@ window.DS = window.DS || {};
 
   function launchMatch(st) {
     DS.audio.ensure();
+    hideReconnectBanner();
     DS.map.load(st.mapId || 'city');
     DS.state = st;
     DS.sim.resetFX();
@@ -467,10 +472,28 @@ window.DS = window.DS || {};
     updateHUD();
   }
 
+  function resumeAfterReconnect(st) {
+    DS.audio.ensure();
+    hideReconnectBanner();
+    if (!DS.state || DS.state.mapId !== st.mapId) DS.map.load(st.mapId || 'city');
+    DS.state = st;
+    const lp = st.players.find(pl => pl.id === DS.net.localPlayerId) || st.players[0];
+    if (lp) DS.fx.cam = { x:lp.x, y:lp.y, z:lp.z };
+    DS.fx.paused = false; DS.fx.running = true;
+    hideAllModals();
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('controls-layer').classList.remove('hidden');
+    document.getElementById('controls-layer').classList.toggle('is-desktop', !DS.fx.isTouch);
+    resetJoysticks();
+    syncSettingsUI();
+    updateHUD();
+  }
+
   function backToMenu() {
     DS.fx.running = false; DS.fx.paused = false;
     input.mouseDown = false; resetJoysticks();
-    DS.net.cleanup();
+    hideReconnectBanner();
+    DS.net.cleanup(true);
     DS.map.load(selectedMap);
     refreshMenuMeta();
     showScreen('scr-menu');
@@ -529,6 +552,17 @@ window.DS = window.DS || {};
     return { mx:0, my:0, aimAngle:p.aimAngle, tx:p.x, ty:p.y, targetZ:p.z + 8, firing:false };
   }
 
+  function cycleSlot(dir) {
+    const p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId);
+    if (!p) return;
+    const valid = [];
+    for (let i = 0; i < p.slots.length; i++) if (p.slots[i]) valid.push(i);
+    if (valid.length <= 1) return;
+    const curPos = Math.max(0, valid.indexOf(p.activeSlot));
+    const nextPos = (curPos + dir + valid.length) % valid.length;
+    DS.net.queueAction('swap', valid[nextPos]);
+  }
+
   function updateHUD() {
     const S = DS.state, p = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
     if (!p) return;
@@ -540,14 +574,21 @@ window.DS = window.DS || {};
     document.getElementById('hud-floor').textContent = S.mapId === 'bunker' ? 'B1' : `FLOOR ${p.floor + 1} / ${maxF}`;
     document.getElementById('hud-hp-bar').style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
     document.getElementById('hud-ar-bar').style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
-    document.getElementById('hud-hp-txt').textContent = p.dead ? 'SPECTATING' : p.downed ? `DOWN ${Math.ceil(p.bleedTimer)}s` : `HP ${Math.ceil(p.hp)}`;
+    document.getElementById('hud-hp-txt').textContent = p.dead ? 'SPECTATING'
+      : p.downed ? (p.isBeingRevived ? 'REVIVING — PAUSED' : `DOWN ${Math.ceil(p.bleedTimer)}s`)
+      : `HP ${Math.ceil(p.hp)}`;
     document.getElementById('hud-ar-txt').textContent = `AR ${Math.ceil(p.armor)}`;
     document.getElementById('hud-coins').textContent = `$${p.coins || 0}`;
 
     if (S.players.length > 1) {
-      document.getElementById('squad-mini').innerHTML = S.players.filter(m => m.id !== p.id).map(m =>
-        `<div class="mate-row ${m.downed ? 'downed' : ''}"><span>${m.name} (${S.mapId === 'bunker' ? 'B1' : (m.floor + 1) + 'F'})</span><span>${m.dead ? 'DEAD' : m.downed ? `REV ${Math.ceil(m.bleedTimer)}s` : `${Math.ceil(m.hp)}HP`}</span></div>`
-      ).join('');
+      document.getElementById('squad-mini').innerHTML = S.players.filter(m => m.id !== p.id).map(m => {
+        const clsName = m.reconnecting ? 'reconnecting' : m.downed ? (m.isBeingRevived ? 'reviving' : 'downed') : '';
+        const statusTxt = m.reconnecting ? `RECON ${Math.ceil(m.reconnectTimer || 0)}s`
+          : m.dead ? 'DEAD'
+          : m.downed ? (m.isBeingRevived ? 'REVIVING' : `REV ${Math.ceil(m.bleedTimer)}s`)
+          : `${Math.ceil(m.hp)}HP`;
+        return `<div class="mate-row ${clsName}"><span>${m.name} (${S.mapId === 'bunker' ? 'B1' : (m.floor + 1) + 'F'})</span><span>${statusTxt}</span></div>`;
+      }).join('');
     } else document.getElementById('squad-mini').innerHTML = '';
 
     document.getElementById('hud-wave').textContent = `WAVE ${S.wave}/${S.maxWaves}`;
@@ -556,15 +597,17 @@ window.DS = window.DS || {};
     cEl.classList.toggle('hidden', (p.combo || 0) < 2);
     cEl.textContent = `x${p.combo || 0}`;
 
+    // Compact Non-Intrusive Boss HP Bar
     const boss = S.zombies.find(z => (z.type.startsWith('boss_') || z.type.startsWith('mini_')) && z.hp > 0);
     const bHud = document.getElementById('boss-hud');
     if (boss) {
       bHud.classList.remove('hidden');
       const def = DS.BOSS_INFO[boss.type];
-      const prefix = boss.type.startsWith('mini_') ? 'MINI-BOSS: ' : 'BOSS: ';
-      document.getElementById('boss-name').textContent = `${prefix}${boss.apex ? '[APEX] ' : ''}${def ? def.name : 'MUTANT'}`;
-      document.getElementById('boss-phase').textContent = boss.enraged ? '⚡ ENRAGED (<50% HP)' : 'PHASE 1';
-      document.getElementById('boss-hp-txt').textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
+      const prefix = boss.type.startsWith('mini_') ? 'MINI: ' : '';
+      document.getElementById('boss-name').textContent = `${prefix}${def ? def.name : 'MUTANT'}`;
+      document.getElementById('boss-apex-badge').classList.toggle('hidden', !boss.apex);
+      document.getElementById('boss-phase').textContent = boss.enraged ? 'ENRAGED' : 'P1';
+      document.getElementById('boss-hp-txt').textContent = `${Math.ceil(boss.hp)}/${boss.maxHp}`;
       document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else bHud.classList.add('hidden');
 
@@ -572,15 +615,38 @@ window.DS = window.DS || {};
     if (S.pings.length > 0) { const pg = S.pings[S.pings.length - 1]; pt.classList.remove('hidden'); pt.textContent = `📍 ${pg.name}: REGROUP @ ${pg.loc}`; }
     else pt.classList.add('hidden');
 
+    // Integrated Weapon Control Widget (< [GUN + TAP TO RELOAD] >)
     const tTag = (wKey, t) => DS.WEAPONS[wKey].mythic ? ' ✦' : (t > 0 ? ` T${t}` : '');
     const s0 = document.getElementById('hud-slot-1'), s1 = document.getElementById('hud-slot-2');
     s0.textContent = `1:${DS.WEAPONS[p.slots[0].key].short}${tTag(p.slots[0].key, p.slots[0].tier)}`; s0.classList.toggle('active', p.activeSlot === 0);
     s1.textContent = p.slots[1] ? `2:${DS.WEAPONS[p.slots[1].key].short}${tTag(p.slots[1].key, p.slots[1].tier)}` : '2:EMPTY'; s1.classList.toggle('active', p.activeSlot === 1);
     document.getElementById('hud-wep-svg').innerHTML = DS.weaponSVG(eff.base.svg, eff.base.mythic ? '#d96bff' : '#f29b29');
-    document.getElementById('hud-wep-name').textContent = eff.base.name + (eff.base.mythic ? ' [MYTHIC]' : eff.tier > 0 ? ` [T${eff.tier}]` : '');
+    document.getElementById('hud-wep-name').textContent = eff.base.name + (eff.base.mythic ? ' [M]' : eff.tier > 0 ? ` [T${eff.tier}]` : '');
     document.getElementById('hud-fire-mode').textContent = eff.base.mode;
     document.getElementById('hud-ammo').textContent = sl.ammo;
-    document.getElementById('hud-reload-bar').style.width = p.reloading ? `${Math.max(0, Math.min(100, (1 - p.reloadTimer / eff.reloadTime) * 100))}%` : '0%';
+
+    const cardBtn = document.getElementById('btn-wep-reload');
+    if (cardBtn) cardBtn.classList.toggle('reloading', !!p.reloading);
+    const pct = p.reloading ? Math.max(0, Math.min(100, (1 - p.reloadTimer / eff.reloadTime) * 100)) : 0;
+    document.getElementById('hud-reload-bar').style.width = `${pct}%`;
+    const rHint = document.getElementById('hud-reload-hint');
+    if (rHint) rHint.textContent = p.reloading ? 'RELOADING...' : (sl.ammo >= eff.magSize ? 'MAG FULL' : 'TAP TO RELOAD [R]');
+
+    // Dash cooldown button
+    const dashMax = C.DASH_COOLDOWN || 3.0;
+    const dBtn = document.getElementById('btn-dash-hud');
+    const dCd = p.dashCd || 0;
+    if (dBtn) {
+      if (dCd <= 0) {
+        dBtn.classList.add('ready');
+        document.getElementById('dash-cd-overlay').style.height = '0%';
+        document.getElementById('dash-cd-txt').textContent = DS.fx.isTouch ? 'RDY' : '[SPC]';
+      } else {
+        dBtn.classList.remove('ready');
+        document.getElementById('dash-cd-overlay').style.height = `${Math.min(100, (dCd / dashMax) * 100)}%`;
+        document.getElementById('dash-cd-txt').textContent = `${dCd.toFixed(1)}s`;
+      }
+    }
 
     document.getElementById('hud-nades').textContent = p.nades;
     document.getElementById('nade-cd-overlay').style.height = p.nades < p.maxNades ? `${(1 - p.nadeRegen) * 100}%` : '0%';
@@ -604,11 +670,23 @@ window.DS = window.DS || {};
       refreshMenuMeta();
     });
 
+    // Check saved sessionStorage for seamless browser-reload rejoin
+    const savedSess = DS.storage.loadSession ? DS.storage.loadSession() : null;
+    if (savedSess && !savedSess.isHost && savedSess.roomCode) {
+      const inp = document.getElementById('inp-join-code');
+      const ns = document.getElementById('net-status');
+      if (inp) inp.value = savedSess.roomCode;
+      if (ns) ns.textContent = `Saved match ${savedSess.roomCode} — tap CONNECT to rejoin!`;
+    }
+
     document.getElementById('btn-play-portrait').onclick = () => {
       allowPortrait = true;
       document.getElementById('rotate-overlay').classList.add('hidden');
       DS.audio.ensure();
     };
+
+    document.getElementById('btn-recon-now').onclick = () => { DS.audio.ensure(); DS.net.manualReconnectNow(); };
+    document.getElementById('btn-recon-leave').onclick = backToMenu;
 
     document.getElementById('btn-menu-play').onclick = () => { DS.audio.ensure(); enterFullscreenIfMobile(); showScreen('scr-play'); };
     document.getElementById('btn-menu-armory').onclick = () => { DS.audio.ensure(); renderArmory(); showScreen('scr-armory'); };
@@ -632,7 +710,7 @@ window.DS = window.DS || {};
     document.getElementById('btn-mode-host').onclick = () => DS.net.hostLobby(selectedClass, selectedMap, selectedDiff);
     document.getElementById('btn-mode-join').onclick = () => DS.net.joinRoom(document.getElementById('inp-join-code').value, selectedClass);
     document.getElementById('btn-solo-deploy').onclick = () => {
-      DS.net.cleanup(); DS.map.load(selectedMap);
+      DS.net.cleanup(true); DS.map.load(selectedMap);
       const roster = [{ id:1, name:DS.storage.saveCallsign(csEl.value), classId:selectedClass, perks:DS.storage.getPerks() }];
       const st = DS.sim.createInitialState(roster, selectedMap, selectedDiff);
       DS.state = st; DS.sim.setupMapObjects(selectedMap); launchMatch(st);
@@ -662,16 +740,22 @@ window.DS = window.DS || {};
     document.getElementById('btn-oc-close').onclick = () => toggleOverclock(false);
     document.getElementById('btn-oc-buy').onclick = () => DS.net.queueAction('overclock');
     document.getElementById('btn-oc-fuse').onclick = () => DS.net.queueAction('swap', 99);
-    document.getElementById('btn-dc-reconnect').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); DS.net.reconnect(); };
+    document.getElementById('btn-dc-reconnect').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); DS.net.manualReconnectNow(); };
     document.getElementById('btn-dc-menu').onclick = () => { document.getElementById('scr-disconnect').classList.add('hidden'); backToMenu(); };
     document.getElementById('btn-redeploy').onclick = backToMenu;
 
     document.getElementById('btn-ping-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('ping'); };
     document.getElementById('btn-candle-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('candle'); };
     document.getElementById('btn-overclock-hud').onclick = () => { if (DS.fx.running) toggleOverclock(true); };
-    document.getElementById('btn-reload-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('reload'); });
+
+    // Integrated Weapon Widget: < (prev), Tap Card (reload), > (next)
+    document.getElementById('btn-wep-prev').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(-1); });
+    document.getElementById('btn-wep-next').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(1); });
+    document.getElementById('btn-wep-reload').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('reload'); });
+
+    // Clean Right-Hand Combat Controls: Dash, Skill, Frag (+ optional Fire)
+    document.getElementById('btn-dash-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('dash'); });
     document.getElementById('btn-skill-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('skill'); });
-    document.getElementById('btn-swap-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('swap', -1); });
     document.getElementById('btn-nade-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('nade'); });
     const sh = document.getElementById('btn-shoot-hud');
     sh.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); input.touchFireHeld = true; });
@@ -733,7 +817,7 @@ window.DS = window.DS || {};
       const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId);
       if (k === 'r') DS.net.queueAction('reload');
       if (k === 'e') { if (DS.sim.isNearOverclock(lp)) toggleOverclock(true); else DS.net.queueAction('skill'); }
-      if (k === ' ') { e.preventDefault(); DS.net.queueAction('skill'); }
+      if (k === ' ' || k === 'shift') { e.preventDefault(); DS.net.queueAction('dash'); }
       if (k === 'q' || k === '1' || k === '2') DS.net.queueAction('swap', k === '1' ? 0 : k === '2' ? 1 : -1);
       if (k === 'g') DS.net.queueAction('nade');
       if (k === 'c') DS.net.queueAction('candle');
@@ -757,8 +841,9 @@ window.DS = window.DS || {};
 
   DS.ui = {
     input, get selectedClass() { return selectedClass; },
-    init, showScreen, showToast, showDisconnect, showEndScreen,
-    renderLobby, refreshOverclockIfOpen, launchMatch, backToMenu,
+    init, showScreen, showToast, showReconnectBanner, hideReconnectBanner,
+    showDisconnect, showEndScreen, renderLobby, refreshOverclockIfOpen,
+    launchMatch, resumeAfterReconnect, backToMenu,
     updateHUD, getLocalInput, getPlayerInput, isAnyModalOpen
   };
 })();

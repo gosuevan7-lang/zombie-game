@@ -16,6 +16,8 @@ window.DS = window.DS || {};
     }
   };
 
+  const MAX_RECON_ATTEMPTS = 5;
+
   const net = {
     mode: 'solo', // 'solo' | 'host' | 'client'
     peer: null,
@@ -28,10 +30,14 @@ window.DS = window.DS || {};
     lobbyMap: 'city',
     lobbyDiff: 'normal',
     pendingEvents: [],
-    pendingActions: { reload:false, skill:false, swap:false, targetSlot:-1, overclock:false, candle:false, ping:false, nade:false },
+    pendingActions: { reload:false, skill:false, dash:false, swap:false, targetSlot:-1, overclock:false, candle:false, ping:false, nade:false },
     syncAccum: 0,
     lastHostSnapTime: 0,
-    lastAppliedTick: -1
+    lastAppliedTick: -1,
+    isReconnecting: false,
+    reconAttempts: 0,
+    reconTimerId: null,
+    intentionalLeave: false
   };
 
   function getBufferedAmount(conn) {
@@ -44,7 +50,7 @@ window.DS = window.DS || {};
 
   function safeSend(conn, data) {
     if (!conn || !conn.open) return false;
-    if (getBufferedAmount(conn) >= 65536) return false; // Prevent WebRTC stale packet queue bloat
+    if (getBufferedAmount(conn) >= 65536) return false;
     try { conn.send(data); return true; } catch { return false; }
   }
 
@@ -59,11 +65,35 @@ window.DS = window.DS || {};
     return (DS.storage && DS.storage.getPerks) ? DS.storage.getPerks() : {};
   }
 
-  function cleanup() {
+  function saveActiveSession() {
+    if (!DS.storage || !DS.storage.saveSession || !net.roomCode || net.mode === 'solo') return;
+    const myName = DS.storage.getCallsign();
+    DS.storage.saveSession({
+      roomCode: net.roomCode,
+      playerId: net.localPlayerId,
+      playerName: myName,
+      classId: DS.ui ? DS.ui.selectedClass : 'assault',
+      isHost: net.mode === 'host'
+    });
+  }
+
+  function stopReconTimer() {
+    if (net.reconTimerId) { clearTimeout(net.reconTimerId); net.reconTimerId = null; }
+  }
+
+  function teardownPeerOnly() {
     for (const c of net.conns.values()) { try { c.conn.close(); } catch {} }
     net.conns.clear();
     if (net.hostConn) { try { net.hostConn.close(); } catch {} net.hostConn = null; }
     if (net.peer) { try { net.peer.destroy(); } catch {} net.peer = null; }
+  }
+
+  function cleanup(clearSavedSession = true) {
+    stopReconTimer();
+    net.isReconnecting = false;
+    net.reconAttempts = 0;
+    net.intentionalLeave = clearSavedSession;
+    teardownPeerOnly();
     net.mode = 'solo';
     net.roomCode = '';
     net.lobbyRoster = [];
@@ -71,6 +101,8 @@ window.DS = window.DS || {};
     net.localPlayerId = 1;
     net.pendingEvents = [];
     net.lastAppliedTick = -1;
+    if (clearSavedSession && DS.storage && DS.storage.clearSession) DS.storage.clearSession();
+    if (DS.ui && DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
   }
 
   function broadcastRoster() {
@@ -80,20 +112,39 @@ window.DS = window.DS || {};
     if (DS.ui) DS.ui.renderLobby();
   }
 
+  function broadcastMatchEnd(payload) {
+    const sendAll = () => {
+      for (const c of net.conns.values()) {
+        if (c.conn && c.conn.open) {
+          try { c.conn.send(payload); } catch {}
+        }
+      }
+    };
+    sendAll();
+    setTimeout(sendAll, 140); // Reliable redundant delivery on unordered WebRTC
+  }
+
   function removePeer(peerId) {
     const cd = net.conns.get(peerId);
     if (!cd) return;
-    const entry = net.lobbyRoster.find(r => r.peerId === peerId);
-    const leftName = entry ? entry.name : `PLAYER-${cd.playerId}`;
-    net.lobbyRoster = net.lobbyRoster.filter(r => r.peerId !== peerId);
     net.conns.delete(peerId);
 
-    if (DS.fx.running) {
-      DS.state.players = DS.state.players.filter(pl => pl.id !== cd.playerId);
-      DS.state.pings = DS.state.pings.filter(pg => pg.ownerId !== cd.playerId);
-      DS.ui.showToast(`${leftName} DISCONNECTED`);
-      net.pendingEvents.push({ k:'banner', t:`${leftName} DISCONNECTED` });
+    const entry = net.lobbyRoster.find(r => r.id === cd.playerId || r.peerId === peerId);
+    const leftName = entry ? entry.name : `PLAYER-${cd.playerId}`;
+
+    if (DS.fx.running && !DS.state.matchEnded) {
+      // Preserve player slot, guns, upgrades & wave state for up to 90 seconds!
+      const pl = DS.state.players.find(p => p.id === cd.playerId);
+      if (pl && !pl.reconnecting) {
+        pl.reconnecting = true;
+        pl.reconnectTimer = 90.0;
+        pl.invuln = 999;
+      }
+      if (entry) entry.disconnected = true;
+      DS.ui.showToast(`${leftName} DISCONNECTED — SLOT HELD (90s)`);
+      net.pendingEvents.push({ k:'banner', t:`${leftName} DISCONNECTED — SLOT HELD (90s)` });
     } else {
+      net.lobbyRoster = net.lobbyRoster.filter(r => r.peerId !== peerId && r.id !== cd.playerId);
       broadcastRoster();
     }
   }
@@ -109,13 +160,101 @@ window.DS = window.DS || {};
     }
   }
 
+  function handleHostData(conn, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const cd = net.conns.get(conn.peer);
+    if (cd) cd.lastSeen = performance.now();
+
+    if (msg.type === 'hello' || msg.type === 'rejoin') {
+      const cleanName = (msg.name || '').trim().toUpperCase().slice(0, 12);
+
+      // Mid-match reconnect check against preserved 90s player slots
+      if (DS.fx.running && !DS.state.matchEnded) {
+        const preserved = DS.state.players.find(p =>
+          p.reconnecting && (
+            (msg.playerId && p.id === msg.playerId) ||
+            (cleanName && p.name === cleanName)
+          )
+        );
+        if (preserved) {
+          preserved.reconnecting = false;
+          preserved.reconnectTimer = 0;
+          preserved.invuln = 2.0;
+          preserved.justRespawned = true;
+          const entry = net.lobbyRoster.find(r => r.id === preserved.id);
+          if (entry) { entry.peerId = conn.peer; entry.disconnected = false; }
+          net.conns.set(conn.peer, {
+            conn, playerId:preserved.id, lastSeen:performance.now(),
+            input:{ mx:0, my:0, aimAngle:preserved.upperAngle, tx:preserved.x, ty:preserved.y, targetZ:preserved.z, firing:false },
+            pos:null
+          });
+          try {
+            conn.send({
+              type:'rejoin_ok',
+              playerId:preserved.id,
+              state:DS.state,
+              roster:net.lobbyRoster,
+              mapId:net.lobbyMap,
+              diffId:net.lobbyDiff
+            });
+          } catch {}
+          DS.ui.showToast(`${preserved.name} RECONNECTED!`);
+          net.pendingEvents.push({ k:'banner', t:`${preserved.name} RECONNECTED!` });
+          return;
+        }
+        try { conn.send({ type:'full' }); conn.close(); } catch {}
+        return;
+      }
+
+      if (net.lobbyRoster.length >= 4) {
+        try { conn.send({ type:'full' }); conn.close(); } catch {}
+        return;
+      }
+      const newId = net.lobbyRoster.reduce((mx, r) => Math.max(mx, r.id), 1) + 1;
+      const cid = DS.CLASSES[msg.classId] ? msg.classId : 'assault';
+      const perks = (msg.perks && typeof msg.perks === 'object') ? msg.perks : {};
+      const finalName = cleanName || `SOLDIER-${newId}`;
+      net.conns.set(conn.peer, {
+        conn, playerId:newId, lastSeen:performance.now(),
+        input:{ mx:0, my:0, aimAngle:0, tx:0, ty:0, targetZ:0, firing:false },
+        pos:null
+      });
+      net.lobbyRoster.push({ id:newId, peerId:conn.peer, name:finalName, classId:cid, perks, isHost:false, ready:true, disconnected:false });
+      try { conn.send({ type:'welcome', playerId:newId, roster:net.lobbyRoster, mapId:net.lobbyMap, diffId:net.lobbyDiff }); } catch {}
+      broadcastRoster();
+    } else if (msg.type === 'class') {
+      const entry = net.lobbyRoster.find(r => r.peerId === conn.peer);
+      if (entry && DS.CLASSES[msg.classId]) { entry.classId = msg.classId; broadcastRoster(); }
+    } else if (msg.type === 'in' && cd) {
+      cd.input = {
+        mx: msg.mx || 0, my: msg.my || 0, aimAngle: msg.a || 0,
+        tx: msg.tx || 0, ty: msg.ty || 0, targetZ: msg.tz || 0, firing: !!msg.f
+      };
+      if (msg.px !== undefined) cd.pos = { x:msg.px, y:msg.py, z:msg.pz, floor:msg.fl, la:msg.la, ua:msg.ua };
+      if (DS.fx.running && msg.act) {
+        const pl = DS.state.players.find(p => p.id === cd.playerId);
+        if (pl && !pl.reconnecting) {
+          if (msg.act.reload) DS.sim.triggerReload(pl);
+          if (msg.act.skill) DS.sim.triggerSkill(pl);
+          if (msg.act.dash) DS.sim.triggerDash(pl);
+          if (msg.act.swap) DS.sim.swapSlot(pl, msg.act.targetSlot);
+          if (msg.act.overclock) DS.sim.upgradeWeapon(pl);
+          if (msg.act.candle) DS.sim.placeCandle(pl);
+          if (msg.act.ping) DS.sim.triggerPing(pl);
+          if (msg.act.nade) DS.sim.throwGrenade(pl);
+        }
+      }
+    }
+  }
+
   function hostLobby(classId, mapId, diffId) {
     DS.audio.ensure();
     if (typeof Peer === 'undefined') {
       alert('PeerJS failed to load. Check internet connection or play Solo!');
       return;
     }
-    cleanup();
+    cleanup(true);
+    net.intentionalLeave = false;
     const myName = DS.storage.saveCallsign(document.getElementById('callsign-input').value);
     net.mode = 'host';
     net.roomCode = makeRoomCode();
@@ -125,7 +264,7 @@ window.DS = window.DS || {};
     net.lobbyDiff = (DS.DIFFICULTIES && DS.DIFFICULTIES[diffId]) ? diffId : 'normal';
     net.lobbyRoster = [{
       id:1, peerId:'host', name:myName, classId:classId || 'assault',
-      perks:getLocalPerks(), isHost:true, ready:true
+      perks:getLocalPerks(), isHost:true, ready:true, disconnected:false
     }];
 
     DS.ui.renderLobby();
@@ -136,58 +275,172 @@ window.DS = window.DS || {};
       const m = document.getElementById('lobby-msg');
       if (m) m.textContent = 'Net error: ' + err.type;
     });
-
     net.peer.on('connection', conn => {
-      if (net.lobbyRoster.length >= 4 || DS.fx.running) {
-        conn.on('open', () => { safeSend(conn, { type:'full' }); conn.close(); });
-        return;
-      }
-      const newId = net.lobbyRoster.reduce((mx, r) => Math.max(mx, r.id), 1) + 1;
-      net.conns.set(conn.peer, {
-        conn, playerId:newId, lastSeen:performance.now(),
-        input:{ mx:0, my:0, aimAngle:0, tx:0, ty:0, targetZ:0, firing:false },
-        pos:null
-      });
-
-      conn.on('data', msg => {
-        if (!msg || typeof msg !== 'object') return;
-        const cd = net.conns.get(conn.peer);
-        if (cd) cd.lastSeen = performance.now();
-
-        if (msg.type === 'hello') {
-          const cleanName = (msg.name || `SOLDIER-${newId}`).toUpperCase().slice(0, 12);
-          const cid = DS.CLASSES[msg.classId] ? msg.classId : 'assault';
-          const perks = (msg.perks && typeof msg.perks === 'object') ? msg.perks : {};
-          net.lobbyRoster.push({ id:newId, peerId:conn.peer, name:cleanName, classId:cid, perks, isHost:false, ready:true });
-          conn.send({ type:'welcome', playerId:newId, roster:net.lobbyRoster, mapId:net.lobbyMap, diffId:net.lobbyDiff });
-          broadcastRoster();
-        } else if (msg.type === 'class') {
-          const entry = net.lobbyRoster.find(r => r.peerId === conn.peer);
-          if (entry && DS.CLASSES[msg.classId]) { entry.classId = msg.classId; broadcastRoster(); }
-        } else if (msg.type === 'in' && cd) {
-          cd.input = {
-            mx: msg.mx || 0, my: msg.my || 0, aimAngle: msg.a || 0,
-            tx: msg.tx || 0, ty: msg.ty || 0, targetZ: msg.tz || 0, firing: !!msg.f
-          };
-          if (msg.px !== undefined) cd.pos = { x:msg.px, y:msg.py, z:msg.pz, floor:msg.fl, la:msg.la, ua:msg.ua };
-          if (DS.fx.running && msg.act) {
-            const pl = DS.state.players.find(p => p.id === cd.playerId);
-            if (pl) {
-              if (msg.act.reload) DS.sim.triggerReload(pl);
-              if (msg.act.skill) DS.sim.triggerSkill(pl);
-              if (msg.act.swap) DS.sim.swapSlot(pl, msg.act.targetSlot);
-              if (msg.act.overclock) DS.sim.upgradeWeapon(pl);
-              if (msg.act.candle) DS.sim.placeCandle(pl);
-              if (msg.act.ping) DS.sim.triggerPing(pl);
-              if (msg.act.nade) DS.sim.throwGrenade(pl);
-            }
-          }
-        }
-      });
-
+      conn.on('data', msg => handleHostData(conn, msg));
       conn.on('close', () => removePeer(conn.peer));
       conn.on('error', () => removePeer(conn.peer));
     });
+  }
+
+  function attachClientHandlers(conn, isRejoinAttempt = false) {
+    const myName = DS.storage.saveCallsign(document.getElementById('callsign-input').value);
+    const ns = document.getElementById('net-status');
+
+    conn.on('open', () => {
+      const saved = DS.storage && DS.storage.loadSession ? DS.storage.loadSession() : null;
+      const savedPid = (saved && saved.roomCode === net.roomCode) ? saved.playerId : net.localPlayerId;
+      try {
+        conn.send({
+          type: isRejoinAttempt ? 'rejoin' : 'hello',
+          playerId: savedPid || 0,
+          name: myName,
+          classId: DS.ui.selectedClass || 'assault',
+          perks: getLocalPerks()
+        });
+      } catch {}
+    });
+
+    conn.on('data', msg => {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'MATCH_END') {
+        stopReconTimer();
+        net.isReconnecting = false;
+        net.reconAttempts = 0;
+        if (DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
+        DS.sim.handleMatchEnd(msg);
+        DS.fx.running = false;
+        return;
+      }
+      if (msg.type === 'full') {
+        stopReconTimer();
+        net.isReconnecting = false;
+        if (ns) ns.textContent = 'Room full or match unavailable!';
+        if (DS.fx.running) {
+          if (DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
+          DS.ui.showDisconnect('Could not rejoin: slot expired or room full.');
+        } else {
+          cleanup(true);
+        }
+      } else if (msg.type === 'welcome') {
+        net.localPlayerId = msg.playerId;
+        net.lobbyRoster = msg.roster;
+        net.lobbyMap = msg.mapId || 'city';
+        net.lobbyDiff = (DS.DIFFICULTIES && DS.DIFFICULTIES[msg.diffId]) ? msg.diffId : 'normal';
+        net.lastHostSnapTime = performance.now();
+        if (ns) ns.textContent = '';
+        DS.ui.renderLobby();
+        DS.ui.showScreen('scr-lobby');
+      } else if (msg.type === 'rejoin_ok') {
+        stopReconTimer();
+        net.isReconnecting = false;
+        net.reconAttempts = 0;
+        net.localPlayerId = msg.playerId;
+        net.lobbyRoster = msg.roster || net.lobbyRoster;
+        net.lobbyMap = msg.mapId || net.lobbyMap;
+        net.lobbyDiff = msg.diffId || net.lobbyDiff;
+        net.lastAppliedTick = -1;
+        net.lastHostSnapTime = performance.now();
+        if (ns) ns.textContent = '';
+        saveActiveSession();
+        if (DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
+        DS.ui.resumeAfterReconnect(msg.state);
+        DS.ui.showToast('RECONNECTED TO SQUAD!');
+      } else if (msg.type === 'roster') {
+        net.lobbyRoster = msg.roster;
+        if (msg.mapId) net.lobbyMap = msg.mapId;
+        if (msg.diffId && DS.DIFFICULTIES && DS.DIFFICULTIES[msg.diffId]) net.lobbyDiff = msg.diffId;
+        DS.ui.renderLobby();
+      } else if (msg.type === 'start') {
+        stopReconTimer();
+        net.isReconnecting = false;
+        net.reconAttempts = 0;
+        net.lastAppliedTick = -1;
+        net.lastHostSnapTime = performance.now();
+        saveActiveSession();
+        DS.ui.launchMatch(msg.state);
+      } else if (msg.type === 's') {
+        if (msg.t <= net.lastAppliedTick) return;
+        net.lastAppliedTick = msg.t;
+        net.lastHostSnapTime = performance.now();
+        if (net.isReconnecting) {
+          net.isReconnecting = false; net.reconAttempts = 0; stopReconTimer();
+          if (DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
+        }
+        applySnapshot(msg);
+        if (msg.ev) for (const ev of msg.ev) DS.sim.handleFx(ev);
+        DS.ui.refreshOverclockIfOpen();
+      }
+    });
+
+    conn.on('close', () => {
+      if (net.intentionalLeave || (DS.state && DS.state.matchEnded)) return;
+      if (DS.fx.running || isRejoinAttempt) beginAutoReconnect('Connection lost.');
+      else DS.ui.backToMenu();
+    });
+    conn.on('error', () => {
+      if (net.intentionalLeave || (DS.state && DS.state.matchEnded)) return;
+      if (DS.fx.running || isRejoinAttempt) beginAutoReconnect('Connection error.');
+    });
+  }
+
+  function attemptRejoinNow() {
+    if (net.intentionalLeave || (DS.state && DS.state.matchEnded)) return;
+    const code = net.lastRoomCode || net.roomCode;
+    if (!code || typeof Peer === 'undefined') {
+      DS.ui.showDisconnect('No active room code to reconnect.');
+      return;
+    }
+    stopReconTimer();
+    net.reconAttempts++;
+    if (net.reconAttempts > MAX_RECON_ATTEMPTS) {
+      net.isReconnecting = false;
+      if (DS.ui.hideReconnectBanner) DS.ui.hideReconnectBanner();
+      DS.ui.showDisconnect('Lost connection to Host after 5 reconnect attempts.');
+      return;
+    }
+    if (DS.ui.showReconnectBanner) {
+      DS.ui.showReconnectBanner(`CONNECTION LOST — RECONNECTING... (${net.reconAttempts}/${MAX_RECON_ATTEMPTS})`);
+    }
+    teardownPeerOnly();
+    net.mode = 'client';
+    net.roomCode = code;
+    net.lastHostSnapTime = performance.now();
+
+    net.peer = new Peer(PEER_CFG);
+    net.peer.on('error', () => {
+      if (!net.intentionalLeave && net.isReconnecting) {
+        stopReconTimer();
+        net.reconTimerId = setTimeout(attemptRejoinNow, 2000);
+      }
+    });
+    net.peer.on('open', () => {
+      const conn = net.peer.connect('ds25d-' + code, { reliable:false });
+      net.hostConn = conn;
+      attachClientHandlers(conn, true);
+    });
+
+    // Schedule next retry if this attempt stalls
+    net.reconTimerId = setTimeout(() => {
+      if (net.isReconnecting && (!net.hostConn || !net.hostConn.open)) attemptRejoinNow();
+    }, 2200);
+  }
+
+  function beginAutoReconnect(reason) {
+    if (net.mode !== 'client' || net.intentionalLeave || (DS.state && DS.state.matchEnded)) return;
+    if (net.isReconnecting) return;
+    net.isReconnecting = true;
+    net.reconAttempts = 0;
+    if (DS.ui.showReconnectBanner) {
+      DS.ui.showReconnectBanner(`${reason || 'CONNECTION LOST'} — RECONNECTING... (1/${MAX_RECON_ATTEMPTS})`);
+    }
+    stopReconTimer();
+    net.reconTimerId = setTimeout(attemptRejoinNow, 600);
+  }
+
+  function manualReconnectNow() {
+    if (net.reconAttempts >= MAX_RECON_ATTEMPTS) net.reconAttempts = 0;
+    net.isReconnecting = true;
+    attemptRejoinNow();
   }
 
   function joinRoom(rawCode, classId) {
@@ -202,65 +455,27 @@ window.DS = window.DS || {};
       if (ns) ns.textContent = 'Enter valid 6-char code!';
       return;
     }
-    cleanup();
-    const myName = DS.storage.saveCallsign(document.getElementById('callsign-input').value);
+    const saved = DS.storage && DS.storage.loadSession ? DS.storage.loadSession() : null;
+    const reuseSession = saved && saved.roomCode === code && !saved.isHost;
+    cleanup(false);
+    net.intentionalLeave = false;
     net.mode = 'client';
     net.roomCode = code;
     net.lastRoomCode = code;
+    net.localPlayerId = reuseSession ? (saved.playerId || 0) : 0;
     net.lastAppliedTick = -1;
     const ns = document.getElementById('net-status');
-    if (ns) ns.textContent = 'Connecting...';
+    if (ns) ns.textContent = reuseSession ? 'Rejoining active match...' : 'Connecting...';
 
     net.peer = new Peer(PEER_CFG);
     net.peer.on('error', err => {
       if (ns) ns.textContent = 'Failed: ' + err.type;
-      if (DS.fx.running) DS.ui.showDisconnect('Connection error: ' + err.type);
+      if (DS.fx.running) beginAutoReconnect('Error: ' + err.type);
     });
     net.peer.on('open', () => {
       const conn = net.peer.connect('ds25d-' + code, { reliable:false });
       net.hostConn = conn;
-      conn.on('open', () => {
-        conn.send({ type:'hello', name:myName, classId:classId || 'assault', perks:getLocalPerks() });
-      });
-      conn.on('data', msg => {
-        if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'full') {
-          if (ns) ns.textContent = 'Room full or match started!';
-          cleanup();
-        } else if (msg.type === 'welcome') {
-          net.localPlayerId = msg.playerId;
-          net.lobbyRoster = msg.roster;
-          net.lobbyMap = msg.mapId || 'city';
-          net.lobbyDiff = (DS.DIFFICULTIES && DS.DIFFICULTIES[msg.diffId]) ? msg.diffId : 'normal';
-          net.lastHostSnapTime = performance.now();
-          if (ns) ns.textContent = '';
-          DS.ui.renderLobby();
-          DS.ui.showScreen('scr-lobby');
-        } else if (msg.type === 'roster') {
-          net.lobbyRoster = msg.roster;
-          if (msg.mapId) net.lobbyMap = msg.mapId;
-          if (msg.diffId && DS.DIFFICULTIES && DS.DIFFICULTIES[msg.diffId]) net.lobbyDiff = msg.diffId;
-          DS.ui.renderLobby();
-        } else if (msg.type === 'start') {
-          net.lastAppliedTick = -1;
-          net.lastHostSnapTime = performance.now();
-          DS.ui.launchMatch(msg.state);
-        } else if (msg.type === 's') {
-          if (msg.t <= net.lastAppliedTick) return;
-          net.lastAppliedTick = msg.t;
-          net.lastHostSnapTime = performance.now();
-          applySnapshot(msg);
-          if (msg.ev) for (const ev of msg.ev) DS.sim.handleFx(ev);
-          DS.ui.refreshOverclockIfOpen();
-        }
-      });
-      conn.on('close', () => {
-        if (DS.fx.running) DS.ui.showDisconnect('Host disconnected from the match.');
-        else DS.ui.backToMenu();
-      });
-      conn.on('error', () => {
-        if (DS.fx.running) DS.ui.showDisconnect('Lost connection to Host.');
-      });
+      attachClientHandlers(conn, !!reuseSession);
     });
   }
 
@@ -295,8 +510,11 @@ window.DS = window.DS || {};
     const st = DS.sim.createInitialState(net.lobbyRoster, net.lobbyMap, net.lobbyDiff);
     DS.state = st;
     DS.sim.setupMapObjects(net.lobbyMap);
+    saveActiveSession();
     for (const cd of net.conns.values()) {
-      if (cd.conn.open) cd.conn.send({ type:'start', state:st });
+      if (cd.conn.open) {
+        try { cd.conn.send({ type:'start', state:st }); } catch {}
+      }
     }
     DS.ui.launchMatch(st);
   }
@@ -307,6 +525,10 @@ window.DS = window.DS || {};
     if (net.mode === 'client') {
       if (type === 'reload') net.pendingActions.reload = true;
       else if (type === 'skill') net.pendingActions.skill = true;
+      else if (type === 'dash') {
+        DS.sim.triggerDash(p); // Instant local prediction feel
+        net.pendingActions.dash = true;
+      }
       else if (type === 'swap') { net.pendingActions.swap = true; net.pendingActions.targetSlot = slotIdx; }
       else if (type === 'overclock') net.pendingActions.overclock = true;
       else if (type === 'candle') net.pendingActions.candle = true;
@@ -315,6 +537,7 @@ window.DS = window.DS || {};
     } else {
       if (type === 'reload') DS.sim.triggerReload(p);
       else if (type === 'skill') DS.sim.triggerSkill(p);
+      else if (type === 'dash') DS.sim.triggerDash(p);
       else if (type === 'swap') DS.sim.swapSlot(p, slotIdx);
       else if (type === 'overclock') DS.sim.upgradeWeapon(p);
       else if (type === 'candle') DS.sim.placeCandle(p);
@@ -323,7 +546,6 @@ window.DS = window.DS || {};
     }
   }
 
-  // Ultra-compact 20Hz snapshot
   function sendSnapshot() {
     const S = DS.state;
     const snap = {
@@ -338,9 +560,11 @@ window.DS = window.DS || {};
         sl:p.slots, as:p.activeSlot, co:p.coins, cn:p.candles,
         nd:p.nades, mn:p.maxNades, ng:r2(p.nadeRegen), cb:p.combo,
         rl:p.reloading ? 1 : 0, rt:r2(p.reloadTimer), sc:r2(p.skillCd), bf:r2(p.buffTimer),
-        hf:p.hitFlash > 0 ? 1 : 0, dn:p.downed ? 1 : 0, bt:Math.ceil(p.bleedTimer),
-        rp:r2(p.reviveProgress), dd:p.dead ? 1 : 0, kl:p.kills, dm:p.damageDealt,
-        rs:p.justRespawned ? 1 : 0
+        dcd:r2(p.dashCd || 0), dsh:p.dashTimer > 0 ? 1 : 0,
+        hf:p.hitFlash > 0 ? 1 : 0,
+        dn:p.downed ? 1 : 0, rv:p.isBeingRevived ? 1 : 0, bt:Math.ceil(p.bleedTimer), rp:r2(p.reviveProgress),
+        rc:p.reconnecting ? 1 : 0, rtm:Math.ceil(p.reconnectTimer || 0),
+        dd:p.dead ? 1 : 0, kl:p.kills, dm:p.damageDealt, rs:p.justRespawned ? 1 : 0
       })),
       tu:S.turrets.map(t => ({ i:t.id, o:t.ownerId, x:Math.round(t.x), y:Math.round(t.y), z:Math.round(t.z), f:t.floor, a:r2(t.angle), hp:Math.ceil(t.hp), mh:t.maxHp, hf:t.hitFlash > 0 ? 1 : 0 })),
       ms:S.medStations.map(m => ({ i:m.id, x:Math.round(m.x), y:Math.round(m.y), z:Math.round(m.z), f:m.floor, r:m.radius })),
@@ -368,7 +592,6 @@ window.DS = window.DS || {};
     }
   }
 
-  // Reconcile local player smoothly (>50px desync only) & store interpolation targets for entities
   function applySnapshot(s) {
     const S = DS.state;
     S.mapId = s.m;
@@ -388,7 +611,8 @@ window.DS = window.DS || {};
           x:sp.x, y:sp.y, z:sp.z, floor:sp.f,
           targetX:sp.x, targetY:sp.y, targetZ:sp.z, targetAngle:sp.ua,
           vx:0, vy:0, legsAngle:sp.la, aimAngle:sp.ua, upperAngle:sp.ua,
-          leanX:0, leanY:0, stridePhase:0, maxNades:sp.mn || 3
+          leanX:0, leanY:0, stridePhase:0, maxNades:sp.mn || 3,
+          dashCd:0, dashTimer:0, dashDirX:0, dashDirY:0
         };
       }
       if (isLocal) {
@@ -396,23 +620,29 @@ window.DS = window.DS || {};
           existing.x = sp.x; existing.y = sp.y; existing.z = sp.z; existing.floor = sp.f;
         } else {
           const dist = Math.hypot(sp.x - existing.x, sp.y - existing.y);
-          if (dist > 50 || existing.floor !== sp.f) {
+          if (dist > 55 || existing.floor !== sp.f) {
             if (existing.floor !== sp.f) { existing.x = sp.x; existing.y = sp.y; existing.z = sp.z; existing.floor = sp.f; }
             else { existing.x += (sp.x - existing.x) * 0.15; existing.y += (sp.y - existing.y) * 0.15; }
           }
         }
+        // Keep local dash timer smooth if currently dashing
+        if (!existing.dashTimer || existing.dashTimer <= 0) existing.dashCd = sp.dcd || 0;
       } else {
         if (existing.floor !== sp.f) { existing.x = sp.x; existing.y = sp.y; existing.z = sp.z; existing.floor = sp.f; }
         existing.targetX = sp.x; existing.targetY = sp.y; existing.targetZ = sp.z;
         existing.targetAngle = sp.ua; existing.legsAngle = sp.la;
+        existing.dashCd = sp.dcd || 0;
+        existing.dashing = !!sp.dsh;
       }
       existing.reloadMult = sp.rm || 1;
       existing.hp = sp.hp; existing.maxHp = sp.mh; existing.armor = sp.ar; existing.maxArmor = sp.ma;
       existing.slots = sp.sl; existing.activeSlot = sp.as; existing.coins = sp.co; existing.candles = sp.cn;
       existing.nades = sp.nd; existing.maxNades = sp.mn || 3; existing.nadeRegen = sp.ng; existing.combo = sp.cb;
       existing.reloading = !!sp.rl; existing.reloadTimer = sp.rt; existing.skillCd = sp.sc; existing.buffTimer = sp.bf;
-      existing.hitFlash = sp.hf ? 0.08 : 0; existing.downed = !!sp.dn; existing.bleedTimer = sp.bt;
-      existing.reviveProgress = sp.rp; existing.dead = !!sp.dd; existing.kills = sp.kl; existing.damageDealt = sp.dm;
+      existing.hitFlash = sp.hf ? 0.08 : 0;
+      existing.downed = !!sp.dn; existing.isBeingRevived = !!sp.rv; existing.bleedTimer = sp.bt; existing.reviveProgress = sp.rp;
+      existing.reconnecting = !!sp.rc; existing.reconnectTimer = sp.rtm || 0;
+      existing.dead = !!sp.dd; existing.kills = sp.kl; existing.damageDealt = sp.dm;
       nextPlayers.push(existing);
     }
     S.players = nextPlayers;
@@ -453,16 +683,16 @@ window.DS = window.DS || {};
   }
 
   function sendInput() {
-    if (!net.hostConn || !net.hostConn.open) return;
-    if (DS.fx.running && performance.now() - net.lastHostSnapTime > 7000) {
-      DS.ui.showDisconnect('Host timed out.');
+    if (DS.fx.running && !DS.state.matchEnded && performance.now() - net.lastHostSnapTime > 7000) {
+      beginAutoReconnect('Host timed out.');
       return;
     }
+    if (!net.hostConn || !net.hostConn.open) return;
     const p = DS.state.players.find(pl => pl.id === net.localPlayerId);
     if (!p) return;
     const inp = DS.ui.getLocalInput(p);
     const act = { ...net.pendingActions };
-    net.pendingActions.reload = false; net.pendingActions.skill = false; net.pendingActions.swap = false;
+    net.pendingActions.reload = false; net.pendingActions.skill = false; net.pendingActions.dash = false; net.pendingActions.swap = false;
     net.pendingActions.overclock = false; net.pendingActions.candle = false; net.pendingActions.ping = false; net.pendingActions.nade = false;
 
     safeSend(net.hostConn, {
@@ -477,11 +707,12 @@ window.DS = window.DS || {};
   }
 
   function reconnect() {
-    if (net.lastRoomCode) joinRoom(net.lastRoomCode, DS.ui.selectedClass);
+    manualReconnectNow();
   }
 
   DS.net = Object.assign(net, {
     cleanup, pruneTimedOutClients, hostLobby, joinRoom, changeClass,
-    cycleMap, setDifficulty, deploySquad, queueAction, sendSnapshot, sendInput, reconnect
+    cycleMap, setDifficulty, deploySquad, queueAction, sendSnapshot, sendInput,
+    broadcastMatchEnd, reconnect, manualReconnectNow, beginAutoReconnect
   });
 })();
