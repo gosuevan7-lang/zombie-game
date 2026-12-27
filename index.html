@@ -40,6 +40,13 @@
 <body>
   <div id="game-wrap">
     <canvas id="game" width="320" height="180"></canvas>
+    <div id="low-hp-vignette" class="hidden"></div>
+    <div id="wave-fanfare" class="hidden">
+      <div class="fanfare-inner">
+        <span class="fanfare-kicker">SECTOR CLEAR</span>
+        <b id="fanfare-title">WAVE 01 CLEARED</b>
+      </div>
+    </div>
   </div>
 
   <!-- Portrait Rotate Overlay -->
@@ -59,7 +66,23 @@
     </div>
   </div>
 
-  <!-- A. MAIN MENU SCREEN -->
+  <!-- Toggleable DEV Testing Drawer (Tap version tag 5x or set DS.DEV_MODE = true) -->
+  <aside id="dev-drawer" class="tac-panel hidden">
+    <div class="dev-head">
+      <span>⚙ DEV TEST TOOLS</span>
+      <button class="btn sm-btn" id="btn-dev-close">✕</button>
+    </div>
+    <div class="dev-grid">
+      <button class="btn sm-btn primary" id="btn-dev-cr">+50,000 CR</button>
+      <button class="btn sm-btn cyan-btn" id="btn-dev-lv60">ASSAULT LV. 60</button>
+      <button class="btn sm-btn" id="btn-dev-coins">+$5,000 COINS</button>
+      <button class="btn sm-btn" id="btn-dev-skip">SKIP WAVE</button>
+      <button class="btn sm-btn" id="btn-dev-draft">PERK DRAFT</button>
+      <button class="btn sm-btn" id="btn-dev-god">GOD MODE: OFF</button>
+    </div>
+  </aside>
+
+  <!-- A. MAIN MENU SCREEN (Clean 4-Button Tactical Showcase) -->
   <section id="scr-menu" class="screen">
     <div class="menu-top">
       <div class="menu-left-col">
@@ -68,9 +91,8 @@
         <div class="title-rule"></div>
         <nav class="nav-stack">
           <button class="btn primary" id="btn-menu-play">▶ PLAY</button>
-          <button class="btn cyan-btn" id="btn-menu-skills">★ SKILL TREE</button>
-          <button class="btn" id="btn-menu-lab">⚗ UPGRADE LAB</button>
-          <button class="btn" id="btn-menu-armory">❖ ARMORY</button>
+          <button class="btn cyan-btn" id="btn-menu-armory">❖ ARMORY &amp; CLASS</button>
+          <button class="btn" id="btn-menu-manual">📖 FIELD MANUAL</button>
           <button class="btn" id="btn-menu-settings">⚙ SETTINGS</button>
         </nav>
       </div>
@@ -79,9 +101,9 @@
           <label for="callsign-input">CALLSIGN</label>
           <input id="callsign-input" class="code-input small-input" type="text" maxlength="12" placeholder="SOLDIER-1" />
         </div>
+        <div class="menu-cr-pill" id="menu-cr-pill">0 CR</div>
         <button class="icon-btn" id="btn-menu-fs" title="Toggle Fullscreen">⛶</button>
         <button class="icon-btn" id="btn-menu-audio" title="Toggle Audio">🔊</button>
-        <button class="icon-btn" id="btn-menu-help" title="Controls & Help">?</button>
       </div>
     </div>
     <div class="menu-bottom">
@@ -90,222 +112,190 @@
         <div class="rank-meta">
           <b id="menu-callsign-badge">SOLDIER-1 // ASSAULT LV. 1</b>
           <div class="menu-xp-track"><div class="menu-xp-fill" id="menu-xp-bar"></div></div>
-          <span class="gold-txt" id="menu-best-wave">BEST: 0W</span> • <span class="cyan-txt" id="menu-credits">0 CR</span> • <span class="amber-txt" id="menu-sp-lbl">SP: 1</span>
+          <span class="gold-txt" id="menu-best-wave">BEST: 0W</span> • <span class="cyan-txt" id="menu-promo-status">ASSAULT</span> • <span class="amber-txt" id="menu-sp-lbl">SP: 1</span>
         </div>
       </div>
-      <div class="build-tag">SIEGE ENGINEER • GLOBAL LAB • PERK DRAFT</div>
+      <button class="build-tag" id="btn-version-tag" title="Version">V3.0 // TACTICAL SHOWCASE</button>
     </div>
   </section>
 
-  <!-- B1. PLAY SUB-MENU -->
+  <!-- B. UNIFIED 2-COLUMN PLAY DEPLOYMENT LOBBY -->
   <section id="scr-play" class="screen hidden">
-    <div class="tac-panel modal-wide">
-      <div class="sub-header">
-        <div class="sub-title">DEPLOYMENT MODE <span>SELECT OPERATION</span></div>
-        <span class="coins-badge" id="play-meta-badge">ASSAULT LV. 1 • 0 CR</span>
+    <div class="tac-panel modal-wide play-modal">
+      <div class="sub-header play-top-head">
+        <div class="play-mode-tabs" id="play-mode-tabs">
+          <button class="btn sm-btn active" data-pmode="solo">SOLO DEPLOY</button>
+          <button class="btn sm-btn" data-pmode="host">HOST CO-OP</button>
+          <button class="btn sm-btn" data-pmode="join">JOIN CODE</button>
+        </div>
+        <div class="play-meta-strip">
+          <span class="ping-pill" id="lobby-ping-badge">PING: LOCAL</span>
+          <span class="coins-badge" id="play-meta-badge">0 CR</span>
+        </div>
       </div>
+
+      <!-- Contextual Room Bar for Host / Join modes -->
+      <div class="coop-bar hidden" id="play-coop-bar">
+        <div id="coop-host-box" class="coop-row hidden">
+          <span class="mini-lbl">ROOM CODE:</span>
+          <b class="room-code-txt" id="lobby-room-code">------</b>
+          <button class="btn sm-btn cyan-btn" id="btn-copy-code">COPY</button>
+          <span class="status-note" id="lobby-msg">1 / 4 Ready</span>
+        </div>
+        <div id="coop-join-box" class="coop-row hidden">
+          <span class="mini-lbl">ENTER CODE:</span>
+          <input type="text" id="inp-join-code" class="code-input join-inline-input" maxlength="6" placeholder="SEC849" />
+          <button class="btn sm-btn cyan-btn" id="btn-mode-join">CONNECT</button>
+          <span class="status-note" id="net-status"></span>
+        </div>
+      </div>
+
       <div class="modal-scroll">
-        <div class="mode-grid">
-          <div class="mode-card">
-            <div>
-              <h3>SOLO</h3>
-              <p>Drop solo across Normal (20W), Hard (50W), or Insane (100W) with 4 military classes.</p>
+        <div class="deploy-grid">
+          <!-- Left Column: Live Aerial Map Preview, Map Cards, Difficulty Pills -->
+          <div class="deploy-col">
+            <div class="col-head-row">
+              <span class="kicker">OPERATION MAP</span>
+              <span class="mini-lbl cyan-txt" id="lobby-map-lock">SELECT SECTOR</span>
             </div>
-            <button class="btn primary" id="btn-mode-solo">CONFIGURE SOLO</button>
+            <div class="map-thumb-box">
+              <canvas id="play-map-preview" width="220" height="128"></canvas>
+              <div class="map-thumb-overlay">
+                <b id="play-map-title">RUINED CITY 3F</b>
+                <span id="play-map-meta">3 FLOORS • SKYBRIDGE • W11+ RAIN</span>
+              </div>
+            </div>
+            <div id="play-map-list" class="map-card-list"></div>
+            <div class="diff-bar-wrap">
+              <div class="diff-head-row">
+                <span class="kicker" style="margin:0;">DIFFICULTY</span>
+                <span class="mini-lbl cyan-txt" id="lobby-diff-lock">NORMAL / HARD / INSANE</span>
+              </div>
+              <div class="diff-pills" id="play-diff-pills"></div>
+            </div>
           </div>
-          <div class="mode-card">
-            <div>
-              <h3>HOST CO-OP</h3>
-              <p>Generate a 6-character PeerJS room code and host up to 4 players in real-time co-op.</p>
+
+          <!-- Right Column: Class Cards with 48x48 Pixel Portraits + 4P Squad Roster -->
+          <div class="deploy-col">
+            <div class="col-head-row">
+              <span class="kicker">SELECT CLASS</span>
+              <span class="mini-lbl gold-txt" id="play-class-role-tag">SIEGE ENGINEER</span>
             </div>
-            <button class="btn cyan-btn" id="btn-mode-host">CREATE 4P LOBBY</button>
-          </div>
-          <div class="mode-card">
-            <div>
-              <h3>JOIN WITH CODE</h3>
-              <p>Enter a squad leader’s 6-character room code to join a lobby or rejoin an active match.</p>
-            </div>
-            <div class="join-stack">
-              <input type="text" id="inp-join-code" class="code-input" maxlength="6" placeholder="SEC849" />
-              <button class="btn cyan-btn" id="btn-mode-join">CONNECT</button>
-              <div id="net-status" class="status-note"></div>
+            <div id="play-class-grid" class="class-card-grid"></div>
+            <div class="roster-wrap">
+              <div class="col-head-row">
+                <span class="kicker" style="margin:0;">SQUAD ROSTER (4P)</span>
+                <span class="mini-lbl" id="roster-count-lbl">1 / 4</span>
+              </div>
+              <div class="squad-grid" id="lobby-squad-grid"></div>
             </div>
           </div>
         </div>
       </div>
-      <div class="modal-footer">
+
+      <div class="modal-footer pinned-footer">
         <button class="btn" id="btn-play-back">← BACK</button>
+        <button class="btn primary lg-btn" id="btn-play-deploy">DEPLOY / START MATCH</button>
       </div>
     </div>
   </section>
 
-  <!-- B2. SOLO SETUP -->
-  <section id="scr-solo" class="screen hidden">
-    <div class="tac-panel modal-wide">
-      <div class="sub-header">
-        <div class="sub-title">SOLO DEPLOY <span>DIFFICULTY, MAP &amp; CLASS</span></div>
-        <span class="coins-badge" id="solo-meta-badge">ASSAULT LV. 1 • 0 CR</span>
-      </div>
-      <div class="modal-scroll">
-        <div class="diff-bar-wrap">
-          <div class="kicker">DIFFICULTY MODE</div>
-          <div class="diff-pills" id="solo-diff-pills"></div>
-        </div>
-        <div class="solo-grid">
-          <div>
-            <div class="kicker">SELECT MAP</div>
-            <div id="solo-map-list" class="sel-list"></div>
-          </div>
-          <div>
-            <div class="kicker">SELECT CLASS</div>
-            <div id="solo-class-list" class="sel-list"></div>
-          </div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn" id="btn-solo-back">← BACK</button>
-        <button class="btn primary lg-btn" id="btn-solo-deploy">DEPLOY / START</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- B3. 4-PLAYER CO-OP LOBBY -->
-  <section id="scr-lobby" class="screen hidden">
-    <div class="tac-panel modal-wide">
-      <div class="sub-header">
-        <div class="sub-title">4P CO-OP LOBBY <span id="lobby-role-tag">HOSTING</span></div>
-        <span class="coins-badge" id="lobby-meta-badge">ASSAULT LV. 1 • 0 CR</span>
-      </div>
-      <div class="modal-scroll">
-        <div class="lobby-top">
-          <div class="room-bar">
-            <div>
-              <div class="mini-lbl">SHARE ROOM CODE</div>
-              <div class="room-code-txt" id="lobby-room-code">------</div>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">
-              <button class="btn sm-btn" id="btn-copy-code">COPY</button>
-              <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
-            </div>
-          </div>
-          <div class="map-preview-card">
-            <button class="icon-btn" id="btn-map-prev">◀</button>
-            <div class="map-meta">
-              <div class="mini-lbl cyan-txt" id="lobby-map-lock">HOST MAP CONTROL</div>
-              <div class="map-nm" id="lobby-map-name">RUINED CITY 3F</div>
-              <div class="map-ds" id="lobby-map-desc">3-Story Compound • Skybridge • W11+ Rain</div>
-            </div>
-            <button class="icon-btn" id="btn-map-next">▶</button>
-          </div>
-        </div>
-        <div class="diff-bar-wrap">
-          <div class="diff-head-row">
-            <span class="mini-lbl">OPERATION DIFFICULTY</span>
-            <span class="mini-lbl cyan-txt" id="lobby-diff-lock">HOST DIFFICULTY CONTROL</span>
-          </div>
-          <div class="diff-pills" id="lobby-diff-pills"></div>
-        </div>
-        <div class="squad-grid" id="lobby-squad-grid"></div>
-        <div class="lobby-class-wrap">
-          <div class="mini-lbl">YOUR CLASS</div>
-          <div class="class-pills" id="lobby-class-pills"></div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn" id="btn-lobby-leave">← LEAVE</button>
-        <button class="btn primary lg-btn" id="btn-lobby-deploy">DEPLOY / START</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- C1. LV. 60 ASSAULT -> SIEGE ENGINEER SKILL TREE -->
-  <section id="scr-skills" class="screen hidden">
-    <div class="tac-panel modal-wide">
-      <div class="sub-header">
-        <div>
-          <div class="sub-title">★ ASSAULT SKILL TREE <span id="skill-promo-tag">SIEGE ENGINEER</span></div>
-          <div class="mini-lbl" id="skill-lv-lbl">LV. 1 / 60 • 0 / 120 XP</div>
-        </div>
-        <span class="coins-badge lg-coin" id="skill-sp-lbl">1 SP</span>
-      </div>
-      <div class="modal-scroll">
-        <div class="skill-xp-bar"><div class="skill-xp-fill" id="skill-xp-fill"></div></div>
-        <div class="skill-tier-lbl">BASE CLASS — ASSAULT (15 PTS MAX)</div>
-        <div class="skill-grid" id="skill-grid-base"></div>
-        <div class="skill-tier-lbl gold-txt">PROMOTION &amp; ULTIMATE — SIEGE ENGINEER (22 PTS)</div>
-        <div class="skill-grid" id="skill-grid-promo"></div>
-        <div class="skill-tier-lbl cyan-txt">TITAN MECH SUB-UPGRADES (23 PTS)</div>
-        <div class="skill-grid skill-grid-3" id="skill-grid-mech"></div>
-      </div>
-      <div class="modal-footer pinned-footer">
-        <button class="btn" id="btn-skill-respec">↻ RESPEC (FREE)</button>
-        <button class="btn primary" id="btn-skills-close">← CLOSE</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- C2. GLOBAL UPGRADE LAB (6 ACCOUNT-WIDE UPGRADES) -->
-  <section id="scr-lab" class="screen hidden">
-    <div class="tac-panel modal-wide">
-      <div class="sub-header">
-        <div>
-          <div class="sub-title">⚗ GLOBAL UPGRADE LAB <span>ACCOUNT-WIDE</span></div>
-          <div class="mini-lbl">LV. 1–5 • 500 → 1,200 → 2,500 → 5,000 → 10,000 CR</div>
-        </div>
-        <span class="coins-badge lg-coin" id="lab-credits-lbl">0 CR</span>
-      </div>
-      <div class="modal-scroll">
-        <div class="lab-grid" id="lab-grid"></div>
-      </div>
-      <div class="modal-footer pinned-footer">
-        <button class="btn primary" id="btn-lab-close">← CLOSE</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- C3. ARMORY SCREEN (CLASSES, WEAPON PREVIEW & FUSIONS) -->
+  <!-- C. ARMORY & CLASS HUB (3 Visual Tabs + Live Turntable) -->
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
-        <div class="sub-title">ARMORY &amp; INTEL <span>QUARTERMASTER</span></div>
+        <div class="sub-title">❖ ARMORY &amp; CLASS <span>COMMAND HUB</span></div>
         <span class="coins-badge lg-coin" id="armory-credits-lbl">0 CR</span>
       </div>
-      <div class="modal-scroll">
-        <div class="armory-mode-tabs">
-          <button class="btn active" id="armory-mode-classes">CLASSES &amp; SKILLS</button>
-          <button class="btn" id="armory-mode-weapons">WEAPONS &amp; FUSIONS</button>
-        </div>
+      <div class="modal-tabs" id="armory-tabs-bar">
+        <button class="btn sm-btn active" data-atab="class">CLASS &amp; SKILL TREE</button>
+        <button class="btn sm-btn" data-atab="weapons">WEAPONS &amp; ARSENAL</button>
+        <button class="btn sm-btn" data-atab="lab">GLOBAL LAB (CR)</button>
+      </div>
 
-        <div class="armory-cols" id="armory-view-classes">
-          <div class="armory-panel">
-            <div class="kicker">CLASS INTEL</div>
-            <div class="tab-row" id="armory-tabs"></div>
-            <div id="armory-class-body"></div>
-          </div>
-          <div class="armory-panel">
-            <div class="kicker">QUICK ACCESS</div>
-            <div class="quick-links">
-              <button class="btn cyan-btn" id="btn-armory-open-skills">★ OPEN ASSAULT SKILL TREE</button>
-              <button class="btn primary" id="btn-armory-open-lab">⚗ OPEN GLOBAL UPGRADE LAB</button>
+      <div class="modal-scroll" id="armory-scroll">
+        <!-- Tab 1: Class & Visual Connected RPG Skill Tree -->
+        <div id="armory-tab-class" class="armory-split">
+          <div class="armory-panel turntable-panel">
+            <div class="class-mini-tabs" id="armory-class-pills"></div>
+            <div class="turntable-wrap">
+              <canvas id="turntable-canvas" width="260" height="162"></canvas>
+              <div class="turntable-captions">
+                <span>SOLDIER</span>
+                <span>TURRET</span>
+                <span>SIEGE MECH</span>
+              </div>
             </div>
-            <div class="armory-note" id="armory-best-matrix"></div>
+            <div id="armory-class-stats" class="class-stats-box"></div>
+          </div>
+
+          <div class="armory-panel tree-panel">
+            <div class="tree-top-bar">
+              <div>
+                <div class="sub-title" style="font-size:12px;">ASSAULT <span id="skill-promo-tag" class="gold-txt">→ SIEGE ENGINEER</span></div>
+                <div class="mini-lbl" id="skill-lv-lbl">LV. 1 / 60 • 0 / 120 XP</div>
+              </div>
+              <span class="sp-badge" id="skill-sp-lbl">1 SP</span>
+            </div>
+            <div class="skill-xp-bar"><div class="skill-xp-fill" id="skill-xp-fill"></div></div>
+            <div class="rpg-tree-stage" id="rpg-tree-stage">
+              <svg id="rpg-tree-svg" class="rpg-tree-svg"></svg>
+              <div class="rpg-tree-row" id="rpg-row-1"></div>
+              <div class="rpg-tree-row single" id="rpg-row-2"></div>
+              <div class="rpg-tree-row single" id="rpg-row-3"></div>
+              <div class="rpg-tree-row tri" id="rpg-row-4"></div>
+            </div>
           </div>
         </div>
 
-        <div class="armory-cols hidden" id="armory-view-weapons">
-          <div class="armory-panel">
-            <div class="kicker">WEAPON PREVIEW // ARSENAL SPECS</div>
-            <div id="armory-wep-detail" class="wep-preview-card"></div>
-            <div id="armory-wep-list" class="wep-browser"></div>
+        <!-- Tab 2: Weapons & Arsenal Visual Grid -->
+        <div id="armory-tab-weapons" class="hidden">
+          <div class="filter-pills" id="wep-filter-pills">
+            <button class="btn sm-btn active" data-wflt="all">ALL</button>
+            <button class="btn sm-btn" data-wflt="std">STANDARD</button>
+            <button class="btn sm-btn" data-wflt="crate">CRATE</button>
+            <button class="btn sm-btn" data-wflt="mythic">MYTHIC</button>
           </div>
-          <div class="armory-panel">
-            <div class="kicker">MYTHIC EVOLUTIONS // LV.3 FUSIONS</div>
-            <div class="blueprint-grid" id="armory-blueprints"></div>
-          </div>
+          <div class="arsenal-grid" id="arsenal-grid"></div>
+        </div>
+
+        <!-- Tab 3: Global Lab (Credits) -->
+        <div id="armory-tab-lab" class="hidden">
+          <div class="mini-lbl" style="text-align:center;color:var(--cyan);">ACCOUNT-WIDE PERMANENT UPGRADES • LV. 1–5 (500 → 1,200 → 2,500 → 5,000 → 10,000 CR)</div>
+          <div class="lab-grid" id="lab-grid"></div>
         </div>
       </div>
+
       <div class="modal-footer pinned-footer">
-        <button class="btn" id="btn-armory-back">← BACK</button>
+        <button class="btn hidden" id="btn-skill-respec">↻ RESPEC (FREE)</button>
+        <button class="btn primary" id="btn-armory-back">← BACK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- D. FIELD MANUAL VISUAL ENCYCLOPEDIA (4 Tabs, Zero Walls of Text) -->
+  <section id="scr-manual" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div class="sub-title">📖 FIELD MANUAL <span>VISUAL INTEL</span></div>
+        <span class="mini-lbl cyan-txt">NO-TEXT QUICK REFERENCE</span>
+      </div>
+      <div class="modal-tabs four" id="manual-tabs-bar">
+        <button class="btn sm-btn active" data-mtab="evolutions">GUN EVOLUTIONS</button>
+        <button class="btn sm-btn" data-mtab="perks">PERK CARDS</button>
+        <button class="btn sm-btn" data-mtab="bestiary">ZOMBIE &amp; BOSS</button>
+        <button class="btn sm-btn" data-mtab="mechanics">MECHANICS</button>
+      </div>
+
+      <div class="modal-scroll" id="manual-scroll">
+        <div id="manual-tab-evolutions" class="evo-grid"></div>
+        <div id="manual-tab-perks" class="perk-gallery hidden"></div>
+        <div id="manual-tab-bestiary" class="bestiary-grid hidden"></div>
+        <div id="manual-tab-mechanics" class="mechanics-grid hidden"></div>
+      </div>
+
+      <div class="modal-footer pinned-footer">
+        <button class="btn primary" id="btn-manual-back">← BACK</button>
       </div>
     </div>
   </section>
@@ -373,26 +363,6 @@
       <div class="modal-footer pinned-footer">
         <button class="btn hidden" id="btn-leave-match">LEAVE MATCH</button>
         <button class="btn primary" id="btn-settings-close">CLOSE / RESUME</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- CONTROLS / HELP MODAL -->
-  <section id="scr-help" class="screen hidden">
-    <div class="tac-panel modal-card">
-      <div class="sub-header">
-        <div class="sub-title">FIELD CONTROLS</div>
-      </div>
-      <div class="modal-scroll">
-        <div class="help-body">
-          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • <b>Space/Shift Dash (3s CD)</b> • Scroll/Q/1-2 Swap • R Reload • E Skill 1 (or Overclock) • <b>F Skill 2: Fuse Turrets</b> • G Frag • C Candle • P Ping • ESC Pause</p>
-          <p><b>Phone:</b> Left drag to move; right drag to aim/fire! Use <b>&lt; / &gt;</b> arrows to swap guns, <b>tap the Weapon Card to reload</b>, and tap <b>DASH, SKILL 1, FUSE (Skill 2), or FRAG</b>.</p>
-          <p><b>Siege Engineer Fusion:</b> Place 2 Normal Turrets within 90px → press <b>F / FUSE</b> to build a <b>Mk. II Twin-Rail Turret</b> (1 slot). Place 2 Mk. II Turrets within 100px + $400 → fuse into a <b>Titan Siege Mech</b> (2 slots)!</p>
-          <p><b>Gold Chests &amp; Perk Draft:</b> Stand inside rare glowing Gold Chests to capture massive wave-scaled cash. Every 3rd wave (every 5th after W30), draft 1 of 3 tactical combat perks!</p>
-        </div>
-      </div>
-      <div class="modal-footer pinned-footer">
-        <button class="btn primary" id="btn-help-back">← BACK</button>
       </div>
     </div>
   </section>
@@ -487,6 +457,7 @@
           <span class="wave-lbl" id="hud-wave">WAVE 1/20</span>
           <span class="zrem-lbl" id="hud-zrem">Z: 0</span>
           <span class="combo-pill hidden" id="hud-combo">x2</span>
+          <span class="hud-ping-txt hidden" id="hud-ping">0ms</span>
         </div>
         <div id="hud-perks-strip"></div>
         <div id="ping-toast" class="hidden"></div>
