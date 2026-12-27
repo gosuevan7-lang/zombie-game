@@ -16,7 +16,7 @@
     <canvas id="game" width="320" height="180"></canvas>
   </div>
 
-  <!-- Portrait Rotate Overlay (With Escape Hatch Button!) -->
+  <!-- Portrait Rotate Overlay -->
   <div id="rotate-overlay" class="hidden">
     <div class="rot-icon">📱</div>
     <h2>ROTATE PHONE HORIZONTALLY</h2>
@@ -52,10 +52,10 @@
         <div class="rank-emblem">SGT</div>
         <div class="rank-meta">
           <b id="menu-callsign-badge">SOLDIER-1 // VANGUARD</b>
-          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0 / 20</span> • 4P CO-OP
+          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0</span> • <span class="cyan-txt" id="menu-credits">0 CR</span> • 4P CO-OP
         </div>
       </div>
-      <div class="build-tag">3 MAPS • 8 CRATES • 4 BOSSES</div>
+      <div class="build-tag">20/50/100W • MYTHIC FUSIONS • APEX BOSSES</div>
     </div>
   </section>
 
@@ -70,7 +70,7 @@
           <div class="mode-card">
             <div>
               <h3>SOLO</h3>
-              <p>Drop solo across 3 multi-floor tactical maps with all 4 classes and 20 escalating waves.</p>
+              <p>Drop solo across Normal (20W), Hard (50W), or Insane (100W) with 4 military classes.</p>
             </div>
             <button class="btn primary" id="btn-mode-solo">CONFIGURE SOLO</button>
           </div>
@@ -104,9 +104,13 @@
   <section id="scr-solo" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
-        <div class="sub-title">SOLO DEPLOY <span>MAP &amp; CLASS</span></div>
+        <div class="sub-title">SOLO DEPLOY <span>DIFFICULTY, MAP &amp; CLASS</span></div>
       </div>
       <div class="modal-scroll">
+        <div class="diff-bar-wrap">
+          <div class="kicker">DIFFICULTY MODE</div>
+          <div class="diff-pills" id="solo-diff-pills"></div>
+        </div>
         <div class="solo-grid">
           <div>
             <div class="kicker">SELECT MAP</div>
@@ -151,6 +155,13 @@
             <button class="icon-btn" id="btn-map-next">▶</button>
           </div>
         </div>
+        <div class="diff-bar-wrap">
+          <div class="diff-head-row">
+            <span class="mini-lbl">OPERATION DIFFICULTY</span>
+            <span class="mini-lbl cyan-txt" id="lobby-diff-lock">HOST DIFFICULTY CONTROL</span>
+          </div>
+          <div class="diff-pills" id="lobby-diff-pills"></div>
+        </div>
         <div class="squad-grid" id="lobby-squad-grid"></div>
         <div class="lobby-class-wrap">
           <div class="mini-lbl">YOUR CLASS</div>
@@ -164,21 +175,39 @@
     </div>
   </section>
 
-  <!-- C. ARMORY SCREEN -->
+  <!-- C. ARMORY SCREEN (CLASSES, PERKS, WEAPON PREVIEW & FUSIONS) -->
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">ARMORY &amp; INTEL <span>QUARTERMASTER</span></div>
+        <span class="coins-badge lg-coin" id="armory-credits-lbl">0 CR</span>
       </div>
       <div class="modal-scroll">
-        <div class="armory-cols">
+        <div class="armory-mode-tabs">
+          <button class="btn active" id="armory-mode-classes">CLASSES &amp; PERKS</button>
+          <button class="btn" id="armory-mode-weapons">WEAPONS &amp; FUSIONS</button>
+        </div>
+
+        <div class="armory-cols" id="armory-view-classes">
           <div class="armory-panel">
             <div class="kicker">CLASS INTEL</div>
             <div class="tab-row" id="armory-tabs"></div>
             <div id="armory-class-body"></div>
           </div>
           <div class="armory-panel">
-            <div class="kicker">FUTURE UPDATES // ARSENAL</div>
+            <div class="kicker">CAREER PERKS // PERMANENT UPGRADES</div>
+            <div class="perk-list" id="armory-perks-list"></div>
+          </div>
+        </div>
+
+        <div class="armory-cols hidden" id="armory-view-weapons">
+          <div class="armory-panel">
+            <div class="kicker">WEAPON PREVIEW // ARSENAL SPECS</div>
+            <div id="armory-wep-detail" class="wep-preview-card"></div>
+            <div id="armory-wep-list" class="wep-browser"></div>
+          </div>
+          <div class="armory-panel">
+            <div class="kicker">MYTHIC EVOLUTIONS // LV.3 FUSIONS</div>
             <div class="blueprint-grid" id="armory-blueprints"></div>
           </div>
         </div>
@@ -244,10 +273,10 @@
       </div>
       <div class="modal-scroll">
         <div class="help-body">
-          <p><b>PC:</b> WASD / Arrows Move • Mouse Aim • Left-Click Shoot • Scroll / Q / 1-2 Swap Gun • R Reload • E Skill (or Overclock at Station) • G Frag Grenade • C Place Candle • P Ping Squad • ESC Settings/Pause</p>
-          <p><b>Phone:</b> Touch &amp; drag anywhere on the <b>left 45%</b> of the screen to move; touch &amp; drag anywhere on the <b>right 55%</b> to aim &amp; auto-fire immediately! Tap compact buttons for Reload, Swap, Frag, and Skill.</p>
-          <p><b>Overclock Station:</b> Spend shared zombie coins ($10/$40/$200) to boost <b>Damage</b>, <b>Fire Rate</b>, and <b>+20% Mag Size per tier</b> (with instant mag refill!).</p>
-          <p><b>Maps &amp; Bosses:</b> 3 Maps (Ruined City 3F, Blackout Bunker, Overgrown Perimeter Outpost). Multi-phase enraged Bosses spawn on Waves 5, 10, 15, and 20!</p>
+          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • Scroll/Q/1-2 Swap • R Reload • E Skill (or Overclock) • G Frag • C Candle • P Ping • ESC Pause</p>
+          <p><b>Phone:</b> Touch &amp; drag left 45% to move; right 55% to aim &amp; auto-fire! Tap compact buttons for Reload, Swap, Frag, and Skill.</p>
+          <p><b>Overclock &amp; Dual-Gun Evolution:</b> Upgrade guns to Tier 3 (+DMG, +ROF, +20% Mag/tier). With two compatible Tier 3 guns, tap <b>FUSE EVOLVED WEAPON</b> to forge a Mythic Gun!</p>
+          <p><b>Career Perks &amp; Crates:</b> Earn Career Credits (CR) every run to buy permanent Armory Perks. Shoot wooden supply crates (or let bosses smash them!) for bonus cash, medkits, or bunker candles.</p>
         </div>
       </div>
       <div class="modal-footer">
@@ -256,7 +285,7 @@
     </div>
   </section>
 
-  <!-- WEAPON OVERCLOCK MODAL -->
+  <!-- WEAPON OVERCLOCK & MYTHIC FUSION MODAL -->
   <section id="scr-overclock" class="screen hidden">
     <div class="tac-panel modal-card">
       <div class="sub-header">
@@ -269,6 +298,7 @@
       <div class="modal-scroll">
         <div class="oc-tiers" id="oc-tiers-grid"></div>
         <div class="oc-mag-preview" id="oc-mag-preview"></div>
+        <button class="btn mythic-btn hidden" id="btn-oc-fuse">✦ FUSE EVOLVED WEAPON</button>
       </div>
       <div class="modal-footer">
         <button class="btn" id="btn-oc-close">CLOSE [ESC]</button>
@@ -291,7 +321,7 @@
     </div>
   </section>
 
-  <!-- END SCREEN (GAME OVER / VICTORY) -->
+  <!-- END SCREEN -->
   <section id="scr-end" class="screen hidden">
     <div class="tac-panel modal-card center-card" style="max-width:540px;">
       <div class="sub-header" style="justify-content:center;flex-direction:column;gap:2px;">
@@ -304,6 +334,7 @@
           <div class="stat-box"><b id="go-kills">0</b><small>KILLS</small></div>
           <div class="stat-box"><b id="go-time">0:00</b><small>TIME</small></div>
         </div>
+        <div id="end-credits-earned" class="credits-earned-pill">+0 CR EARNED</div>
         <table class="score-table">
           <thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead>
           <tbody id="end-scoreboard"></tbody>
@@ -317,6 +348,15 @@
 
   <!-- IN-GAME HUD -->
   <div id="hud" class="hidden">
+    <div id="boss-hud" class="hidden">
+      <div class="boss-title">
+        <span id="boss-name">THE BRUTE</span>
+        <span id="boss-phase">PHASE 1</span>
+        <span id="boss-hp-txt">0 / 0</span>
+      </div>
+      <div class="boss-bar-bg"><div class="boss-bar-fill" id="boss-hp-fill"></div></div>
+    </div>
+
     <div class="hud-top">
       <div>
         <div class="tac-panel hud-vitals">
@@ -340,10 +380,6 @@
           <span class="wave-lbl" id="hud-wave">WAVE 1/20</span>
           <span class="zrem-lbl" id="hud-zrem">Z: 0</span>
           <span class="combo-pill hidden" id="hud-combo">x2</span>
-        </div>
-        <div id="boss-hud" class="hidden">
-          <div class="boss-title"><span id="boss-name">THE BRUTE</span><span id="boss-hp-txt">0 / 0</span></div>
-          <div class="boss-bar-bg"><div class="boss-bar-fill" id="boss-hp-fill"></div></div>
         </div>
         <div id="ping-toast" class="hidden"></div>
       </div>
@@ -380,7 +416,7 @@
 
   <div id="wave-toast" class="hidden">WAVE 01 // INCOMING</div>
 
-  <!-- FLOATING MOBILE TOUCH STICKS & WELL-SPACED ACTION CLUSTER -->
+  <!-- FLOATING MOBILE TOUCH STICKS & ACTION CLUSTER -->
   <div id="controls-layer" class="hidden">
     <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
     <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
