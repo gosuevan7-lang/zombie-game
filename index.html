@@ -24,6 +24,15 @@
     <button class="btn primary" id="btn-play-portrait">PLAY IN PORTRAIT ANYWAY</button>
   </div>
 
+  <!-- Non-Blocking Mid-Match Reconnect Banner -->
+  <div id="reconnect-banner" class="hidden">
+    <span id="reconnect-banner-txt">CONNECTION LOST — RECONNECTING... (1/5)</span>
+    <div class="recon-actions">
+      <button class="btn sm-btn cyan-btn" id="btn-recon-now">RECONNECT NOW</button>
+      <button class="btn sm-btn" id="btn-recon-leave">LEAVE</button>
+    </div>
+  </div>
+
   <!-- A. MAIN MENU SCREEN -->
   <section id="scr-menu" class="screen">
     <div class="menu-top">
@@ -84,7 +93,7 @@
           <div class="mode-card">
             <div>
               <h3>JOIN WITH CODE</h3>
-              <p>Enter a squad leader’s 6-character room code to join their active lobby.</p>
+              <p>Enter a squad leader’s 6-character room code to join a lobby or rejoin an active match.</p>
             </div>
             <div class="join-stack">
               <input type="text" id="inp-join-code" class="code-input" maxlength="6" placeholder="SEC849" />
@@ -175,7 +184,7 @@
     </div>
   </section>
 
-  <!-- C. ARMORY SCREEN (CLASSES, PERKS, WEAPON PREVIEW & FUSIONS) -->
+  <!-- C. ARMORY SCREEN -->
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
@@ -273,10 +282,10 @@
       </div>
       <div class="modal-scroll">
         <div class="help-body">
-          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • Scroll/Q/1-2 Swap • R Reload • E Skill (or Overclock) • G Frag • C Candle • P Ping • ESC Pause</p>
-          <p><b>Phone:</b> Touch &amp; drag left 45% to move; right 55% to aim &amp; auto-fire! Tap compact buttons for Reload, Swap, Frag, and Skill.</p>
+          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • <b>Space/Shift Dash (3s CD)</b> • Scroll/Q/1-2 Swap • R Reload • E Skill (or Overclock) • G Frag • C Candle • P Ping • ESC Pause</p>
+          <p><b>Phone:</b> Left drag to move; right drag to aim/fire! Use <b>&lt; / &gt;</b> arrows to swap guns, <b>tap the Weapon Card to reload</b>, and tap <b>DASH, SKILL, or FRAG</b> on the right cluster.</p>
           <p><b>Overclock &amp; Dual-Gun Evolution:</b> Upgrade guns to Tier 3 (+DMG, +ROF, +20% Mag/tier). With two compatible Tier 3 guns, tap <b>FUSE EVOLVED WEAPON</b> to forge a Mythic Gun!</p>
-          <p><b>Career Perks &amp; Crates:</b> Earn Career Credits (CR) every run to buy permanent Armory Perks. Shoot wooden supply crates (or let bosses smash them!) for bonus cash, medkits, or bunker candles.</p>
+          <p><b>Gold Supply Chests &amp; Revive:</b> Rare glowing Gold Chests drop massive cash payouts. Standing inside a downed teammate’s ring pauses their 30s bleed-out timer until revived!</p>
         </div>
       </div>
       <div class="modal-footer">
@@ -348,15 +357,6 @@
 
   <!-- IN-GAME HUD -->
   <div id="hud" class="hidden">
-    <div id="boss-hud" class="hidden">
-      <div class="boss-title">
-        <span id="boss-name">THE BRUTE</span>
-        <span id="boss-phase">PHASE 1</span>
-        <span id="boss-hp-txt">0 / 0</span>
-      </div>
-      <div class="boss-bar-bg"><div class="boss-bar-fill" id="boss-hp-fill"></div></div>
-    </div>
-
     <div class="hud-top">
       <div>
         <div class="tac-panel hud-vitals">
@@ -390,40 +390,64 @@
       </div>
     </div>
 
+    <!-- Sleek Compact Floating Boss HP Bar (never pushes down top HUD) -->
+    <div id="boss-hud" class="hidden">
+      <div class="boss-title">
+        <span class="boss-name-wrap">
+          <span id="boss-name">THE BRUTE</span>
+          <span id="boss-apex-badge" class="apex-badge hidden">[APEX]</span>
+          <span id="boss-phase" class="boss-phase-tag">P1</span>
+        </span>
+        <span id="boss-hp-txt">0 / 0</span>
+      </div>
+      <div class="boss-bar-bg">
+        <div class="boss-bar-fill" id="boss-hp-fill"></div>
+        <div class="boss-phase-tick"></div>
+      </div>
+    </div>
+
     <div class="hud-bottom">
       <div class="hud-prompts">
         <button class="prompt-btn ping-btn" id="btn-ping-hud">📍 PING [P]</button>
         <button class="prompt-btn candle-btn hidden" id="btn-candle-hud">🕯️ CANDLE [C] (0)</button>
         <button class="prompt-btn oc-btn hidden" id="btn-overclock-hud">⚡ OVERCLOCK (E)</button>
       </div>
-      <div class="tac-panel weapon-bar">
-        <div class="wep-slot-ind">
-          <span id="hud-slot-1" class="active">1: M4A1</span>
-          <span id="hud-slot-2">2: PISTOL</span>
-        </div>
-        <div id="hud-wep-svg"></div>
-        <div class="wep-main-info">
-          <div class="wep-title-row">
-            <span id="hud-wep-name">RIA 20MM CARBINE</span>
-            <span class="fire-mode" id="hud-fire-mode">AUTO</span>
+
+      <!-- Integrated Weapon Control Widget: < [GUN + TAP TO RELOAD] > -->
+      <div class="weapon-widget">
+        <button class="wep-arrow-btn" id="btn-wep-prev" aria-label="Previous Gun">&lt;</button>
+        <button class="tac-panel weapon-card-btn" id="btn-wep-reload" aria-label="Reload Weapon">
+          <div class="reload-fill-bg" id="hud-reload-bar"></div>
+          <div class="wep-card-inner">
+            <div class="wep-slot-ind">
+              <span id="hud-slot-1" class="active">1:M4A1</span>
+              <span id="hud-slot-2">2:HVM-9</span>
+            </div>
+            <div id="hud-wep-svg"></div>
+            <div class="wep-main-info">
+              <div class="wep-title-row">
+                <span id="hud-wep-name">RIA 20MM CARBINE</span>
+                <span class="fire-mode" id="hud-fire-mode">AUTO</span>
+              </div>
+              <div class="wep-sub-hint" id="hud-reload-hint">TAP TO RELOAD [R]</div>
+            </div>
+            <div class="ammo-readout"><b id="hud-ammo">30</b><span>/ ∞</span></div>
           </div>
-          <div class="reload-track"><div class="reload-prog" id="hud-reload-bar"></div></div>
-        </div>
-        <div class="ammo-readout"><b id="hud-ammo">30</b><span>/ ∞</span></div>
+        </button>
+        <button class="wep-arrow-btn" id="btn-wep-next" aria-label="Next Gun">&gt;</button>
       </div>
     </div>
   </div>
 
   <div id="wave-toast" class="hidden">WAVE 01 // INCOMING</div>
 
-  <!-- FLOATING MOBILE TOUCH STICKS & ACTION CLUSTER -->
+  <!-- FLOATING MOBILE TOUCH STICKS & CLEAN RIGHT-HAND CLUSTER -->
   <div id="controls-layer" class="hidden">
     <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
     <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
     <div class="action-btns desktop-row" id="action-btns">
+      <button class="act-btn dash-btn ready" id="btn-dash-hud"><div class="cd-overlay" id="dash-cd-overlay"></div><span>DASH</span><small id="dash-cd-txt">[SPC]</small></button>
       <button class="act-btn nade-btn" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span>FRAG<br/><b id="hud-nades">3</b></span><small>[G]</small></button>
-      <button class="act-btn swap-btn" id="btn-swap-hud"><span>SWAP<br/>GUN</span><small>[Q]</small></button>
-      <button class="act-btn reload-btn" id="btn-reload-hud"><span>RELOAD</span><small>[R]</small></button>
       <button class="act-btn shoot-btn hidden" id="btn-shoot-hud"><span>FIRE</span><small>HOLD</small></button>
       <button class="act-btn skill-btn ready" id="btn-skill-hud"><div class="cd-overlay" id="skill-cd-overlay"></div><span id="skill-btn-name">TURRET</span><small id="skill-cd-txt">[E]</small></button>
     </div>
