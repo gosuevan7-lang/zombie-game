@@ -25,7 +25,7 @@
       window.addEventListener('error', function (e) {
         if (e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) {
           var src = e.target.src || e.target.href || 'unknown file';
-          if (src.indexOf('unpkg.com') !== -1) return; // Offline PeerJS won't break Solo
+          if (src.indexOf('unpkg.com') !== -1) return;
           showBootErr('FAILED TO LOAD: ' + src);
         } else if (e.message) {
           showBootErr(e.message + ' (' + (e.filename || '?').split('/').pop() + ':' + (e.lineno || '?') + ')');
@@ -68,6 +68,8 @@
         <div class="title-rule"></div>
         <nav class="nav-stack">
           <button class="btn primary" id="btn-menu-play">▶ PLAY</button>
+          <button class="btn cyan-btn" id="btn-menu-skills">★ SKILL TREE</button>
+          <button class="btn" id="btn-menu-lab">⚗ UPGRADE LAB</button>
           <button class="btn" id="btn-menu-armory">❖ ARMORY</button>
           <button class="btn" id="btn-menu-settings">⚙ SETTINGS</button>
         </nav>
@@ -84,13 +86,14 @@
     </div>
     <div class="menu-bottom">
       <div class="tac-panel rank-badge">
-        <div class="rank-emblem">SGT</div>
+        <div class="rank-emblem" id="menu-lvl-emblem">L1</div>
         <div class="rank-meta">
-          <b id="menu-callsign-badge">SOLDIER-1 // VANGUARD</b>
-          <span class="gold-txt" id="menu-best-wave">BEST WAVE: 0</span> • <span class="cyan-txt" id="menu-credits">0 CR</span> • 4P CO-OP
+          <b id="menu-callsign-badge">SOLDIER-1 // ASSAULT LV. 1</b>
+          <div class="menu-xp-track"><div class="menu-xp-fill" id="menu-xp-bar"></div></div>
+          <span class="gold-txt" id="menu-best-wave">BEST: 0W</span> • <span class="cyan-txt" id="menu-credits">0 CR</span> • <span class="amber-txt" id="menu-sp-lbl">SP: 1</span>
         </div>
       </div>
-      <div class="build-tag">20/50/100W • MYTHIC FUSIONS • APEX BOSSES</div>
+      <div class="build-tag">SIEGE ENGINEER • GLOBAL LAB • PERK DRAFT</div>
     </div>
   </section>
 
@@ -99,6 +102,7 @@
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">DEPLOYMENT MODE <span>SELECT OPERATION</span></div>
+        <span class="coins-badge" id="play-meta-badge">ASSAULT LV. 1 • 0 CR</span>
       </div>
       <div class="modal-scroll">
         <div class="mode-grid">
@@ -140,6 +144,7 @@
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">SOLO DEPLOY <span>DIFFICULTY, MAP &amp; CLASS</span></div>
+        <span class="coins-badge" id="solo-meta-badge">ASSAULT LV. 1 • 0 CR</span>
       </div>
       <div class="modal-scroll">
         <div class="diff-bar-wrap">
@@ -169,7 +174,7 @@
     <div class="tac-panel modal-wide">
       <div class="sub-header">
         <div class="sub-title">4P CO-OP LOBBY <span id="lobby-role-tag">HOSTING</span></div>
-        <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
+        <span class="coins-badge" id="lobby-meta-badge">ASSAULT LV. 1 • 0 CR</span>
       </div>
       <div class="modal-scroll">
         <div class="lobby-top">
@@ -178,7 +183,10 @@
               <div class="mini-lbl">SHARE ROOM CODE</div>
               <div class="room-code-txt" id="lobby-room-code">------</div>
             </div>
-            <button class="btn sm-btn" id="btn-copy-code">COPY</button>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">
+              <button class="btn sm-btn" id="btn-copy-code">COPY</button>
+              <span id="lobby-msg" class="status-note">1 / 4 Ready</span>
+            </div>
           </div>
           <div class="map-preview-card">
             <button class="icon-btn" id="btn-map-prev">◀</button>
@@ -210,7 +218,52 @@
     </div>
   </section>
 
-  <!-- C. ARMORY SCREEN -->
+  <!-- C1. LV. 60 ASSAULT -> SIEGE ENGINEER SKILL TREE -->
+  <section id="scr-skills" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div>
+          <div class="sub-title">★ ASSAULT SKILL TREE <span id="skill-promo-tag">SIEGE ENGINEER</span></div>
+          <div class="mini-lbl" id="skill-lv-lbl">LV. 1 / 60 • 0 / 120 XP</div>
+        </div>
+        <span class="coins-badge lg-coin" id="skill-sp-lbl">1 SP</span>
+      </div>
+      <div class="modal-scroll">
+        <div class="skill-xp-bar"><div class="skill-xp-fill" id="skill-xp-fill"></div></div>
+        <div class="skill-tier-lbl">BASE CLASS — ASSAULT (15 PTS MAX)</div>
+        <div class="skill-grid" id="skill-grid-base"></div>
+        <div class="skill-tier-lbl gold-txt">PROMOTION &amp; ULTIMATE — SIEGE ENGINEER (22 PTS)</div>
+        <div class="skill-grid" id="skill-grid-promo"></div>
+        <div class="skill-tier-lbl cyan-txt">TITAN MECH SUB-UPGRADES (23 PTS)</div>
+        <div class="skill-grid skill-grid-3" id="skill-grid-mech"></div>
+      </div>
+      <div class="modal-footer pinned-footer">
+        <button class="btn" id="btn-skill-respec">↻ RESPEC (FREE)</button>
+        <button class="btn primary" id="btn-skills-close">← CLOSE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- C2. GLOBAL UPGRADE LAB (6 ACCOUNT-WIDE UPGRADES) -->
+  <section id="scr-lab" class="screen hidden">
+    <div class="tac-panel modal-wide">
+      <div class="sub-header">
+        <div>
+          <div class="sub-title">⚗ GLOBAL UPGRADE LAB <span>ACCOUNT-WIDE</span></div>
+          <div class="mini-lbl">LV. 1–5 • 500 → 1,200 → 2,500 → 5,000 → 10,000 CR</div>
+        </div>
+        <span class="coins-badge lg-coin" id="lab-credits-lbl">0 CR</span>
+      </div>
+      <div class="modal-scroll">
+        <div class="lab-grid" id="lab-grid"></div>
+      </div>
+      <div class="modal-footer pinned-footer">
+        <button class="btn primary" id="btn-lab-close">← CLOSE</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- C3. ARMORY SCREEN (CLASSES, WEAPON PREVIEW & FUSIONS) -->
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
@@ -219,7 +272,7 @@
       </div>
       <div class="modal-scroll">
         <div class="armory-mode-tabs">
-          <button class="btn active" id="armory-mode-classes">CLASSES &amp; PERKS</button>
+          <button class="btn active" id="armory-mode-classes">CLASSES &amp; SKILLS</button>
           <button class="btn" id="armory-mode-weapons">WEAPONS &amp; FUSIONS</button>
         </div>
 
@@ -230,8 +283,12 @@
             <div id="armory-class-body"></div>
           </div>
           <div class="armory-panel">
-            <div class="kicker">CAREER PERKS // PERMANENT UPGRADES</div>
-            <div class="perk-list" id="armory-perks-list"></div>
+            <div class="kicker">QUICK ACCESS</div>
+            <div class="quick-links">
+              <button class="btn cyan-btn" id="btn-armory-open-skills">★ OPEN ASSAULT SKILL TREE</button>
+              <button class="btn primary" id="btn-armory-open-lab">⚗ OPEN GLOBAL UPGRADE LAB</button>
+            </div>
+            <div class="armory-note" id="armory-best-matrix"></div>
           </div>
         </div>
 
@@ -247,8 +304,28 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn" id="btn-armory-back">← BACK</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- EVERY-3-WAVES TACTICAL PERK DRAFT OVERLAY -->
+  <section id="scr-draft" class="screen hidden">
+    <div class="tac-panel modal-wide draft-modal">
+      <div class="sub-header">
+        <div>
+          <div class="sub-title gold-txt">◆ TACTICAL PERK DRAFT <span id="draft-wave-lbl">WAVE 3 CLEAR</span></div>
+          <div class="mini-lbl">CHOOSE 1 COMBAT AUGMENT</div>
+        </div>
+        <span class="draft-timer-pill" id="draft-timer-lbl">15s</span>
+      </div>
+      <div class="draft-timer-track"><div class="draft-timer-fill" id="draft-timer-fill"></div></div>
+      <div class="modal-scroll">
+        <div class="draft-grid" id="draft-cards-grid"></div>
+      </div>
+      <div class="modal-footer pinned-footer">
+        <span class="mini-lbl" style="margin:auto;text-align:center;">AUTO-PICKS HIGHEST RARITY WHEN TIMER REACHES 0s</span>
       </div>
     </div>
   </section>
@@ -293,7 +370,7 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn hidden" id="btn-leave-match">LEAVE MATCH</button>
         <button class="btn primary" id="btn-settings-close">CLOSE / RESUME</button>
       </div>
@@ -308,13 +385,13 @@
       </div>
       <div class="modal-scroll">
         <div class="help-body">
-          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • <b>Space/Shift Dash (3s CD)</b> • Scroll/Q/1-2 Swap • R Reload • E Skill (or Overclock) • G Frag • C Candle • P Ping • ESC Pause</p>
-          <p><b>Phone:</b> Left drag to move; right drag to aim/fire! Use <b>&lt; / &gt;</b> arrows to swap guns, <b>tap the Weapon Card to reload</b>, and tap <b>DASH, SKILL, or FRAG</b> on the right cluster.</p>
-          <p><b>Overclock &amp; Dual-Gun Evolution:</b> Upgrade guns to Tier 3 (+DMG, +ROF, +20% Mag/tier). With two compatible Tier 3 guns, tap <b>FUSE EVOLVED WEAPON</b> to forge a Mythic Gun!</p>
-          <p><b>Gold Supply Chests &amp; Revive:</b> Rare glowing Gold Chests drop massive cash payouts. Standing inside a downed teammate’s ring pauses their 30s bleed-out timer until revived!</p>
+          <p><b>PC:</b> WASD Move • Mouse Aim/Shoot • <b>Space/Shift Dash (3s CD)</b> • Scroll/Q/1-2 Swap • R Reload • E Skill 1 (or Overclock) • <b>F Skill 2: Fuse Turrets</b> • G Frag • C Candle • P Ping • ESC Pause</p>
+          <p><b>Phone:</b> Left drag to move; right drag to aim/fire! Use <b>&lt; / &gt;</b> arrows to swap guns, <b>tap the Weapon Card to reload</b>, and tap <b>DASH, SKILL 1, FUSE (Skill 2), or FRAG</b>.</p>
+          <p><b>Siege Engineer Fusion:</b> Place 2 Normal Turrets within 90px → press <b>F / FUSE</b> to build a <b>Mk. II Twin-Rail Turret</b> (1 slot). Place 2 Mk. II Turrets within 100px + $400 → fuse into a <b>Titan Siege Mech</b> (2 slots)!</p>
+          <p><b>Gold Chests &amp; Perk Draft:</b> Stand inside rare glowing Gold Chests to capture massive wave-scaled cash. Every 3rd wave (every 5th after W30), draft 1 of 3 tactical combat perks!</p>
         </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn primary" id="btn-help-back">← BACK</button>
       </div>
     </div>
@@ -335,7 +412,7 @@
         <div class="oc-mag-preview" id="oc-mag-preview"></div>
         <button class="btn mythic-btn hidden" id="btn-oc-fuse">✦ FUSE EVOLVED WEAPON</button>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn" id="btn-oc-close">CLOSE [ESC]</button>
         <button class="btn primary" id="btn-oc-buy">UPGRADE TIER 1 ($150)</button>
       </div>
@@ -349,7 +426,7 @@
         <h2 class="danger-txt">⚠ CONNECTION LOST</h2>
         <p id="dc-msg" class="status-note">Lost connection to squad host.</p>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn cyan-btn" id="btn-dc-reconnect">↻ RECONNECT</button>
         <button class="btn primary" id="btn-dc-menu">MAIN MENU</button>
       </div>
@@ -369,13 +446,13 @@
           <div class="stat-box"><b id="go-kills">0</b><small>KILLS</small></div>
           <div class="stat-box"><b id="go-time">0:00</b><small>TIME</small></div>
         </div>
-        <div id="end-credits-earned" class="credits-earned-pill">+0 CR EARNED</div>
+        <div id="end-credits-earned" class="credits-earned-pill">+0 CR • +0 XP EARNED</div>
         <table class="score-table">
           <thead><tr><th>CALLSIGN</th><th>CLASS</th><th>KILLS</th><th>DAMAGE</th></tr></thead>
           <tbody id="end-scoreboard"></tbody>
         </table>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pinned-footer">
         <button class="btn primary" id="btn-redeploy">RETURN TO MENU</button>
       </div>
     </div>
@@ -397,6 +474,10 @@
             <span id="hud-ar-txt">AR 80</span>
             <span class="coins-badge" id="hud-coins">$0</span>
           </div>
+          <div class="hud-mini-meta">
+            <span id="hud-turrets-lbl" class="cyan-txt"></span>
+            <span id="hud-momentum-lbl" class="gold-txt hidden"></span>
+          </div>
         </div>
         <div id="squad-mini"></div>
       </div>
@@ -407,6 +488,7 @@
           <span class="zrem-lbl" id="hud-zrem">Z: 0</span>
           <span class="combo-pill hidden" id="hud-combo">x2</span>
         </div>
+        <div id="hud-perks-strip"></div>
         <div id="ping-toast" class="hidden"></div>
       </div>
 
@@ -416,7 +498,7 @@
       </div>
     </div>
 
-    <!-- Sleek Compact Floating Boss HP Bar (never pushes down top HUD) -->
+    <!-- Sleek Compact Floating Boss HP Bar -->
     <div id="boss-hud" class="hidden">
       <div class="boss-title">
         <span class="boss-name-wrap">
@@ -472,6 +554,7 @@
     <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
     <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
     <div class="action-btns desktop-row" id="action-btns">
+      <button class="act-btn fuse-btn hidden" id="btn-fuse-hud"><span>FUSE</span><small id="fuse-btn-txt">[F]</small></button>
       <button class="act-btn dash-btn ready" id="btn-dash-hud"><div class="cd-overlay" id="dash-cd-overlay"></div><span>DASH</span><small id="dash-cd-txt">[SPC]</small></button>
       <button class="act-btn nade-btn" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span>FRAG<br/><b id="hud-nades">3</b></span><small>[G]</small></button>
       <button class="act-btn shoot-btn hidden" id="btn-shoot-hud"><span>FIRE</span><small>HOLD</small></button>
