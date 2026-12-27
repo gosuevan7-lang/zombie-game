@@ -15,7 +15,7 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
-  // Guard touch scroll & callouts ONLY during active gameplay (never blocks menu modal scroll!)
+  // Guard touch scroll & callouts ONLY during active gameplay
   const wrap = document.getElementById('game-wrap');
   const blockCombatTouch = e => {
     if (!DS.fx.running || DS.fx.paused || DS.ui.isAnyModalOpen()) return;
@@ -56,7 +56,7 @@
 
   // 2.5D Solid Sprite Stacker (36 cached angles, 0.6px dense slices, 1px outline)
   const SPR = {
-    lower:{ soldier:[], zombie:[], tank:[], boss:[] },
+    lower:{ soldier:[], zombie:[], tank:[], boss:[], mech:[] },
     upper:{
       assault:{ default:[], alt:[] }, medic:{ default:[], alt:[] }, heavy:{ default:[], alt:[] }, recon:{ default:[], alt:[] },
       walker:{ normal:[], flash:[] }, walker_kevlar:{ normal:[], flash:[] },
@@ -69,13 +69,13 @@
       boss_stalker:{ normal:[], flash:[] }, boss_overlord:{ normal:[], flash:[] },
       boss_goliath:{ normal:[], flash:[] }, boss_archon:{ normal:[], flash:[] }
     },
-    turretBase:null, turretHead:[], medStation:null, barrel:null, crate:null,
-    supplyCrate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
+    turretBase:null, turretHead:[], turretMk2Head:[],
+    mechUpper:[],
+    medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
   };
 
   const PAL = {
     K:[24,27,34], G:[66,74,86], L:[115,126,142], S:[220,175,140], W:[232,238,246], M:[195,150,75],
-    CW:[108,78,48], CL:[148,110,68],
     O1:[58,76,52], O2:[78,102,68], O3:[98,124,84],
     H1:[48,56,70], H2:[68,80,98], H3:[94,110,134], Y:[226,170,62],
     C1:[112,122,136], C2:[164,174,188], R:[206,52,58], V:[84,198,245],
@@ -87,7 +87,8 @@
     Q1:[42,92,54], Q2:[78,168,76], Q3:[148,248,102],
     S1:[34,28,48], S2:[64,48,88], S3:[116,74,138],
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
-    E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75]
+    E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
+    MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255]
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
@@ -205,15 +206,32 @@
 
     const tb = bv([['K........K','.K......K.','..K....K..','...KKKK...','...KKKK...','..K....K..','.K......K.','K........K'],['..........','..G....G..','..G....G..','...GGGG...','...GGGG...','..G....G..','..G....G..','..........'],['..........','..........','...KKKK...','...KLLK...','...KLLK...','...KKKK...','..........','..........']], { K:'K',G:'G',L:'L' });
     const th = bv([['............','............','...GGGGGG...','...GLLLLGGGG','...GLLLLGGGG','...GGGGGG...','............','............'],['............','............','...KKKKKK...','...KGGGGK...','...KGGEEK...','...KKKKKK...','............','............'],['............','............','....GGGG....','....GLLG....','....GEEG....','....GGGG....','............','............']], { K:'K',G:'G',L:'L',E:'E' });
+    
+    // Mk. II Twin-Rail Turret head (dual cyan rail emitters + heavy armor chassis)
+    const thMk2 = bv([
+      ['............','..MMMMMMMM..','..MAAMMAAMGG','..MKKMMAAMGG','..MKKMMAAMGG','..MAAMMAAMGG','..MMMMMMMM..','............'],
+      ['............','..KKKKKKKK..','..KLLKKLLKGG','..KLGKKGLKGG','..KLGKKGLKGG','..KLLKKLLKGG','..KKKKKKKK..','............'],
+      ['............','...KKKKKK...','...KGGGGK...','...KGVVGK...','...KGVVGK...','...KGGGGK...','...KKKKKK...','............']
+    ], { K:'K', M:'MK1', A:'MK2', G:'MKG', L:'L', V:'V' });
+
+    // Titan Siege Mech Bipedal Heavy Legs
+    const mechL = bv([
+      ['..............','.KKKK....KKKK.','.KKKK....KKKK.','..............','..............','..............','.KKKK....KKKK.','.KKKK....KKKK.','..............'],
+      ['..............','.MMMM....MMMM.','.MAAM....MAAM.','..............','..............','..............','.MMMM....MMMM.','.MAAM....MAAM.','..............'],
+      ['..............','..MMA....AMM..','..MMA....AMM..','..KKKK..KKKK..','..KKKK..KKKK..','..MMA....AMM..','..MMA....AMM..','..............','..............'],
+      ['..............','...KKK..KKK...','...MMA..AMM...','...MMA..AMM...','...MMA..AMM...','...MMA..AMM...','...KKK..KKK...','..............','..............']
+    ], { K:'K', M:'MK1', A:'MK2' });
+
+    // Titan Siege Mech Armored Torso with Dual HMGs and Missile Pods
+    const mechU = bv([
+      ['................','................','...MMMMMMMMMM...','...MMAAAAAAMM...','..GMMAAAAAAMMG..','..GMKLLLLKKMMG..','..GMKLLLLKKMMG..','..GMMAAAAAAMMG..','...MMAAAAAAMM...','...MMMMMMMMMM...','................','................'],
+      ['................','..GGMMMMMMMMGG..','..GGMKLLLLKMGG..','..GGMKVVVVKMGG..','..GGMKVVVVKMGG..','..GGMKLLLLKMGG..','..GGMMMMMMMMGG..','................','................','................','................','................'],
+      ['................','...KKMMMMMMKK...','...KKMAAAAMKK...','...KKMAAAAMKK...','...KKMMMMMMKK...','................','................','................','................','................','................','................']
+    ], { K:'K', M:'MK1', A:'MK2', G:'GL', L:'L', V:'V' });
+
     const medL = bv([['..KKKKKK..','.KGGGGGGK.','KGGWWWWGGK','KGWWRRWWGK','KGWWRRWWGK','KGGWWWWGGK','.KGGGGGGK.','..KKKKKK..'],['..........','..GGGGGG..','.GWWWWWWG.','.GWWRRWWG.','.GWWRRWWG.','.GWWWWWWG.','..GGGGGG..','..........'],['..........','..........','...EEEE...','...EWWE...','...EWWE...','...EEEE...','..........','..........']], { K:'K',G:'G',W:'W',R:'R',E:'E' });
     const barL = bv([['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..RRRR..','.RYYYYR.','RYYYYYYR','RYYYYYYR','RYYYYYYR','RYYYYYYR','.RYYYYR.','..RRRR..'],['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..KKKK..','.KRRRRK.','KRRRRRRK','KRRRRRRK','KRRRRRRK','KRRRRRRK','.KRRRRK.','..KKKK..'],['..GGGG..','.GRRRRG.','GRRRRRRG','GRRRRRRG','GRRRRRRG','GRRRRRRG','.GRRRRG.','..GGGG..']], { K:'K',R:'BR',Y:'BY',G:'G' });
     const crtL = bv([['KKKKKKKKKK','KGGGGGGGGK','KGYYYYYYGK','KGYYYYYYGK','KGYYYYYYGK','KGGGGGGGGK','KKKKKKKKKK'],['KKKKKKKKKK','KGGGGGGGGK','KGYVVVVYGK','KGYVVVVYGK','KGYVVVVYGK','KGGGGGGGGK','KKKKKKKKKK'],['.KKKKKKKK.','.KLLLLLLK.','.KLWWWWLK.','.KLWWWWLK.','.KLWWWWLK.','.KLLLLLLK.','.KKKKKKKK.']], { K:'K',G:'G',Y:'BY',V:'V',L:'L',W:'W' });
-    const scL  = bv([
-      ['KKKKKKKKKKKK','KDDDDDDDDDDK','KDDDDYYDDDDK','KDDDDYYDDDDK','KDDDDDDDDDDK','KKKKKKKKKKKK'],
-      ['KKKKKKKKKKKK','KMMDDDDDDMMK','KDDDDYYDDDDK','KDDDDYYDDDDK','KMMDDDDDDMMK','KKKKKKKKKKKK'],
-      ['KDDDDDDDDDDK','KMMLLLLLLMMK','KLLDDYYDDLLK','KLLDDYYDDLLK','KMMLLLLLLMMK','KDDDDDDDDDDK'],
-      ['KKKKKKKKKKKK','KLLMMLLMMLLK','KLLDDDDDDLLK','KLLDDDDDDLLK','KLLMMLLMMLLK','KKKKKKKKKKKK']
-    ], { K:'K', D:'CW', L:'CL', M:'G', Y:'BY' });
     const gcL  = bv([
       ['KKKKKKKKKKKK','KGGGGGGGGGGK','KGYGGGGGGYGK','KGGGGLLGGGGK','KGGGGGGGGGGK','KKKKKKKKKKKK'],
       ['KKKKKKKKKKKK','KYYGGGGGGYYK','KGGLLLLLLGGK','KGGWWGGWWGGK','KYYGGGGGGYYK','KKKKKKKKKKKK'],
@@ -231,6 +249,7 @@
       SPR.lower.zombie.push([stackSprite(zlIdle,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlA,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlB,a,{canvasSize:28,zStart:0,totalNormSteps:24})]);
       SPR.lower.tank.push([stackSprite(tL,a,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a+0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a-0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23})]);
       SPR.lower.boss.push([stackSprite(bL,a,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a+0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a-0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27})]);
+      SPR.lower.mech.push([stackSprite(mechL,a,{canvasSize:36,zStart:0,totalNormSteps:24,baseY:25}), stackSprite(mechL,a+0.18,{canvasSize:36,zStart:0,totalNormSteps:24,baseY:25}), stackSprite(mechL,a-0.18,{canvasSize:36,zStart:0,totalNormSteps:24,baseY:25})]);
 
       for (const cid of ['assault','medic','heavy','recon']) {
         SPR.upper[cid].default.push(stackSprite(mkSol(cid,false),a,{canvasSize:28,zStart:8,totalNormSteps:24}));
@@ -247,12 +266,13 @@
         SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true}));
       }
       SPR.turretHead.push(stackSprite(th,a,{canvasSize:24,zStart:6,totalNormSteps:14,baseY:17}));
+      SPR.turretMk2Head.push(stackSprite(thMk2,a,{canvasSize:26,zStart:6,totalNormSteps:16,baseY:18}));
+      SPR.mechUpper.push(stackSprite(mechU,a,{canvasSize:36,zStart:10,totalNormSteps:26,baseY:25}));
     }
     SPR.turretBase = stackSprite(tb,0,{canvasSize:24,zStart:0,totalNormSteps:14,baseY:17});
     SPR.medStation = stackSprite(medL,0,{canvasSize:24,zStart:0,totalNormSteps:10,baseY:16});
     SPR.barrel = stackSprite(barL,0,{canvasSize:22,zStart:0,totalNormSteps:10,baseY:16});
     SPR.crate = stackSprite(crtL,0,{canvasSize:20,zStart:0,totalNormSteps:8,baseY:14});
-    SPR.supplyCrate = stackSprite(scL,0,{canvasSize:22,zStart:0,totalNormSteps:10,baseY:16});
     SPR.goldChest = stackSprite(gcL,0,{canvasSize:22,zStart:0,totalNormSteps:10,baseY:16});
     SPR.overclock = stackSprite(ocL,0,{canvasSize:28,zStart:0,totalNormSteps:12,baseY:20});
     SPR.brazier = stackSprite(brzL,0,{canvasSize:20,zStart:0,totalNormSteps:8,baseY:14});
@@ -412,27 +432,32 @@
     for (const cd of S.candles) if (cd.floor === f) dl.push({ sortY:cd.y, fn:() => { const [cx, cy] = worldToScreen(cd.x, cd.y, 0), ix = Math.round(cx), iy = Math.round(cy); ctx.drawImage(SPR.candle, ix - 7, iy - 10); if (cd.lit) { ctx.fillStyle = '#ffaa33'; ctx.fillRect(ix - 1, iy - 11, 2, 3); ctx.fillStyle = '#fff3a8'; ctx.fillRect(ix, iy - 12, 1, 2); drawPixelText(ctx, `${Math.ceil(cd.litTimer)}S`, ix, iy - 18, '#ffe088'); } else drawPixelText(ctx, 'UNLIT', ix, iy - 17, '#9aa8ba'); } });
     for (const cn of S.coins) if (cn.floor === f) dl.push({ sortY:cn.y, fn:() => { const bz = cn.z + 1 + Math.abs(Math.sin(cn.bob)) * 2; const [cx, cy] = worldToScreen(cn.x, cn.y, bz); ctx.drawImage(SPR.coin, Math.round(cx) - 6, Math.round(cy) - 8); } });
     for (const br of S.barrels) if (!br.dead && !br.exploded && br.floor === f) dl.push({ sortY:br.y, fn:() => { drawShadow(br.x, br.y, br.z, 4.5, 2.6); const [bx, by] = worldToScreen(br.x, br.y, br.z); ctx.drawImage(SPR.barrel, Math.round(bx) - 11, Math.round(by) - 16); } });
-    for (const dc of S.destructibleCrates || []) if (dc.hp > 0 && dc.floor === f) dl.push({ sortY:dc.y, fn:() => {
-      drawShadow(dc.x, dc.y, dc.z, 6, 3.2);
-      const [cx, cy] = worldToScreen(dc.x, dc.y, dc.z), ix = Math.round(cx), iy = Math.round(cy);
-      ctx.drawImage(SPR.supplyCrate, ix - 11, iy - 16);
-      if (dc.hitFlash > 0) { ctx.fillStyle = 'rgba(255,245,220,0.65)'; ctx.fillRect(ix - 6, iy - 11, 12, 8); }
-      if (dc.hp < dc.maxHp) { ctx.fillStyle = '#111'; ctx.fillRect(ix - 6, iy - 14, 12, 2); ctx.fillStyle = '#f2b144'; ctx.fillRect(ix - 6, iy - 14, Math.max(1, Math.round((dc.hp / dc.maxHp) * 12)), 2); }
-    } });
+
+    // Pickups rendering: Weapon Crates, Medkits, Candles, and stand-to-capture GOLD CHEST with progress ring
     for (const pk of S.pickups) if (pk.floor === f) dl.push({ sortY:pk.y, fn:() => {
       const bz = pk.z + 2 + Math.sin(pk.bob) * 1.6;
       drawShadow(pk.x, pk.y, pk.z, 5.5, 3);
       const [sx, sy] = worldToScreen(pk.x, pk.y, bz), ix = Math.round(sx), iy = Math.round(sy);
       if (pk.type === 'supply_chest') {
-        if (pk.ttl < 10 && Math.floor(pk.ttl * 6) % 2 === 0) return;
         const glow = 0.28 + Math.sin(S.time * 8) * 0.12;
         ctx.fillStyle = `rgba(255,212,71,${glow})`;
-        ctx.beginPath(); ctx.ellipse(ix, iy - 4, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(ix, iy - 4, 14, 10, 0, 0, Math.PI * 2); ctx.fill();
+
+        // Stand-to-capture capture circle & progress ring
+        ctx.strokeStyle = 'rgba(255,212,71,0.55)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.ellipse(ix, iy, 26, 26 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
+        if (pk.captureProg > 0) {
+          ctx.strokeStyle = '#34c768'; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(ix, iy, 26, -Math.PI * 0.5, -Math.PI * 0.5 + pk.captureProg * Math.PI * 2);
+          ctx.stroke();
+        }
+
         ctx.drawImage(SPR.goldChest, ix - 11, iy - 15);
         const fr = Math.max(0, pk.ttl / pk.maxTtl);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - 8, iy - 17, 16, 2);
         ctx.fillStyle = pk.ttl < 10 ? '#ff5e57' : '#ffd447'; ctx.fillRect(ix - 8, iy - 17, Math.max(1, Math.round(fr * 16)), 2);
-        drawPixelText(ctx, 'GOLD CHEST', ix, iy - 24, '#ffd447');
+        drawPixelText(ctx, pk.captureProg > 0 ? `CAPTURING ${Math.round(pk.captureProg * 100)}%` : 'GOLD CHEST', ix, iy - 24, '#ffd447');
       } else if (pk.type === 'weapon_crate') {
         if (pk.ttl < 10 && Math.floor(pk.ttl * 6) % 2 === 0) return;
         ctx.fillStyle = 'rgba(72,201,255,0.24)'; ctx.fillRect(ix - 7, iy - 11, 14, 12);
@@ -450,8 +475,44 @@
         drawPixelText(ctx, 'CANDLE', ix, iy - 17, '#ffd480');
       }
     } });
+
     for (const ms of S.medStations) if (ms.floor === f) dl.push({ sortY:ms.y, fn:() => { const [mx, my] = worldToScreen(ms.x, ms.y, ms.z); ctx.drawImage(SPR.medStation, Math.round(mx) - 12, Math.round(my) - 16); } });
-    for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => { const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy); drawShadow(t.x, t.y, t.z, 5.5, 3); ctx.drawImage(SPR.turretBase, ix - 12, iy - 17); ctx.drawImage(SPR.turretHead[angleToIdx(t.angle)], ix - 12, iy - 17); if (t.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(ix - 4, iy - 13, 8, 8); } ctx.fillStyle = '#111'; ctx.fillRect(ix - 6, iy - 18, 12, 2); ctx.fillStyle = '#34c768'; ctx.fillRect(ix - 6, iy - 18, Math.max(1, Math.round((t.hp / t.maxHp) * 12)), 2); } });
+
+    // Turrets, Mk. II Twin-Rail Turrets & Autonomous Titan Siege Mech
+    for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => {
+      const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy);
+      if (t.kind === 'mech') {
+        drawShadow(t.x, t.y, t.z, 9, 4.5);
+        const angIdx = angleToIdx(t.angle);
+        const mv = Math.hypot(t.vx, t.vy) > 2;
+        const pose = !mv ? 0 : (Math.sin(t.stridePhase || 0) >= 0 ? 1 : 2);
+        ctx.drawImage(SPR.lower.mech[angIdx][pose], ix - 18, iy - 25);
+        ctx.drawImage(SPR.mechUpper[angIdx], ix - 18, iy - 25);
+        if (t.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillRect(ix - 8, iy - 20, 16, 16); }
+        // Mech HP & Armor dual bars
+        const bw = 24;
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - 30, bw, 4);
+        ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, iy - 30, Math.max(0, Math.round((t.armor / t.maxArmor) * bw)), 2);
+        ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, iy - 28, Math.max(1, Math.round((t.hp / t.maxHp) * bw)), 2);
+        drawPixelText(ctx, 'TITAN MECH', ix, iy - 37, '#ffd447');
+      } else if (t.kind === 'mk2') {
+        drawShadow(t.x, t.y, t.z, 6, 3.2);
+        ctx.drawImage(SPR.turretBase, ix - 12, iy - 17);
+        ctx.drawImage(SPR.turretMk2Head[angleToIdx(t.angle)], ix - 13, iy - 18);
+        if (t.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(ix - 5, iy - 14, 10, 8); }
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 19, 14, 2);
+        ctx.fillStyle = '#5ce1ff'; ctx.fillRect(ix - 7, iy - 19, Math.max(1, Math.round((t.hp / t.maxHp) * 14)), 2);
+        drawPixelText(ctx, 'MK. II', ix, iy - 25, '#9ef5ff');
+      } else {
+        drawShadow(t.x, t.y, t.z, 5.5, 3);
+        ctx.drawImage(SPR.turretBase, ix - 12, iy - 17);
+        ctx.drawImage(SPR.turretHead[angleToIdx(t.angle)], ix - 12, iy - 17);
+        if (t.hitFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(ix - 4, iy - 13, 8, 8); }
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - 6, iy - 18, 12, 2);
+        ctx.fillStyle = '#34c768'; ctx.fillRect(ix - 6, iy - 18, Math.max(1, Math.round((t.hp / t.maxHp) * 12)), 2);
+      }
+    } });
+
     for (const g of S.grenades) if (g.floor === f) dl.push({ sortY:g.y, fn:() => { drawShadow(g.x, g.y, f * C.FLOOR_HEIGHT, 3, 2); const [gx, gy] = worldToScreen(g.x, g.y, g.z), ix = Math.round(gx), iy = Math.round(gy); ctx.fillStyle = '#4e5d43'; ctx.fillRect(ix - 2, iy - 3, 4, 4); ctx.fillStyle = Math.floor(g.fuse * 12) % 2 ? '#ff4444' : '#ffe066'; ctx.fillRect(ix - 1, iy - 4, 2, 1); } });
 
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
@@ -563,7 +624,7 @@
       } else if (b.kind === 'smart') {
         ctx.strokeStyle = '#ffd447'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
         ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2), Math.round(by2), 1, 1);
-      } else if (b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket') {
+      } else if (b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket' || b.kind === 'homing_missile' || b.kind === 'micro_missile') {
         ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke();
         ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2);
       } else {
@@ -671,7 +732,6 @@
       const pulseDown = m.downed && (Math.floor(S.time * 6) % 2 === 0);
       const arrowCol = m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#38d2ff';
 
-      // Directional arrow tip pointing toward off-screen teammate
       ctx.save();
       ctx.translate(ex, ey);
       ctx.rotate(ang);
@@ -684,14 +744,12 @@
       const floorPrefix = (S.mapId !== 'bunker' && m.floor !== localP.floor) ? `${m.floor + 1}F ` : '';
       const distTxt = `${floorPrefix}${distM}M`;
 
-      // Compact mini HP bar
       const bw = 18, bx = ex - bw * 0.5, by = ey - 2;
       ctx.fillStyle = 'rgba(8,10,15,0.85)'; ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
       const hpFrac = Math.max(0, Math.min(1, m.hp / Math.max(1, m.maxHp)));
       ctx.fillStyle = m.reconnecting ? '#f29b29' : m.downed ? '#e44b4b' : '#34c768';
       ctx.fillRect(bx, by, Math.max(m.downed ? bw : 1, Math.round(hpFrac * bw)), 2);
 
-      // Teammate name + distance (or pulsing + REVIVE when downed)
       drawPixelText(ctx, shortNm, ex, ey - 9, m.reconnecting ? '#ffe09e' : '#cfefff');
       if (m.downed) {
         drawPixelText(ctx, m.isBeingRevived ? 'REVIVING' : `+ REVIVE ${distM}M`, ex, ey + 4, m.isBeingRevived ? '#6fff9d' : (pulseDown ? '#ff5555' : '#ffb0b0'));

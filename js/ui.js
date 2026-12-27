@@ -21,10 +21,15 @@ window.DS = window.DS || {};
   let selectedWeaponKey = 'barrett';
   let allowPortrait = false;
 
-  const ALL_SCREENS = ['scr-menu','scr-play','scr-solo','scr-lobby','scr-armory','scr-settings','scr-help','scr-overclock','scr-disconnect','scr-end'];
+  const ALL_SCREENS = [
+    'scr-menu','scr-play','scr-solo','scr-lobby',
+    'scr-skills','scr-lab','scr-armory','scr-draft',
+    'scr-settings','scr-help','scr-overclock','scr-disconnect','scr-end'
+  ];
 
   function isAnyModalOpen() {
     for (const sid of ALL_SCREENS) {
+      if (sid === 'scr-menu' || sid === 'scr-draft') continue;
       const el = document.getElementById(sid);
       if (el && !el.classList.contains('hidden')) return true;
     }
@@ -33,10 +38,11 @@ window.DS = window.DS || {};
 
   function showScreen(id) {
     for (const sid of ALL_SCREENS) {
+      if (sid === 'scr-draft') continue;
       const el = document.getElementById(sid);
       if (el) el.classList.toggle('hidden', sid !== id);
     }
-    if (id === 'scr-menu' || id === 'scr-play' || id === 'scr-solo' || id === 'scr-lobby' || id === 'scr-armory') {
+    if (id === 'scr-menu' || id === 'scr-play' || id === 'scr-solo' || id === 'scr-lobby' || id === 'scr-skills' || id === 'scr-lab' || id === 'scr-armory') {
       document.getElementById('hud').classList.add('hidden');
       document.getElementById('controls-layer').classList.add('hidden');
       resetJoysticks();
@@ -46,6 +52,7 @@ window.DS = window.DS || {};
 
   function hideAllModals() {
     for (const sid of ALL_SCREENS) {
+      if (sid === 'scr-menu' || sid === 'scr-draft') continue;
       const el = document.getElementById(sid);
       if (el) el.classList.add('hidden');
     }
@@ -70,10 +77,37 @@ window.DS = window.DS || {};
 
   function refreshMenuMeta() {
     const cs = DS.storage.getCallsign();
-    document.getElementById('menu-callsign-badge').textContent = `${cs} // VANGUARD`;
-    document.getElementById('menu-best-wave').textContent = `BEST WAVE: ${DS.storage.getBestWave()}`;
+    const meta = DS.storage.getMeta();
+    const spent = DS.getAssaultSpent(meta.skills);
+    const availSp = Math.max(0, meta.assaultLevel - spent);
+
+    const badge = document.getElementById('menu-callsign-badge');
+    if (badge) badge.textContent = `${cs} // ASSAULT LV. ${meta.assaultLevel}`;
+
+    const emblem = document.getElementById('menu-lvl-emblem');
+    if (emblem) emblem.textContent = `L${meta.assaultLevel}`;
+
+    const xpBar = document.getElementById('menu-xp-bar');
+    if (xpBar) {
+      const need = DS.xpForLevel(meta.assaultLevel);
+      const pct = meta.assaultLevel >= C.MAX_ASSAULT_LEVEL ? 100 : Math.min(100, (meta.assaultXp / need) * 100);
+      xpBar.style.width = `${pct}%`;
+    }
+
+    const bw = document.getElementById('menu-best-wave');
+    if (bw) bw.textContent = `BEST: ${DS.storage.getBestWave()}W`;
+
     const mc = document.getElementById('menu-credits');
-    if (mc && DS.storage.getCredits) mc.textContent = `${DS.storage.getCredits()} CR`;
+    if (mc) mc.textContent = `${meta.credits} CR`;
+
+    const spLbl = document.getElementById('menu-sp-lbl');
+    if (spLbl) spLbl.textContent = `SP: ${availSp}`;
+
+    const sumBadge = `ASSAULT LV. ${meta.assaultLevel} • ${meta.credits} CR • SP: ${availSp}`;
+    ['play-meta-badge', 'solo-meta-badge', 'lobby-meta-badge'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = sumBadge;
+    });
   }
 
   function isFullscreen() {
@@ -195,6 +229,7 @@ window.DS = window.DS || {};
     document.querySelectorAll('#solo-class-list .sel-item').forEach(el => {
       el.onclick = () => { selectedClass = el.dataset.cid; DS.audio.play('ui'); renderSoloSetup(); };
     });
+    refreshMenuMeta();
   }
 
   function renderLobby() {
@@ -244,12 +279,134 @@ window.DS = window.DS || {};
     const msgEl = document.getElementById('lobby-msg');
     deployBtn.classList.toggle('hidden', net.mode !== 'host');
     msgEl.textContent = net.mode === 'host' ? `${net.lobbyRoster.length} / 4 Ready` : 'Waiting for Host...';
+    refreshMenuMeta();
+  }
+
+  // ===== C1. LV. 60 ASSAULT -> SIEGE ENGINEER SKILL TREE =====
+  function renderSkillTree() {
+    const meta = DS.storage.getMeta();
+    const spent = DS.getAssaultSpent(meta.skills);
+    const avail = Math.max(0, meta.assaultLevel - spent);
+    const needXp = DS.xpForLevel(meta.assaultLevel);
+    const isMax = meta.assaultLevel >= C.MAX_ASSAULT_LEVEL;
+
+    const lvLbl = document.getElementById('skill-lv-lbl');
+    if (lvLbl) lvLbl.textContent = `LV. ${meta.assaultLevel} / ${C.MAX_ASSAULT_LEVEL} • ${isMax ? 'MAX LEVEL' : `${meta.assaultXp} / ${needXp} XP`}`;
+    const spLbl = document.getElementById('skill-sp-lbl');
+    if (spLbl) spLbl.textContent = `${avail} SP`;
+    const xpFill = document.getElementById('skill-xp-fill');
+    if (xpFill) xpFill.style.width = isMax ? '100%' : `${Math.min(100, (meta.assaultXp / needXp) * 100)}%`;
+
+    const promoTag = document.getElementById('skill-promo-tag');
+    if (promoTag) {
+      promoTag.textContent = (meta.skills.siege_eng >= 1) ? 'SIEGE ENGINEER PROMOTED' : 'ASSAULT (PROMOTION AT 10 SP)';
+      promoTag.style.color = (meta.skills.siege_eng >= 1) ? 'var(--gold)' : 'var(--cyan)';
+    }
+
+    const renderGrid = (nodes, containerId) => {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      el.innerHTML = nodes.map(node => {
+        const cur = meta.skills[node.id] || 0;
+        const maxed = cur >= node.maxRank;
+        let reqOk = true;
+        if (node.req) {
+          for (const [rk, rv] of Object.entries(node.req)) {
+            if ((meta.skills[rk] || 0) < rv) { reqOk = false; break; }
+          }
+        }
+        const cost = maxed ? 0 : node.costs[cur];
+        const canBuy = !maxed && reqOk && avail >= cost;
+        const cls = maxed ? 'unlocked' : (!reqOk ? 'locked' : (node.tier === 'promo' ? 'promo' : ''));
+        const curDesc = cur > 0 ? node.rankLabels[cur - 1] : 'LOCKED';
+        const nextDesc = maxed ? 'MAXED' : node.rankLabels[cur];
+
+        return `<div class="skill-node ${cls}">
+          <div class="skill-node-head">
+            <span class="skill-node-title">${node.name}</span>
+            <span class="skill-rank-pill">${cur}/${node.maxRank}</span>
+          </div>
+          <div class="skill-node-desc">
+            ${node.desc}<br/>
+            <b style="color:var(--cyan);">NOW:</b> ${curDesc}<br/>
+            ${maxed ? '' : `<b style="color:var(--gold);">NEXT:</b> ${nextDesc}`}
+          </div>
+          <div class="skill-node-foot">
+            <span class="skill-cost-txt">${maxed ? 'MAXED' : (reqOk ? `${cost} SP` : 'PREREQ NEEDED')}</span>
+            <button class="btn sm-btn ${canBuy ? 'primary' : ''}" data-skill="${node.id}" ${canBuy ? '' : 'disabled'}>
+              ${maxed ? 'DONE' : `+ LEARN`}
+            </button>
+          </div>
+        </div>`;
+      }).join('');
+    };
+
+    renderGrid(DS.ASSAULT_SKILL_TREE.filter(n => n.tier === 'base'), 'skill-grid-base');
+    renderGrid(DS.ASSAULT_SKILL_TREE.filter(n => n.tier === 'promo'), 'skill-grid-promo');
+    renderGrid(DS.ASSAULT_SKILL_TREE.filter(n => n.tier === 'mech'), 'skill-grid-mech');
+
+    document.querySelectorAll('#scr-skills button[data-skill]').forEach(btn => {
+      btn.onclick = () => {
+        const res = DS.storage.upgradeSkill(btn.dataset.skill);
+        if (res.ok) {
+          DS.audio.play('perk_buy', false);
+          refreshMenuMeta();
+          renderSkillTree();
+        }
+      };
+    });
+  }
+
+  // ===== C2. GLOBAL UPGRADE LAB =====
+  function renderLab() {
+    const meta = DS.storage.getMeta();
+    const cr = meta.credits;
+    const crLbl = document.getElementById('lab-credits-lbl');
+    if (crLbl) crLbl.textContent = `${cr} CR`;
+
+    const el = document.getElementById('lab-grid');
+    if (!el) return;
+    el.innerHTML = DS.GLOBAL_LAB.map(u => {
+      const cur = meta.lab[u.id] || 0;
+      const maxed = cur >= 5;
+      const cost = maxed ? 0 : DS.LAB_COSTS[cur];
+      const canBuy = !maxed && cr >= cost;
+      const pips = [0,1,2,3,4].map(i => `<span class="lab-pip ${cur > i ? 'on' : ''}"></span>`).join('');
+      const curTxt = cur > 0 ? u.fmt(cur) : 'NONE';
+      const nextTxt = maxed ? 'MAXED' : u.fmt(cur + 1);
+
+      return `<div class="lab-card">
+        <div class="lab-head">
+          <span class="lab-title">${u.name}</span>
+          <span class="lab-pips">${pips}</span>
+        </div>
+        <div class="lab-desc">${u.desc}</div>
+        <div class="lab-foot">
+          <span class="lab-bonus">${curTxt} → ${nextTxt}</span>
+          <button class="btn sm-btn ${canBuy ? 'primary' : ''}" data-lab="${u.id}" ${canBuy ? '' : 'disabled'}>
+            ${maxed ? 'MAX' : `${cost} CR`}
+          </button>
+        </div>
+      </div>`;
+    }).join('');
+
+    document.querySelectorAll('#scr-lab button[data-lab]').forEach(btn => {
+      btn.onclick = () => {
+        const res = DS.storage.upgradeLab(btn.dataset.lab);
+        if (res.ok) {
+          DS.audio.play('perk_buy', false);
+          refreshMenuMeta();
+          renderLab();
+        }
+      };
+    });
   }
 
   function renderWeaponPreview() {
     const w = DS.WEAPONS[selectedWeaponKey] || DS.WEAPONS.barrett;
     const rpm = Math.round(60 / w.fireRate);
     const det = document.getElementById('armory-wep-detail');
+    if (!det) return;
     det.classList.toggle('mythic', !!w.mythic);
     det.innerHTML = `
       <div class="wep-prev-top">
@@ -275,10 +432,9 @@ window.DS = window.DS || {};
   }
 
   function renderArmory() {
-    const cr = DS.storage.getCredits ? DS.storage.getCredits() : 0;
-    const perks = DS.storage.getPerks ? DS.storage.getPerks() : {};
+    const meta = DS.storage.getMeta();
     const crLbl = document.getElementById('armory-credits-lbl');
-    if (crLbl) crLbl.textContent = `${cr} CR`;
+    if (crLbl) crLbl.textContent = `${meta.credits} CR`;
 
     document.getElementById('armory-mode-classes').classList.toggle('active', armoryMode === 'classes');
     document.getElementById('armory-mode-weapons').classList.toggle('active', armoryMode === 'weapons');
@@ -305,30 +461,13 @@ window.DS = window.DS || {};
         <div><b style="color:var(--amber);">SKILL:</b> ${c.skillDesc}</div>
       </div>`;
 
-    document.getElementById('armory-perks-list').innerHTML = (DS.PERKS || []).map(pk => {
-      const lv = perks[pk.id] || 0;
-      const pips = [0,1,2].map(i => `<span class="perk-pip ${lv > i ? 'on' : ''}"></span>`).join('');
-      const curTxt = lv > 0 ? pk.fmt(pk.vals[lv - 1]) : 'NONE';
-      const isMax = lv >= 3;
-      const cost = isMax ? 0 : pk.costs[lv];
-      const nextTxt = isMax ? 'MAXED' : pk.fmt(pk.vals[lv]);
-      return `<div class="perk-card">
-        <div class="perk-info">
-          <div class="perk-head"><span>${pk.name}</span><span class="perk-pips">${pips}</span></div>
-          <div class="perk-desc">${pk.desc}</div>
-          <div class="perk-val">NOW: ${curTxt}${isMax ? '' : ` → ${nextTxt}`}</div>
-        </div>
-        <button class="btn sm-btn ${!isMax && cr >= cost ? 'primary' : ''}" data-perk="${pk.id}" ${isMax || cr < cost ? 'disabled' : ''}>
-          ${isMax ? 'MAX' : `${cost} CR`}
-        </button>
-      </div>`;
-    }).join('');
-    document.querySelectorAll('#armory-perks-list .btn[data-perk]').forEach(b => {
-      b.onclick = () => {
-        const res = DS.storage.upgradePerk(b.dataset.perk);
-        if (res.ok) { DS.audio.play('perk_buy'); refreshMenuMeta(); renderArmory(); }
-      };
-    });
+    const note = document.getElementById('armory-best-matrix');
+    if (note) {
+      note.innerHTML = `<b>RECORD MATRIX:</b><br/>
+      City: N ${meta.bestWaves.city.normal}W / H ${meta.bestWaves.city.hard}W / I ${meta.bestWaves.city.insane}W<br/>
+      Bunker: N ${meta.bestWaves.bunker.normal}W / H ${meta.bestWaves.bunker.hard}W / I ${meta.bestWaves.bunker.insane}W<br/>
+      Outpost: N ${meta.bestWaves.outpost.normal}W / H ${meta.bestWaves.outpost.hard}W / I ${meta.bestWaves.outpost.insane}W`;
+    }
 
     renderWeaponPreview();
     document.getElementById('armory-blueprints').innerHTML = (DS.FUSION_RECIPES || []).map(rec => {
@@ -343,6 +482,50 @@ window.DS = window.DS || {};
     document.querySelectorAll('#armory-blueprints .bp-card').forEach(card => {
       card.onclick = () => { selectedWeaponKey = card.dataset.wk; DS.audio.play('ui'); renderWeaponPreview(); };
     });
+  }
+
+  // ===== EVERY-3-WAVES TACTICAL PERK DRAFT OVERLAY =====
+  function showDraft(choices, wave) {
+    const modal = document.getElementById('scr-draft');
+    if (!modal) return;
+    const wLbl = document.getElementById('draft-wave-lbl');
+    if (wLbl) wLbl.textContent = `WAVE ${wave} CLEAR`;
+
+    const grid = document.getElementById('draft-cards-grid');
+    if (grid) {
+      grid.innerHTML = (choices || []).map((c, idx) => `
+        <button class="draft-card ${c.rarity}" data-draft="${idx}">
+          <div>
+            <span class="draft-rarity">${c.rarity.toUpperCase()}</span>
+            <div class="draft-name">${c.name}</div>
+            <div class="draft-desc">${c.desc}</div>
+          </div>
+          <div class="draft-pick-cta">TAP TO SELECT</div>
+        </button>
+      `).join('');
+      grid.querySelectorAll('.draft-card').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.draft);
+          DS.net.queueAction('swap', 100 + idx);
+        };
+      });
+    }
+    updateDraftTimer(C.DRAFT_AUTO_SECONDS || 15);
+    modal.classList.remove('hidden');
+    DS.audio.play('overclock', false);
+  }
+
+  function hideDraft() {
+    const modal = document.getElementById('scr-draft');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function updateDraftTimer(secLeft) {
+    const lbl = document.getElementById('draft-timer-lbl');
+    const fill = document.getElementById('draft-timer-fill');
+    const maxSec = C.DRAFT_AUTO_SECONDS || 15;
+    if (lbl) lbl.textContent = `${Math.ceil(secLeft)}s`;
+    if (fill) fill.style.width = `${Math.max(0, Math.min(100, (secLeft / maxSec) * 100))}%`;
   }
 
   function syncSettingsUI() {
@@ -429,13 +612,13 @@ window.DS = window.DS || {};
     document.getElementById('scr-disconnect').classList.remove('hidden');
   }
 
-  function showEndScreen(victory, players, creditsEarned = 0) {
+  function showEndScreen(victory, players, creditsEarned = 0, xpEarned = 0) {
     hideReconnectBanner();
+    hideDraft();
     DS.fx.running = false; DS.fx.paused = false; input.mouseDown = false; resetJoysticks();
     document.getElementById('scr-overclock').classList.add('hidden');
     document.getElementById('scr-settings').classList.add('hidden');
     DS.audio.playStinger(victory ? 'victory' : 'gameover');
-    DS.storage.saveBestWave(DS.state.wave);
 
     const tEl = document.getElementById('end-title'), sEl = document.getElementById('end-sub');
     tEl.textContent = victory ? 'SECTOR SECURED — VICTORY!' : 'MIA — OVERRUN';
@@ -446,7 +629,7 @@ window.DS = window.DS || {};
     const sec = Math.floor(DS.state.time);
     document.getElementById('go-time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     const crEl = document.getElementById('end-credits-earned');
-    if (crEl) crEl.textContent = `+${creditsEarned || 0} CR EARNED  (TOTAL: ${DS.storage.getCredits()} CR)`;
+    if (crEl) crEl.textContent = `+${creditsEarned || 0} CR • +${xpEarned || 0} XP EARNED  (TOTAL: ${DS.storage.getCredits()} CR)`;
     document.getElementById('end-scoreboard').innerHTML = (players || []).map(pl =>
       `<tr><td><b>${pl.name}</b></td><td>${(DS.CLASSES[pl.classId] || DS.CLASSES.assault).name}</td><td>${pl.kills}</td><td>${pl.damageDealt}</td></tr>`
     ).join('');
@@ -456,6 +639,7 @@ window.DS = window.DS || {};
   function launchMatch(st) {
     DS.audio.ensure();
     hideReconnectBanner();
+    hideDraft();
     DS.map.load(st.mapId || 'city');
     DS.state = st;
     DS.sim.resetFX();
@@ -475,6 +659,7 @@ window.DS = window.DS || {};
   function resumeAfterReconnect(st) {
     DS.audio.ensure();
     hideReconnectBanner();
+    hideDraft();
     if (!DS.state || DS.state.mapId !== st.mapId) DS.map.load(st.mapId || 'city');
     DS.state = st;
     const lp = st.players.find(pl => pl.id === DS.net.localPlayerId) || st.players[0];
@@ -493,6 +678,7 @@ window.DS = window.DS || {};
     DS.fx.running = false; DS.fx.paused = false;
     input.mouseDown = false; resetJoysticks();
     hideReconnectBanner();
+    hideDraft();
     DS.net.cleanup(true);
     DS.map.load(selectedMap);
     refreshMenuMeta();
@@ -580,6 +766,23 @@ window.DS = window.DS || {};
     document.getElementById('hud-ar-txt').textContent = `AR ${Math.ceil(p.armor)}`;
     document.getElementById('hud-coins').textContent = `$${p.coins || 0}`;
 
+    // Assault Turret Slots & Momentum HUD Readouts
+    const turrLbl = document.getElementById('hud-turrets-lbl');
+    if (turrLbl) {
+      if (p.classId === 'assault') {
+        const used = DS.sim.getTurretSlotsUsed ? DS.sim.getTurretSlotsUsed(p.id) : 0;
+        const maxSlots = (p.skillBonus && p.skillBonus.turretMaxSlots) || 2;
+        turrLbl.textContent = `TURRETS: ${used}/${maxSlots}`;
+      } else turrLbl.textContent = '';
+    }
+    const momLbl = document.getElementById('hud-momentum-lbl');
+    if (momLbl) {
+      if (p.momentumStacks > 0) {
+        momLbl.classList.remove('hidden');
+        momLbl.textContent = `+${Math.round(p.momentumStacks * (p.skillBonus ? p.skillBonus.momPerKill : 0.03) * 100)}% MOM`;
+      } else momLbl.classList.add('hidden');
+    }
+
     if (S.players.length > 1) {
       document.getElementById('squad-mini').innerHTML = S.players.filter(m => m.id !== p.id).map(m => {
         const clsName = m.reconnecting ? 'reconnecting' : m.downed ? (m.isBeingRevived ? 'reviving' : 'downed') : '';
@@ -596,6 +799,20 @@ window.DS = window.DS || {};
     const cEl = document.getElementById('hud-combo');
     cEl.classList.toggle('hidden', (p.combo || 0) < 2);
     cEl.textContent = `x${p.combo || 0}`;
+
+    // Mini Tactical Perks Strip
+    const perkStrip = document.getElementById('hud-perks-strip');
+    if (perkStrip) {
+      const activeP = [];
+      const dp = p.draftPerks || {};
+      for (const [k, v] of Object.entries(dp)) {
+        if (v > 0) {
+          const def = (DS.DRAFT_PERKS || []).find(d => d.id === k);
+          if (def) activeP.push(`<span class="hud-perk-tag">${def.short} +${v}</span>`);
+        }
+      }
+      perkStrip.innerHTML = activeP.join('');
+    }
 
     // Compact Non-Intrusive Boss HP Bar
     const boss = S.zombies.find(z => (z.type.startsWith('boss_') || z.type.startsWith('mini_')) && z.hp > 0);
@@ -632,7 +849,29 @@ window.DS = window.DS || {};
     const rHint = document.getElementById('hud-reload-hint');
     if (rHint) rHint.textContent = p.reloading ? 'RELOADING...' : (sl.ammo >= eff.magSize ? 'MAG FULL' : 'TAP TO RELOAD [R]');
 
-    // Dash cooldown button
+    // Skill 2: FUSE button near right combat controls (lights up when ready!)
+    const fuseBtn = document.getElementById('btn-fuse-hud');
+    if (fuseBtn) {
+      const canFuseSkill = p.classId === 'assault' && p.skillBonus && p.skillBonus.canFuse;
+      if (!canFuseSkill || p.dead || p.downed || p.reconnecting) {
+        fuseBtn.classList.add('hidden');
+      } else {
+        fuseBtn.classList.remove('hidden');
+        const cand = DS.sim.getFuseCandidate ? DS.sim.getFuseCandidate(p) : null;
+        const isReady = !!(cand && cand.affordable);
+        fuseBtn.classList.toggle('ready', isReady);
+        const txt = document.getElementById('fuse-btn-txt');
+        if (txt) {
+          if (cand) {
+            txt.textContent = cand.type === 'mech' ? (cand.affordable ? 'MECH' : '$400') : 'MK II';
+          } else {
+            txt.textContent = DS.fx.isTouch ? 'FUSE' : '[F]';
+          }
+        }
+      }
+    }
+
+    // Dash button
     const dashMax = C.DASH_COOLDOWN || 3.0;
     const dBtn = document.getElementById('btn-dash-hud');
     const dCd = p.dashCd || 0;
@@ -670,7 +909,6 @@ window.DS = window.DS || {};
       refreshMenuMeta();
     });
 
-    // Check saved sessionStorage for seamless browser-reload rejoin
     const savedSess = DS.storage.loadSession ? DS.storage.loadSession() : null;
     if (savedSess && !savedSess.isHost && savedSess.roomCode) {
       const inp = document.getElementById('inp-join-code');
@@ -689,7 +927,23 @@ window.DS = window.DS || {};
     document.getElementById('btn-recon-leave').onclick = backToMenu;
 
     document.getElementById('btn-menu-play').onclick = () => { DS.audio.ensure(); enterFullscreenIfMobile(); showScreen('scr-play'); };
+    document.getElementById('btn-menu-skills').onclick = () => { DS.audio.ensure(); renderSkillTree(); showScreen('scr-skills'); };
+    document.getElementById('btn-menu-lab').onclick = () => { DS.audio.ensure(); renderLab(); showScreen('scr-lab'); };
     document.getElementById('btn-menu-armory').onclick = () => { DS.audio.ensure(); renderArmory(); showScreen('scr-armory'); };
+
+    document.getElementById('btn-skills-close').onclick = () => showScreen('scr-menu');
+    document.getElementById('btn-skill-respec').onclick = () => {
+      DS.storage.respecSkills();
+      DS.audio.play('ui');
+      refreshMenuMeta();
+      renderSkillTree();
+    };
+
+    document.getElementById('btn-lab-close').onclick = () => showScreen('scr-menu');
+
+    document.getElementById('btn-armory-open-skills').onclick = () => { renderSkillTree(); showScreen('scr-skills'); };
+    document.getElementById('btn-armory-open-lab').onclick = () => { renderLab(); showScreen('scr-lab'); };
+
     document.getElementById('armory-mode-classes').onclick = () => { armoryMode = 'classes'; DS.audio.play('ui'); renderArmory(); };
     document.getElementById('armory-mode-weapons').onclick = () => { armoryMode = 'weapons'; DS.audio.play('ui'); renderArmory(); };
     document.getElementById('btn-menu-settings').onclick = () => toggleSettings(true);
@@ -711,7 +965,7 @@ window.DS = window.DS || {};
     document.getElementById('btn-mode-join').onclick = () => DS.net.joinRoom(document.getElementById('inp-join-code').value, selectedClass);
     document.getElementById('btn-solo-deploy').onclick = () => {
       DS.net.cleanup(true); DS.map.load(selectedMap);
-      const roster = [{ id:1, name:DS.storage.saveCallsign(csEl.value), classId:selectedClass, perks:DS.storage.getPerks() }];
+      const roster = [{ id:1, name:DS.storage.saveCallsign(csEl.value), classId:selectedClass, perks:DS.storage.getLab(), skills:DS.storage.getSkills() }];
       const st = DS.sim.createInitialState(roster, selectedMap, selectedDiff);
       DS.state = st; DS.sim.setupMapObjects(selectedMap); launchMatch(st);
     };
@@ -748,13 +1002,14 @@ window.DS = window.DS || {};
     document.getElementById('btn-candle-hud').onclick = () => { if (DS.fx.running) DS.net.queueAction('candle'); };
     document.getElementById('btn-overclock-hud').onclick = () => { if (DS.fx.running) toggleOverclock(true); };
 
-    // Integrated Weapon Widget: < (prev), Tap Card (reload), > (next)
+    // Integrated Weapon Widget
     document.getElementById('btn-wep-prev').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(-1); });
     document.getElementById('btn-wep-next').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(1); });
     document.getElementById('btn-wep-reload').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('reload'); });
 
-    // Clean Right-Hand Combat Controls: Dash, Skill, Frag (+ optional Fire)
+    // Right-Hand Combat Controls (Dash, Fuse, Frag, Skill)
     document.getElementById('btn-dash-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('dash'); });
+    document.getElementById('btn-fuse-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('swap', 98); });
     document.getElementById('btn-skill-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('skill'); });
     document.getElementById('btn-nade-hud').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) DS.net.queueAction('nade'); });
     const sh = document.getElementById('btn-shoot-hud');
@@ -811,12 +1066,13 @@ window.DS = window.DS || {};
       input.keys[k] = true;
       if (k === 'escape') {
         if (!document.getElementById('scr-overclock').classList.contains('hidden')) { toggleOverclock(false); return; }
-        if (DS.fx.running) { toggleSettings(); return; }
+        if (DS.fx.running && !DS.state.draftActive) { toggleSettings(); return; }
       }
       if (!DS.fx.running || DS.fx.paused) return;
       const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId);
       if (k === 'r') DS.net.queueAction('reload');
       if (k === 'e') { if (DS.sim.isNearOverclock(lp)) toggleOverclock(true); else DS.net.queueAction('skill'); }
+      if (k === 'f') DS.net.queueAction('swap', 98); // Skill 2: Fuse Turrets
       if (k === ' ' || k === 'shift') { e.preventDefault(); DS.net.queueAction('dash'); }
       if (k === 'q' || k === '1' || k === '2') DS.net.queueAction('swap', k === '1' ? 0 : k === '2' ? 1 : -1);
       if (k === 'g') DS.net.queueAction('nade');
@@ -842,6 +1098,7 @@ window.DS = window.DS || {};
   DS.ui = {
     input, get selectedClass() { return selectedClass; },
     init, showScreen, showToast, showReconnectBanner, hideReconnectBanner,
+    showDraft, hideDraft, updateDraftTimer,
     showDisconnect, showEndScreen, renderLobby, refreshOverclockIfOpen,
     launchMatch, resumeAfterReconnect, backToMenu,
     updateHUD, getLocalInput, getPlayerInput, isAnyModalOpen

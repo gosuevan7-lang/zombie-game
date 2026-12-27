@@ -21,7 +21,10 @@ window.DS = window.DS || {};
     DASH_COOLDOWN: 3.0,
     DASH_DURATION: 0.16,
     DASH_IFRAMES: 0.25,
-    DASH_SPEED: 310
+    DASH_SPEED: 310,
+    MAX_ASSAULT_LEVEL: 60,
+    MECH_FUSE_COST: 400,
+    DRAFT_AUTO_SECONDS: 15
   };
   DS.CONST.GRID_COLS = Math.ceil(DS.CONST.WORLD_W / DS.CONST.GRID_SIZE);
   DS.CONST.GRID_ROWS = Math.ceil(DS.CONST.WORLD_H / DS.CONST.GRID_SIZE);
@@ -43,14 +46,160 @@ window.DS = window.DS || {};
     magnetRadius: 44
   };
 
-  // Career Armory Perks (persistent across matches via Career Credits)
-  DS.PERKS = [
-    { id:'vitality',  name:'FIELD VITALITY',  desc:'Permanent Max HP bonus',               costs:[40, 100, 220], vals:[15, 30, 50],   fmt:v => `+${v} MAX HP` },
-    { id:'plating',   name:'KEVLAR WEAVE',    desc:'Permanent Max Armor bonus',            costs:[40, 100, 220], vals:[15, 30, 50],   fmt:v => `+${v} MAX ARMOR` },
-    { id:'agility',   name:'COMBAT BOOTS',    desc:'Permanent Movement Speed boost',       costs:[50, 120, 240], vals:[4, 8, 12],     fmt:v => `+${v}% SPEED` },
-    { id:'sleight',   name:'SLEIGHT OF HAND', desc:'Faster weapon reload speed',           costs:[50, 120, 240], vals:[7, 14, 20],    fmt:v => `-${v}% RELOAD` },
-    { id:'munitions', name:'SUPPLY CACHE',    desc:'Starting match cash (+1 Frag at T3)',  costs:[60, 140, 280], vals:[50, 100, 175], fmt:v => `+$${v}${v >= 175 ? ' & +1 FRAG' : ''}` }
+  // Open-floor spawn areas for rare stand-to-capture GOLD CHESTS (never inside stairwells!)
+  DS.GOLD_CHEST_SPOTS = {
+    city: [
+      { x:112, y:286, floor:0 },
+      { x:635, y:282, floor:0 },
+      { x:368, y:286, floor:0 },
+      { x:312, y:162, floor:1 },
+      { x:398, y:138, floor:2 },
+      { x:336, y:408, floor:1 }
+    ],
+    bunker: [
+      { x:400, y:215, floor:0 },
+      { x:205, y:270, floor:0 },
+      { x:595, y:270, floor:0 },
+      { x:400, y:108, floor:0 },
+      { x:400, y:432, floor:0 }
+    ],
+    outpost: [
+      { x:222, y:270, floor:0 },
+      { x:578, y:270, floor:0 },
+      { x:400, y:132, floor:0 },
+      { x:400, y:412, floor:0 },
+      { x:345, y:228, floor:1 }
+    ]
+  };
+
+  // Global Upgrade Lab (6 account-wide upgrades, Lv. 1–5 each)
+  DS.LAB_COSTS = [500, 1200, 2500, 5000, 10000];
+  DS.GLOBAL_LAB = [
+    { id:'vitality', name:'JUGGERNAUT VITALITY',   desc:'+40 Max HP per level',                  perLv:40,  fmt:lv => `+${lv * 40} MAX HP` },
+    { id:'armor',    name:'COMPOSITE ARMOR RIG',   desc:'+30 Max Armor per level',               perLv:30,  fmt:lv => `+${lv * 30} MAX ARMOR` },
+    { id:'reload',   name:'SPEED-LOADER TRAINING', desc:'+8% Reload Speed per level',            perLv:8,   fmt:lv => `+${lv * 8}% RELOAD SPD` },
+    { id:'speed',    name:'EXOSKELETON SERVOS',    desc:'+6% Move Speed per level',              perLv:6,   fmt:lv => `+${lv * 6}% MOVE SPD` },
+    { id:'warchest', name:'WAR-CHEST DROP',        desc:'+$150 Starting Match Coins per level',  perLv:150, fmt:lv => `+$${lv * 150} START` },
+    { id:'bounty',   name:'INTEL & BOUNTY MAGNET', desc:'+12% Bonus Credits & Match Coins / lv', perLv:12,  fmt:lv => `+${lv * 12}% CR & COINS` }
   ];
+
+  // Lv. 60 Assault -> SIEGE ENGINEER Skill Tree (Exact 60 Skill Points total!)
+  // 7 (momentum) + 8 (sentry) + 10 (siege_eng) + 12 (titan_mech) + 7 (mech_missiles) + 8 (mech_plating) + 8 (mech_pods) = 60
+  DS.ASSAULT_SKILL_TREE = [
+    {
+      id:'momentum', tier:'base', name:'COMBAT MOMENTUM', maxRank:3, costs:[3, 2, 2], req:null,
+      desc:'Passive: R1 (+3% SPD & ROF/kill, max +15%), R2 (+4%, max +28%), R3 (+5%, max +45% + +15% Reload).',
+      rankLabels:['+3% SPD/ROF per kill (cap +15%)', '+4% SPD/ROF per kill (cap +28%)', '+5% SPD/ROF (cap +45%) & +15% Reload']
+    },
+    {
+      id:'sentry', tier:'base', name:'AUTO-SENTRY TURRET', maxRank:3, costs:[3, 2, 3], req:null,
+      desc:'Skill 1 (permanent until destroyed): R1 (1 turret, 2 slots), R2 (2 turrets, +40% HP/DMG), R3 (inherits elemental/ammo perks).',
+      rankLabels:['1 Turret (2 slots default)', '2 Turrets, +40% HP & DMG', 'Turrets inherit Fire/Cryo/Chain/Ricochet']
+    },
+    {
+      id:'siege_eng', tier:'promo', name:'SIEGE ENGINEER', maxRank:1, costs:[10], req:{ momentum:1, sentry:2 },
+      desc:'Promotion: +1 Turret Slot (3 total) & unlocks Skill 2 [F / FUSE]. Fuse 2 Normal Turrets (≤90px) into 1 Mk. II Twin-Rail Turret (1 slot).',
+      rankLabels:['3 Slots + Skill 2: Fuse → Mk. II Twin-Rail']
+    },
+    {
+      id:'titan_mech', tier:'promo', name:'TITAN MECH ASSEMBLY', maxRank:1, costs:[12], req:{ siege_eng:1 },
+      desc:'Ultimate: Fuse 2 Mk. II Turrets (≤100px) + $400 into an autonomous Siege Mech (1,200 HP / 600 AR, 2 slots, dual HMGs & backpedals).',
+      rankLabels:['Fuse 2 Mk. II + $400 → Titan Siege Mech']
+    },
+    {
+      id:'mech_missiles', tier:'mech', name:'LONG-RANGE GUIDED MISSILES', maxRank:1, costs:[7], req:{ titan_mech:1 },
+      desc:'Mech fires heat-seeking guided missiles curving toward distant zombies across the map (3.5s CD).',
+      rankLabels:['Heat-seeking guided missiles (3.5s CD)']
+    },
+    {
+      id:'mech_plating', tier:'mech', name:'REINFORCED TITAN PLATING', maxRank:1, costs:[8], req:{ titan_mech:1 },
+      desc:'Increases Mech Max HP by +50%, Max Armor by +60%, and adds out-of-combat armor regeneration.',
+      rankLabels:['+50% HP, +60% AR & OOC Armor Regen']
+    },
+    {
+      id:'mech_pods', tier:'mech', name:'SHOULDER MICRO-PODS', maxRank:1, costs:[8], req:{ titan_mech:1 },
+      desc:'Fires short-range defensive shoulder micro-missiles (4.5s CD) whenever zombies swarm within 130px.',
+      rankLabels:['Close-defense micro-missiles (≤130px, 4.5s CD)']
+    }
+  ];
+
+  // Every-3-Waves (every 5th after W30) Tactical Perk Draft Pool
+  DS.DRAFT_PERKS = [
+    { id:'ricochet',   name:'RICOCHET ROUNDS',     short:'RICO',    desc:'Bullets bounce off walls & enemies (+1/+2/+3 bounces).',             vals:{ common:1, rare:2, mythic:3 } },
+    { id:'chain',      name:'CHAIN LIGHTNING',     short:'CHAIN',   desc:'Hits arc lightning to nearby zombies (1/2/3 targets).',              vals:{ common:1, rare:2, mythic:3 } },
+    { id:'incendiary', name:'INCENDIARY AMMO',     short:'FIRE',    desc:'Rounds ignite zombies for heavy burn DOT.',                          vals:{ common:8, rare:15, mythic:26 } },
+    { id:'leech',      name:'VAMPIRE ARMOR LEECH', short:'LEECH',   desc:'Every kill restores Armor (+3/+6/+11 AR).',                          vals:{ common:3, rare:6, mythic:11 } },
+    { id:'cryo_nova',  name:'CRYO RELOAD NOVA',    short:'CRYO',    desc:'Reloading blasts a freezing shockwave around you.',                  vals:{ common:52, rare:72, mythic:96 } },
+    { id:'choke',      name:'SLUG CHOKE',          short:'CHOKE',   desc:'Tighter spread & bonus weapon damage (+15%/+28%/+45%).',             vals:{ common:15, rare:28, mythic:45 } },
+    { id:'cluster',    name:'CLUSTER MUNITIONS',   short:'CLUST',   desc:'Grenades & explosions spawn extra micro-bomblets (2/3/5).',          vals:{ common:2, rare:3, mythic:5 } },
+    { id:'pierce',     name:'OVERCHARGED PIERCE',  short:'AP+',     desc:'Rounds pierce extra targets & deal AP bonus (+1/+2/+4 pierce).',     vals:{ common:1, rare:2, mythic:4 } }
+  ];
+
+  DS.rollDraftChoices = () => {
+    const pool = DS.DRAFT_PERKS.slice();
+    const out = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const perk = pool.splice(idx, 1)[0];
+      const r = Math.random();
+      const rarity = r < 0.14 ? 'mythic' : r < 0.46 ? 'rare' : 'common';
+      out.push({
+        id: perk.id,
+        name: perk.name,
+        short: perk.short,
+        desc: perk.desc,
+        rarity,
+        power: perk.vals[rarity]
+      });
+    }
+    return out;
+  };
+
+  DS.xpForLevel = lv => 120 + Math.max(0, lv - 1) * 45;
+
+  DS.getAssaultSpent = (skills = {}) => {
+    let total = 0;
+    for (const node of DS.ASSAULT_SKILL_TREE) {
+      const rk = Math.max(0, Math.min(node.maxRank, Number(skills[node.id] || 0)));
+      for (let i = 0; i < rk; i++) total += node.costs[i];
+    }
+    return total;
+  };
+
+  DS.getAssaultSkillBonuses = (skills = {}) => {
+    const r = id => Math.max(0, Number(skills[id] || 0));
+    const mom = r('momentum'), sen = r('sentry');
+    const momPerKill = mom === 3 ? 0.05 : mom === 2 ? 0.04 : mom === 1 ? 0.03 : 0;
+    const momMaxStacks = mom === 3 ? 9 : mom === 2 ? 7 : mom === 1 ? 5 : 0;
+    const momReloadMult = mom >= 3 ? 0.85 : 1.0;
+    const siegeEng = r('siege_eng') >= 1;
+    const titanMech = r('titan_mech') >= 1;
+    return {
+      momRank: mom, momPerKill, momMaxStacks, momReloadMult,
+      sentryRank: sen,
+      turretMaxSlots: siegeEng ? 3 : 2,
+      turretHpDmgMult: sen >= 2 ? 1.40 : 1.0,
+      turretInheritElem: sen >= 3,
+      canFuse: siegeEng,
+      canMech: titanMech,
+      mechMissiles: r('mech_missiles') >= 1,
+      mechPlating: r('mech_plating') >= 1,
+      mechPods: r('mech_pods') >= 1
+    };
+  };
+
+  DS.computeLabBonuses = (lab = {}) => {
+    const lv = id => Math.max(0, Math.min(5, Number(lab[id] || 0)));
+    return {
+      hpBonus: lv('vitality') * 40,
+      armorBonus: lv('armor') * 30,
+      reloadMult: 1 / (1 + lv('reload') * 0.08),
+      speedMult: 1 + lv('speed') * 0.06,
+      startCoins: lv('warchest') * 150,
+      bountyMult: 1 + lv('bounty') * 0.12
+    };
+  };
+  DS.computePerkBonuses = DS.computeLabBonuses;
 
   // Overclock tiers: Damage, Fire Rate AND +20% Magazine Capacity per tier
   DS.OVERCLOCK_TIERS = [
@@ -110,9 +259,9 @@ window.DS = window.DS || {};
 
   DS.CLASSES = {
     assault: {
-      id:'assault', name:'ASSAULT', role:'Frontline Breacher',
-      skillLabel:'TURRET', skillDesc:'Deploys a 2.5D tripod Auto-Turret on your floor (max 2).',
-      maxHp:125, maxArmor:80, speed:80, reloadMult:1.0, primaryKey:'m4', secondaryKey:'pistol', skillCooldown:13,
+      id:'assault', name:'ASSAULT', role:'Siege Engineer Tree',
+      skillLabel:'TURRET', skillDesc:'Deploys permanent Auto-Sentry Turrets. Promotes to Siege Engineer & Titan Mech!',
+      maxHp:125, maxArmor:80, speed:80, reloadMult:1.0, primaryKey:'m4', secondaryKey:'pistol', skillCooldown:11,
       stats:{ health:76, speed:78, armor:68, reload:80 }
     },
     medic: {
@@ -134,15 +283,6 @@ window.DS = window.DS || {};
       stats:{ health:64, speed:96, armor:54, reload:88 }
     }
   };
-
-  DS.BLUEPRINTS = [
-    { name:'THERMAL SHOCK CANNON',     spec:'Flamethrower + Cryo • Freezes & shatters crowds',   svg:'plasma', key:'thermal_cannon' },
-    { name:'TESLA STORM MINIGUN',      spec:'LMG/Minigun + Plasma • Rotary lightning arcs',     svg:'lmg',    key:'tesla_minigun' },
-    { name:'ORBITAL GAUSS FLAK',       spec:'Shotgun/AA-12 + Rail/Barrett • AP ricochet flak', svg:'rail',   key:'gauss_flak' },
-    { name:'HELLFIRE CLUSTER BARRAGE', spec:'RPG + Grenade • Napalm cluster micro-missiles',   svg:'rpg',    key:'hellfire_barrage' },
-    { name:'VALKYRIE SMART-CARBINE',   spec:'M4/EBR + SMG • Rapid ricochet crit carbine',      svg:'rifle',  key:'valkyrie_carbine' },
-    { name:'GLACIAL/HELLFIRE IMPALER', spec:'Crossbow + Cryo/Flame • Elemental impale bolts',  svg:'sniper', key:'cryo_impaler' }
-  ];
 
   DS.MAPS = [
     { id:'city',    name:'RUINED CITY 3F',             floors:3, desc:'3-Story Building, Skybridge, Outpost & W11+ Rainstorm' },
@@ -209,25 +349,25 @@ window.DS = window.DS || {};
     };
   };
 
-  DS.computePerkBonuses = (perks = {}) => {
-    const lv = id => Math.max(0, Math.min(3, Number(perks[id] || 0)));
-    const pVit = DS.PERKS[0].vals, pPlt = DS.PERKS[1].vals, pAgi = DS.PERKS[2].vals, pSlg = DS.PERKS[3].vals, pMun = DS.PERKS[4].vals;
-    return {
-      hpBonus:    lv('vitality')  > 0 ? pVit[lv('vitality') - 1] : 0,
-      armorBonus: lv('plating')   > 0 ? pPlt[lv('plating') - 1] : 0,
-      speedMult:  1 + (lv('agility') > 0 ? pAgi[lv('agility') - 1] / 100 : 0),
-      reloadMult: 1 - (lv('sleight') > 0 ? pSlg[lv('sleight') - 1] / 100 : 0),
-      startCoins: lv('munitions') > 0 ? pMun[lv('munitions') - 1] : 0,
-      extraNades: lv('munitions') >= 3 ? 1 : 0
-    };
+  DS.calcMatchCredits = (waveCleared, kills, bossesKilled, victory, diffId, bountyMult = 1.0) => {
+    const diffMult = diffId === 'insane' ? 1.5 : diffId === 'hard' ? 1.25 : 1.0;
+    const base = waveCleared * 25 + Math.floor((kills || 0) / 3) * 2 + (bossesKilled || 0) * 90;
+    const clearBonus = victory ? (diffId === 'insane' ? 900 : diffId === 'hard' ? 450 : 200) : 0;
+    return Math.max(10, Math.round((base * diffMult + clearBonus) * bountyMult));
   };
 
-  DS.calcMatchCredits = (waveCleared, kills, bossesKilled, victory, diffId) => {
-    const diffMult = diffId === 'insane' ? 1.5 : diffId === 'hard' ? 1.25 : 1.0;
-    const base = waveCleared * 12 + Math.floor((kills || 0) / 4) + (bossesKilled || 0) * 35;
-    const clearBonus = victory ? (diffId === 'insane' ? 500 : diffId === 'hard' ? 250 : 120) : 0;
-    return Math.max(5, Math.round(base * diffMult) + clearBonus);
-  };
+  const DEFAULT_META = () => ({
+    credits: 0,
+    assaultLevel: 1,
+    assaultXp: 0,
+    skills: { momentum:0, sentry:0, siege_eng:0, titan_mech:0, mech_missiles:0, mech_plating:0, mech_pods:0 },
+    lab: { vitality:0, armor:0, reload:0, speed:0, warchest:0, bounty:0 },
+    bestWaves: {
+      city:    { normal:0, hard:0, insane:0 },
+      bunker:  { normal:0, hard:0, insane:0 },
+      outpost: { normal:0, hard:0, insane:0 }
+    }
+  });
 
   DS.storage = {
     loadSettings() {
@@ -238,50 +378,114 @@ window.DS = window.DS || {};
     saveSettings(s) { try { localStorage.setItem('ds25d_settings', JSON.stringify(s)); } catch {} },
     getCallsign() { try { return ((localStorage.getItem('ds25d_callsign') || '').trim().toUpperCase().slice(0, 12)) || 'SOLDIER-1'; } catch { return 'SOLDIER-1'; } },
     saveCallsign(v) { const c = (v || '').trim().toUpperCase().slice(0, 12) || 'SOLDIER-1'; try { localStorage.setItem('ds25d_callsign', c); } catch {} return c; },
-    getBestWave() { try { return Number(localStorage.getItem('ds25d_bestwave') || 0); } catch { return 0; } },
-    saveBestWave(w) { try { if (w > this.getBestWave()) localStorage.setItem('ds25d_bestwave', String(w)); } catch {} },
     getMeta() {
-      const def = { credits:0, perks:{ vitality:0, plating:0, agility:0, sleight:0, munitions:0 } };
+      const def = DEFAULT_META();
       try {
         const raw = localStorage.getItem('ds25d_meta');
         if (raw) {
-          const parsed = JSON.parse(raw);
-          return { credits: Math.max(0, Number(parsed.credits) || 0), perks: { ...def.perks, ...(parsed.perks || {}) } };
+          const p = JSON.parse(raw);
+          return {
+            credits: Math.max(0, Number(p.credits) || 0),
+            assaultLevel: Math.max(1, Math.min(DS.CONST.MAX_ASSAULT_LEVEL, Number(p.assaultLevel) || 1)),
+            assaultXp: Math.max(0, Number(p.assaultXp) || 0),
+            skills: { ...def.skills, ...(p.skills || {}) },
+            lab: { ...def.lab, ...(p.lab || {}) },
+            bestWaves: {
+              city:    { ...def.bestWaves.city,    ...((p.bestWaves && p.bestWaves.city) || {}) },
+              bunker:  { ...def.bestWaves.bunker,  ...((p.bestWaves && p.bestWaves.bunker) || {}) },
+              outpost: { ...def.bestWaves.outpost, ...((p.bestWaves && p.bestWaves.outpost) || {}) }
+            }
+          };
         }
       } catch {}
       return def;
     },
     saveMeta(m) { try { localStorage.setItem('ds25d_meta', JSON.stringify(m)); } catch {} },
+    getBestWave(mapId = null, diffId = null) {
+      const m = this.getMeta();
+      if (mapId && diffId && m.bestWaves[mapId]) return Number(m.bestWaves[mapId][diffId] || 0);
+      let best = 0;
+      for (const mk of Object.keys(m.bestWaves)) for (const dk of Object.keys(m.bestWaves[mk])) best = Math.max(best, Number(m.bestWaves[mk][dk] || 0));
+      try { best = Math.max(best, Number(localStorage.getItem('ds25d_bestwave') || 0)); } catch {}
+      return best;
+    },
+    saveBestWave(w, mapId = null, diffId = null) {
+      const m = this.getMeta();
+      if (mapId && diffId && m.bestWaves[mapId]) {
+        if (w > (m.bestWaves[mapId][diffId] || 0)) {
+          m.bestWaves[mapId][diffId] = w;
+          this.saveMeta(m);
+        }
+      }
+      try { if (w > Number(localStorage.getItem('ds25d_bestwave') || 0)) localStorage.setItem('ds25d_bestwave', String(w)); } catch {}
+    },
     getCredits() { return this.getMeta().credits; },
-    getPerks() { return this.getMeta().perks; },
+    getLab() { return this.getMeta().lab; },
+    getPerks() { return this.getLab(); },
+    getSkills() { return this.getMeta().skills; },
     addCredits(amount) {
       const m = this.getMeta();
       m.credits = Math.max(0, m.credits + Math.round(amount || 0));
       this.saveMeta(m);
       return m.credits;
     },
-    upgradePerk(perkId) {
-      const def = DS.PERKS.find(pk => pk.id === perkId);
+    addAssaultXp(amount) {
+      const m = this.getMeta();
+      let leveled = false;
+      if (m.assaultLevel < DS.CONST.MAX_ASSAULT_LEVEL) {
+        m.assaultXp += Math.max(0, Math.round(amount || 0));
+        while (m.assaultLevel < DS.CONST.MAX_ASSAULT_LEVEL && m.assaultXp >= DS.xpForLevel(m.assaultLevel)) {
+          m.assaultXp -= DS.xpForLevel(m.assaultLevel);
+          m.assaultLevel++;
+          leveled = true;
+        }
+        if (m.assaultLevel >= DS.CONST.MAX_ASSAULT_LEVEL) m.assaultXp = 0;
+        this.saveMeta(m);
+      }
+      return { level: m.assaultLevel, xp: m.assaultXp, leveled };
+    },
+    upgradeLab(labId) {
+      const def = DS.GLOBAL_LAB.find(u => u.id === labId);
       if (!def) return { ok:false };
       const m = this.getMeta();
-      const cur = m.perks[perkId] || 0;
-      if (cur >= 3) return { ok:false };
-      const cost = def.costs[cur];
+      const cur = m.lab[labId] || 0;
+      if (cur >= 5) return { ok:false };
+      const cost = DS.LAB_COSTS[cur];
       if (m.credits < cost) return { ok:false };
       m.credits -= cost;
-      m.perks[perkId] = cur + 1;
+      m.lab[labId] = cur + 1;
       this.saveMeta(m);
-      return { ok:true, credits:m.credits, tier:cur + 1 };
+      return { ok:true, credits:m.credits, level:cur + 1 };
     },
-    saveSession(data) {
-      try { sessionStorage.setItem('ds25d_session', JSON.stringify(data)); } catch {}
+    upgradePerk(id) { return this.upgradeLab(id); },
+    upgradeSkill(skillId) {
+      const node = DS.ASSAULT_SKILL_TREE.find(n => n.id === skillId);
+      if (!node) return { ok:false };
+      const m = this.getMeta();
+      const cur = m.skills[skillId] || 0;
+      if (cur >= node.maxRank) return { ok:false };
+      if (node.req) {
+        for (const [rk, rv] of Object.entries(node.req)) {
+          if ((m.skills[rk] || 0) < rv) return { ok:false };
+        }
+      }
+      const spent = DS.getAssaultSpent(m.skills);
+      const avail = m.assaultLevel - spent;
+      const cost = node.costs[cur];
+      if (avail < cost) return { ok:false };
+      m.skills[skillId] = cur + 1;
+      this.saveMeta(m);
+      return { ok:true, rank:cur + 1, available:m.assaultLevel - (spent + cost) };
     },
-    loadSession() {
-      try { const raw = sessionStorage.getItem('ds25d_session'); return raw ? JSON.parse(raw) : null; } catch { return null; }
+    respecSkills() {
+      const m = this.getMeta();
+      m.skills = DEFAULT_META().skills;
+      this.saveMeta(m);
+      return m;
     },
-    clearSession() {
-      try { sessionStorage.removeItem('ds25d_session'); } catch {}
-    }
+    saveSession(data) { try { sessionStorage.setItem('ds25d_session', JSON.stringify(data)); } catch {} },
+    loadSession() { try { const raw = sessionStorage.getItem('ds25d_session'); return raw ? JSON.parse(raw) : null; } catch { return null; } },
+    clearSession() { try { sessionStorage.removeItem('ds25d_session'); } catch {} }
   };
   DS.settings = DS.storage.loadSettings();
 
