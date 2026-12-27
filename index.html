@@ -66,19 +66,20 @@
     </div>
   </div>
 
-  <!-- Toggleable DEV Testing Drawer (Tap version tag 5x or set DS.DEV_MODE = true) -->
+  <!-- Toggleable In-Game / Menu DEV Testing Drawer -->
   <aside id="dev-drawer" class="tac-panel hidden">
     <div class="dev-head">
-      <span>⚙ DEV TEST TOOLS</span>
+      <span>⚙ DEV TEST OVERLAY</span>
       <button class="btn sm-btn" id="btn-dev-close">✕</button>
     </div>
     <div class="dev-grid">
-      <button class="btn sm-btn primary" id="btn-dev-cr">+50,000 CR</button>
-      <button class="btn sm-btn cyan-btn" id="btn-dev-lv60">ASSAULT LV. 60</button>
+      <button class="btn sm-btn primary" id="btn-dev-skip">SKIP WAVE</button>
       <button class="btn sm-btn" id="btn-dev-coins">+$5,000 COINS</button>
-      <button class="btn sm-btn" id="btn-dev-skip">SKIP WAVE</button>
+      <button class="btn sm-btn cyan-btn" id="btn-dev-mech">SUMMON MECH</button>
       <button class="btn sm-btn" id="btn-dev-draft">PERK DRAFT</button>
       <button class="btn sm-btn" id="btn-dev-god">GOD MODE: OFF</button>
+      <button class="btn sm-btn" id="btn-dev-cr">+50,000 CR</button>
+      <button class="btn sm-btn cyan-btn dev-span-2" id="btn-dev-lv60">SET ASSAULT LV. 60</button>
     </div>
   </aside>
 
@@ -115,7 +116,7 @@
           <span class="gold-txt" id="menu-best-wave">BEST: 0W</span> • <span class="cyan-txt" id="menu-promo-status">ASSAULT</span> • <span class="amber-txt" id="menu-sp-lbl">SP: 1</span>
         </div>
       </div>
-      <button class="build-tag" id="btn-version-tag" title="Version">V3.0 // TACTICAL SHOWCASE</button>
+      <button class="build-tag" id="btn-version-tag" title="Tap 5x to toggle DEV tools">V4.0 // CITY 2000×1500 &amp; MECH</button>
     </div>
   </section>
 
@@ -134,7 +135,6 @@
         </div>
       </div>
 
-      <!-- Contextual Room Bar for Host / Join modes -->
       <div class="coop-bar hidden" id="play-coop-bar">
         <div id="coop-host-box" class="coop-row hidden">
           <span class="mini-lbl">ROOM CODE:</span>
@@ -152,7 +152,6 @@
 
       <div class="modal-scroll">
         <div class="deploy-grid">
-          <!-- Left Column: Live Aerial Map Preview, Map Cards, Difficulty Pills -->
           <div class="deploy-col">
             <div class="col-head-row">
               <span class="kicker">OPERATION MAP</span>
@@ -162,7 +161,7 @@
               <canvas id="play-map-preview" width="220" height="128"></canvas>
               <div class="map-thumb-overlay">
                 <b id="play-map-title">RUINED CITY 3F</b>
-                <span id="play-map-meta">3 FLOORS • SKYBRIDGE • W11+ RAIN</span>
+                <span id="play-map-meta">2000×1500 • 4-LANE LOOP • 150PX RAMPS</span>
               </div>
             </div>
             <div id="play-map-list" class="map-card-list"></div>
@@ -175,13 +174,22 @@
             </div>
           </div>
 
-          <!-- Right Column: Class Cards with 48x48 Pixel Portraits + 4P Squad Roster -->
           <div class="deploy-col">
             <div class="col-head-row">
               <span class="kicker">SELECT CLASS</span>
               <span class="mini-lbl gold-txt" id="play-class-role-tag">SIEGE ENGINEER</span>
             </div>
             <div id="play-class-grid" class="class-card-grid"></div>
+
+            <!-- 4 Swappable Tactical Gadgets Selector -->
+            <div class="gadget-wrap">
+              <div class="col-head-row">
+                <span class="kicker" style="margin:0;">TACTICAL GADGET</span>
+                <span class="mini-lbl cyan-txt" id="play-gadget-cd-lbl">18s COOLDOWN</span>
+              </div>
+              <div class="gadget-pills" id="play-gadget-pills"></div>
+            </div>
+
             <div class="roster-wrap">
               <div class="col-head-row">
                 <span class="kicker" style="margin:0;">SQUAD ROSTER (4P)</span>
@@ -200,7 +208,7 @@
     </div>
   </section>
 
-  <!-- C. ARMORY & CLASS HUB (3 Visual Tabs + Live Turntable) -->
+  <!-- C. ARMORY & CLASS HUB (3 Visual Tabs + Live Turntable + Gadgets) -->
   <section id="scr-armory" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
@@ -214,7 +222,6 @@
       </div>
 
       <div class="modal-scroll" id="armory-scroll">
-        <!-- Tab 1: Class & Visual Connected RPG Skill Tree -->
         <div id="armory-tab-class" class="armory-split">
           <div class="armory-panel turntable-panel">
             <div class="class-mini-tabs" id="armory-class-pills"></div>
@@ -223,10 +230,14 @@
               <div class="turntable-captions">
                 <span>SOLDIER</span>
                 <span>TURRET</span>
-                <span>SIEGE MECH</span>
+                <span>2.4× MECH</span>
               </div>
             </div>
             <div id="armory-class-stats" class="class-stats-box"></div>
+            <div class="gadget-wrap">
+              <span class="kicker" style="margin:0;">EQUIPPED GADGET</span>
+              <div class="gadget-pills" id="armory-gadget-pills"></div>
+            </div>
           </div>
 
           <div class="armory-panel tree-panel">
@@ -248,7 +259,6 @@
           </div>
         </div>
 
-        <!-- Tab 2: Weapons & Arsenal Visual Grid -->
         <div id="armory-tab-weapons" class="hidden">
           <div class="filter-pills" id="wep-filter-pills">
             <button class="btn sm-btn active" data-wflt="all">ALL</button>
@@ -259,7 +269,6 @@
           <div class="arsenal-grid" id="arsenal-grid"></div>
         </div>
 
-        <!-- Tab 3: Global Lab (Credits) -->
         <div id="armory-tab-lab" class="hidden">
           <div class="mini-lbl" style="text-align:center;color:var(--cyan);">ACCOUNT-WIDE PERMANENT UPGRADES • LV. 1–5 (500 → 1,200 → 2,500 → 5,000 → 10,000 CR)</div>
           <div class="lab-grid" id="lab-grid"></div>
@@ -273,7 +282,7 @@
     </div>
   </section>
 
-  <!-- D. FIELD MANUAL VISUAL ENCYCLOPEDIA (4 Tabs, Zero Walls of Text) -->
+  <!-- D. FIELD MANUAL VISUAL ENCYCLOPEDIA -->
   <section id="scr-manual" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
@@ -447,6 +456,7 @@
           <div class="hud-mini-meta">
             <span id="hud-turrets-lbl" class="cyan-txt"></span>
             <span id="hud-momentum-lbl" class="gold-txt hidden"></span>
+            <span id="hud-overdrive-lbl" class="mythic-txt hidden"></span>
           </div>
         </div>
         <div id="squad-mini"></div>
@@ -465,11 +475,13 @@
 
       <div class="hud-radar-wrap">
         <canvas id="radarCanvas" width="96" height="96"></canvas>
-        <button class="gear-btn" id="btn-hud-gear" title="Settings">⚙️</button>
+        <div class="hud-top-btns">
+          <button class="gear-btn" id="btn-hud-gear" title="Settings">⚙️</button>
+          <button class="dev-hud-btn hidden" id="btn-hud-dev" title="Dev Tools">DEV</button>
+        </div>
       </div>
     </div>
 
-    <!-- Sleek Compact Floating Boss HP Bar -->
     <div id="boss-hud" class="hidden">
       <div class="boss-title">
         <span class="boss-name-wrap">
@@ -489,10 +501,10 @@
       <div class="hud-prompts">
         <button class="prompt-btn ping-btn" id="btn-ping-hud">📍 PING [P]</button>
         <button class="prompt-btn candle-btn hidden" id="btn-candle-hud">🕯️ CANDLE [C] (0)</button>
+        <button class="prompt-btn door-btn hidden" id="btn-door-hud">🔒 SEAL DOOR ($75) [E]</button>
         <button class="prompt-btn oc-btn hidden" id="btn-overclock-hud">⚡ OVERCLOCK (E)</button>
       </div>
 
-      <!-- Integrated Weapon Control Widget: < [GUN + TAP TO RELOAD] > -->
       <div class="weapon-widget">
         <button class="wep-arrow-btn" id="btn-wep-prev" aria-label="Previous Gun">&lt;</button>
         <button class="tac-panel weapon-card-btn" id="btn-wep-reload" aria-label="Reload Weapon">
@@ -527,7 +539,7 @@
     <div class="action-btns desktop-row" id="action-btns">
       <button class="act-btn fuse-btn hidden" id="btn-fuse-hud"><span>FUSE</span><small id="fuse-btn-txt">[F]</small></button>
       <button class="act-btn dash-btn ready" id="btn-dash-hud"><div class="cd-overlay" id="dash-cd-overlay"></div><span>DASH</span><small id="dash-cd-txt">[SPC]</small></button>
-      <button class="act-btn nade-btn" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span>FRAG<br/><b id="hud-nades">3</b></span><small>[G]</small></button>
+      <button class="act-btn nade-btn ready" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span id="gadget-btn-name">FRAG</span><small id="gadget-cd-txt">[G]</small></button>
       <button class="act-btn shoot-btn hidden" id="btn-shoot-hud"><span>FIRE</span><small>HOLD</small></button>
       <button class="act-btn skill-btn ready" id="btn-skill-hud"><div class="cd-overlay" id="skill-cd-overlay"></div><span id="skill-btn-name">TURRET</span><small id="skill-cd-txt">[E]</small></button>
     </div>
