@@ -82,6 +82,7 @@
   }
 
   const wrapAngleDiff = (a, b) => ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  const lerpAngle = (a, b, t) => a + wrapAngleDiff(a, b) * t;
 
   function getAnimTracker(key, initX, initY, initAngle) {
     let tr = animTrack.get(key);
@@ -100,7 +101,6 @@
 
   function updateVisualFXLists(dt) {
     const S = DS.state, activeMechIds = new Set();
-
     for (const t of S.turrets) {
       if (t.kind !== 'mech') continue;
       activeMechIds.add(t.id);
@@ -109,12 +109,10 @@
         if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z + 10, '#38d2ff', 14, 65);
         DS.fx.shake = Math.max(DS.fx.shake, 3.8);
       }
-
       const tr = getAnimTracker('mech_' + t.id, t.x, t.y, t.angle || 0);
       const diff = wrapAngleDiff(tr.visualAngle, t.angle || 0);
       tr.visualAngle += diff * Math.min(1, dt * 10);
       const angVel = Math.max(-10, Math.min(10, diff / Math.max(0.001, dt)));
-
       const dx = t.x - tr.lastX, dy = t.y - tr.lastY, dStep = Math.hypot(dx, dy);
       tr.lastX = t.x; tr.lastY = t.y;
       const vx = t.vx !== undefined ? t.vx : (dx / Math.max(0.001, dt));
@@ -128,7 +126,6 @@
         tr.moveAngle += wrapAngleDiff(tr.moveAngle, backpedaling ? (mvA + Math.PI) : mvA) * Math.min(1, dt * 9.5);
         const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.22;
         tr.walkPhase += backpedaling ? -stepDelta : stepDelta;
-
         const stepIdx = Math.floor(tr.walkPhase / Math.PI);
         if (stepIdx !== tr.lastStepIdx) {
           tr.lastStepIdx = stepIdx;
@@ -149,32 +146,22 @@
         tr.fireAlt = 1 - tr.fireAlt;
         if (tr.fireAlt === 0) firedLeft = true; else firedRight = true;
       }
-
       const spawnMechCasing = sideSign => {
         if (S.time - tr.lastCasing < 0.08 || DS.fx.casings.length >= 54 || DS.settings.gfxMode === 'phone') return;
         tr.lastCasing = S.time;
         const ejAng = tr.visualAngle + sideSign * Math.PI * 0.56;
         DS.fx.casings.push({
           x: t.x - Math.sin(tr.visualAngle) * (17.5 * sideSign), y: t.y + Math.cos(tr.visualAngle) * (17.5 * sideSign), z: t.z + 25,
-          floorZ: t.floor * C.FLOOR_HEIGHT,
-          vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 44,
+          floorZ: t.floor * C.FLOOR_HEIGHT, vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 44,
           rot: 0, vrot: 18, color: '#f1c40f', kind: 'brass', life: 1.25
         });
       };
-
       if (firedLeft) { tr.armRecoilL = 4.2; tr.flashL = 0.075; spawnMechCasing(-1); }
       if (firedRight) { tr.armRecoilR = 4.2; tr.flashR = 0.075; spawnMechCasing(1); }
       tr.armRecoilL = Math.max(curRL * 0.9, Math.max(0, tr.armRecoilL - dt * 24));
       tr.armRecoilR = Math.max(curRR * 0.9, Math.max(0, tr.armRecoilR - dt * 24));
       tr.flashL = Math.max(0, tr.flashL - dt); tr.flashR = Math.max(0, tr.flashR - dt);
       tr.prevRecoilL = curRL; tr.prevRecoilR = curRR; tr.prevFireTimer = t.fireTimer || 0;
-
-      if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.65;
-      if ((t.siloOpenTimer || 0) > 0.1 || (t.missileCd || 0) > tr.prevMissileCd + 1.0) tr.specialAnimTimer = 0.85;
-      tr.prevMicroCd = t.microCd || 0; tr.prevMissileCd = t.missileCd || 0;
-      if (tr.strikeAnimTimer > 0) tr.strikeAnimTimer = Math.max(0, tr.strikeAnimTimer - dt);
-      if (tr.specialAnimTimer > 0) tr.specialAnimTimer = Math.max(0, tr.specialAnimTimer - dt);
-
       seenMechs.set(t.id, { x:t.x, y:t.y, z:t.z, floor:t.floor, angle:tr.visualAngle });
     }
 
@@ -187,18 +174,13 @@
         mechWrecks.push({ x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle, timer:2.5, maxTimer:2.5, nextSmoke:0.08, nextBurst:0.22 });
       }
     }
-
     for (let i = mechSummons.length - 1; i >= 0; i--) { mechSummons[i].timer -= dt; if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1); }
-
     for (let i = mechWrecks.length - 1; i >= 0; i--) {
       const wr = mechWrecks[i]; wr.timer -= dt; wr.nextSmoke -= dt;
       if (wr.nextSmoke <= 0) {
         wr.nextSmoke = 0.13;
         if (DS.fx.smokeTrails.length < 100) {
-          DS.fx.smokeTrails.push({
-            x: wr.x + (Math.random() - 0.5) * 20, y: wr.y + (Math.random() - 0.5) * 10, z: wr.z + 14 + Math.random() * 10,
-            floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,140,40,0.85)' : 'rgba(65,72,82,0.78)', life: 0.65, maxLife: 0.65
-          });
+          DS.fx.smokeTrails.push({ x: wr.x + (Math.random() - 0.5) * 20, y: wr.y + (Math.random() - 0.5) * 10, z: wr.z + 14 + Math.random() * 10, floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,140,40,0.85)' : 'rgba(65,72,82,0.78)', life: 0.65, maxLife: 0.65 });
         }
       }
       if (wr.timer > 1.2) {
@@ -260,7 +242,7 @@
       spiderBody:[], spiderBodyFlash:[],
       broodPod:null, broodPodCrack:null,
       guardianPod:null, guardianPodCrack:null,
-      nestMounds:[], nestMat:null
+      nestMounds:[], nestMat:null, acidPonds:{}
     },
     turretBase:null, turretHead:[], turretMk2Head:[],
     medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
@@ -286,8 +268,11 @@
     MR0:[168,42,36], MR1:[201,56,50], MR2:[232,76,68], MRW:[255,59,48], MRP:[255,159,154],
     MBC:[56,210,255], MBD:[217,164,56],
     AC0:[24,30,38], AC1:[42,52,64], AC2:[67,81,100], AC3:[104,122,145],
-    AVG:[38,136,48], AVO:[48,104,46], AVB:[57,255,20], AVH:[184,255,158], AVA:[255,178,36],
-    AFG:[165,178,194], AWB:[168,198,160], AWH:[214,239,208]
+    QR0:[89,44,24], QR1:[140,74,43], QR2:[181,99,56],
+    QF0:[241,196,15], QF1:[255,230,128], QE0:[31,94,36], QE1:[56,158,52],
+    AVG:[38,136,48], AVO:[59,82,65], AVO2:[88,120,92],
+    AVB:[57,255,20], AVH:[184,255,158], AVA:[255,178,36],
+    AFG:[165,178,194], AWB:[143,184,142], AWH:[214,239,208]
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
@@ -507,46 +492,53 @@
     }
   }
 
-  // ===== SPITTER QUEEN, GUARDIAN, SPIDERLINGS, 2.5D BROOD PODS & CHUNKY PIXEL-ART INFESTED NEST =====
+  // ===== SPITTER QUEEN (RUST-BROWN CARAPACE, YELLOW FANGS, BUMPY EGG-SAC ABDOMEN), GUARDIAN, COMPACT 125px EGG-CRATER HIVE & PIXEL ACID PONDS =====
   function buildArachnidCaches() {
     const arOl = [15, 19, 26, 255];
-    const arUnshaded = new Set(['AVB', 'AVH', 'AVA', 'AVG', 'AWH']);
+    const arUnshaded = new Set(['AVB', 'AVH', 'AVA', 'AVG', 'AWH', 'QF0', 'QF1', 'QE1']);
 
-    // 1. Spitter Queen (2.8x Giant Boss)
+    const queenEggs = [
+      { x:-7, y: 0, z:12, r:4.2 }, { x:-3, y:-4, z:11, r:3.6 }, { x:-3, y: 4, z:11, r:3.6 },
+      { x:-11, y:-3, z:10, r:3.5 }, { x:-11, y: 3, z:10, r:3.5 }, { x:-7, y:-6, z:8, r:3.2 },
+      { x:-7, y: 6, z:8, r:3.2 }, { x:-13, y: 0, z:8, r:3.2 }, { x:-1, y: 0, z:10, r:3.0 }
+    ];
     const queenLayers = [];
-    for (let z = 0; z < 18; z++) {
-      const v = mkVox(32, 24);
-      if (z >= 1 && z <= 16) {
-        const dz = (z - 8.5) / 8.0, f = Math.sqrt(Math.max(0.08, 1 - dz * dz));
-        const rx = 8.5 * f, ry = 8.0 * f;
-        v.ell(-6, 0, rx, ry, z >= 13 ? 'AVB' : z >= 5 ? 'AVG' : 'AC0');
-        if (z >= 5 && z <= 14) {
-          v.ell(-4, -ry * 0.65, 2.2, 2.0, z >= 9 ? 'AVA' : 'AVB');
-          v.ell(-4,  ry * 0.65, 2.2, 2.0, z >= 9 ? 'AVA' : 'AVB');
-          v.ell(-9, -ry * 0.45, 2.0, 1.8, 'AVB');
-          v.ell(-9,  ry * 0.45, 2.0, 1.8, 'AVB');
-          if (z >= 11 && z <= 13) { v.set(-4, -Math.round(ry * 0.65), 'AVH'); v.set(-4, Math.round(ry * 0.65), 'AVH'); }
-        }
-        if (z >= 10) {
-          const sw = Math.max(1, Math.round(4 * f));
-          v.ell(-5, 0, rx * 0.85, sw, z >= 15 ? 'AC3' : z >= 12 ? 'AC2' : 'AC1');
-          if (z === 15 || z === 16) { v.set(-12, 0, 'AVB'); v.set(-13, 0, 'AC3'); }
+    for (let z = 0; z < 19; z++) {
+      const v = mkVox(34, 26);
+      if (z >= 1 && z <= 15) {
+        const dz = (z - 7.5) / 7.5, f = Math.sqrt(Math.max(0.08, 1 - dz * dz));
+        v.ell(-7, 0, 8.8 * f, 8.4 * f, z >= 10 ? 'QE1' : 'QE0');
+      }
+      for (const eg of queenEggs) {
+        const dz = (z - eg.z) / eg.r;
+        if (Math.abs(dz) <= 1.0) {
+          const rf = Math.sqrt(Math.max(0.05, 1 - dz * dz)) * eg.r;
+          const col = dz > 0.55 ? 'AVH' : dz > 0.05 ? 'AVB' : dz > -0.4 ? 'QE1' : 'QE0';
+          v.ell(eg.x, eg.y, rf, rf, col);
+          if (dz > 0.72) v.set(eg.x, eg.y, 'AVH');
         }
       }
-      if (z >= 2 && z <= 11) {
-        const dz = (z - 6.0) / 5.5, f = Math.sqrt(Math.max(0.15, 1 - dz * dz));
-        v.ell(6, 0, 4.8 * f, 4.6 * f, z >= 9 ? 'AC3' : z >= 6 ? 'AC2' : 'AC1');
-        if (z === 7 || z === 8) { v.set(10, -2, 'AVB'); v.set(10, 0, 'AVH'); v.set(10, 2, 'AVB'); v.set(9, -3, 'AVB'); v.set(9, 3, 'AVB'); }
-        if (z === 9) { v.set(9, -1, 'AVB'); v.set(9, 1, 'AVB'); }
+      if (z >= 2 && z <= 12) {
+        const dz = (z - 6.5) / 5.5, f = Math.sqrt(Math.max(0.15, 1 - dz * dz));
+        v.ell(6, 0, 5.4 * f, 5.2 * f, z >= 10 ? 'QR2' : z >= 6 ? 'QR1' : 'QR0');
+        if (z >= 6 && z <= 11) {
+          v.ell(3, -3, 2.5, 2.4, z >= 9 ? 'QR2' : 'QR1');
+          v.ell(3,  3, 2.5, 2.4, z >= 9 ? 'QR2' : 'QR1');
+        }
+        if (z === 10 || z === 11) { v.set(5, -2, 'AC0'); v.set(5, 2, 'AC0'); v.set(3, -3, 'AC0'); v.set(3, 3, 'AC0'); v.set(8, 0, 'AC0'); }
+        if (z >= 4 && z <= 9) {
+          v.box(10, -3, 12, 3, 'AC0');
+          if (z === 7 || z === 8) { v.set(12, -2, 'AVB'); v.set(12, 0, 'QF0'); v.set(12, 2, 'AVB'); v.set(11, -3, 'QR2'); v.set(11, 3, 'QR2'); }
+        }
       }
-      if (z >= 2 && z <= 5) {
-        v.box(10, -3, 13, -2, z === 2 ? 'AVB' : 'AFG'); v.box(10, 2, 13, 3, z === 2 ? 'AVB' : 'AFG');
-        v.set(14, -2, 'AVB'); v.set(14, 2, 'AVB');
+      if (z >= 1 && z <= 5) {
+        v.box(11, -4, 14, -2, z === 1 ? 'QF1' : 'QF0');
+        v.box(11, 2, 14, 4, z === 1 ? 'QF1' : 'QF0');
+        v.set(15, -2, 'QF1'); v.set(15, 2, 'QF1');
       }
       queenLayers.push(v);
     }
 
-    // 2. Goliath Brood Guardian (1.85x+ Tank Mini-Boss)
     const mkGuardianLayers = amberShift => {
       const arr = [];
       for (let z = 0; z < 14; z++) {
@@ -579,7 +571,6 @@
       return arr;
     };
 
-    // 3. Acid Spiderling (0.45x)
     const spiderLayers = [];
     for (let z = 0; z < 6; z++) {
       const v = mkVox(10, 8);
@@ -592,14 +583,14 @@
     }
 
     const gNorm = mkGuardianLayers(false), gAmb = mkGuardianLayers(true);
-    const qOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:36 };
+    const qOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:38 };
     const gOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:28 };
     const sOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:12 };
 
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
-      SPR.arachnid.queenBody.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:70, zStart:2, baseY:48 }));
-      SPR.arachnid.queenBodyFlash.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:70, zStart:2, baseY:48, whiteFlash:true }));
+      SPR.arachnid.queenBody.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:76, zStart:2, baseY:52 }));
+      SPR.arachnid.queenBodyFlash.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:76, zStart:2, baseY:52, whiteFlash:true }));
       SPR.arachnid.guardianBody.push(stackSprite(gNorm, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34 }));
       SPR.arachnid.guardianBodyFlash.push(stackSprite(gNorm, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34, whiteFlash:true }));
       SPR.arachnid.guardianAmber.push(stackSprite(gAmb, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34 }));
@@ -607,66 +598,49 @@
       SPR.arachnid.spiderBodyFlash.push(stackSprite(spiderLayers, a, { ...sOpts, canvasSize:22, zStart:1, baseY:15, whiteFlash:true }));
     }
 
-    // 4. Detailed 2.5D Z-Stacked Brood Pods (Dark-Chitin Base + Web Roots + Translucent Membrane + Bright #39ff14 Core + Cracked Veins)
-    const mkBroodPod = cracked => {
+    const mkMultiEggPod = cracked => {
+      const eggs = [{x:-2,y:-2,z:4,r:2.4},{x:2,y:-1,z:4,r:2.2},{x:0,y:2,z:4,r:2.3},{x:-1,y:0,z:6,r:2.2}];
       const arr = [];
       for (let z = 0; z < 9; z++) {
-        const v = mkVox(12, 12);
-        if (z <= 1) {
-          // Web roots & dark chitin anchor cradle
-          v.set(-5, 0, 'AWB'); v.set(5, 0, 'AWB'); v.set(0, -5, 'AWB'); v.set(0, 5, 'AWB');
-          v.ell(0, 0, 4.2, 4.2, 'AC1');
-        } else if (z === 2) {
-          v.ell(0, 0, 4.4, 4.4, 'AC2');
-          v.ell(0, 0, 3.0, 3.0, 'AVO');
-        } else if (z <= 6) {
-          const r = z === 3 ? 4.2 : z === 4 ? 3.8 : z === 5 ? 3.2 : 2.5;
-          v.ell(0, 0, r, r, 'AVO');
-          v.ell(0, 0, r * 0.68, r * 0.68, cracked ? 'AVH' : 'AVB');
-          // Dark chitin ribs & glowing fracture veins
-          if (z === 4 || z === 5) {
-            v.set(-Math.round(r), 0, cracked ? 'AVB' : 'AC1');
-            v.set(Math.round(r), 0,  cracked ? 'AVB' : 'AC1');
-            v.set(0, -Math.round(r), cracked ? 'AVH' : 'AC1');
-            v.set(0, Math.round(r),  cracked ? 'AVH' : 'AC1');
-          }
-        } else {
-          v.ell(0, 0, 1.8, 1.8, cracked ? 'AVH' : 'AVB');
+        const v = mkVox(14, 14);
+        if (z <= 2) {
+          v.ell(0, 0, 5.2, 5.0, 'AWB');
+          v.set(-6, 0, 'AWH'); v.set(6, 0, 'AWH'); v.set(0, -6, 'AWH'); v.set(0, 6, 'AWH');
+          v.ell(0, 0, 4.0, 3.8, 'AVO');
         }
+        for (const e of eggs) {
+          const dz = (z - e.z) / e.r;
+          if (Math.abs(dz) <= 1.0) {
+            const rf = Math.sqrt(Math.max(0.05, 1 - dz * dz)) * e.r;
+            v.ell(e.x, e.y, rf, rf, cracked ? (dz > 0.2 ? 'AVH' : 'AVB') : (dz > 0.35 ? 'AVB' : 'QE1'));
+          }
+        }
+        if (z === 3 || z === 5) { v.set(-3, 1, 'AWH'); v.set(3, -1, 'AWH'); v.set(0, -3, 'AWB'); }
         arr.push(v);
       }
-      return stackSprite(arr, 0.4, { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.65, subSteps:2, tightBounds:true, flatShade:true, canvasSize:26, zStart:0, baseY:19, totalNormSteps:18 });
+      return stackSprite(arr, 0.4, { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.65, subSteps:2, tightBounds:true, flatShade:true, canvasSize:28, zStart:0, baseY:20, totalNormSteps:18 });
     };
-    SPR.arachnid.broodPod = mkBroodPod(false);
-    SPR.arachnid.broodPodCrack = mkBroodPod(true);
+    SPR.arachnid.broodPod = mkMultiEggPod(false);
+    SPR.arachnid.broodPodCrack = mkMultiEggPod(true);
 
-    // 5. Giant 2.5D Z-Stacked Guardian Bio-Pod (3.0s hatch)
     const mkGuardianPod = cracked => {
+      const eggs = [{x:-3,y:-2,z:6,r:3.5},{x:3,y:-2,z:6,r:3.4},{x:0,y:3,z:6,r:3.5},{x:0,y:-1,z:9,r:3.8}];
       const arr = [];
       for (let z = 0; z < 15; z++) {
         const v = mkVox(22, 20);
-        if (z <= 2) {
-          for (const a of [0, 0.9, 1.8, 2.7, 3.6, 4.5, 5.4]) {
-            v.set(Math.round(Math.cos(a) * 9), Math.round(Math.sin(a) * 8), 'AWB');
-            v.set(Math.round(Math.cos(a) * 7), Math.round(Math.sin(a) * 6), 'AC1');
-          }
-          v.ell(0, 0, 7.2, 6.8, 'AC1');
-        } else if (z <= 5) {
-          v.ell(0, 0, 7.4, 6.8, 'AC2');
-          v.ell(0, 0, 5.4, 5.0, 'AVO');
-        } else if (z <= 12) {
-          const f = Math.max(0.32, 1 - (z - 5) * 0.09);
-          v.ell(0, 0, 6.8 * f, 6.2 * f, 'AVO');
-          v.ell(0, 0, 5.0 * f, 4.6 * f, z >= 10 ? 'AVA' : 'AVB');
-          if (cracked && z % 2 === 0) {
-            v.set(Math.round(5.6 * f), 0, 'AVH'); v.set(-Math.round(5.6 * f), 0, 'AVH');
-            v.set(0, Math.round(5.2 * f), 'AVB'); v.set(0, -Math.round(5.2 * f), 'AVB');
-          } else if (z <= 8) {
-            v.set(Math.round(6.2 * f), 0, 'AC2'); v.set(-Math.round(6.2 * f), 0, 'AC2');
-          }
-        } else {
-          v.ell(0, 0, 2.5, 2.5, cracked ? 'AVH' : 'AVA');
+        if (z <= 3) {
+          v.ell(0, 0, 8.2, 7.6, 'AWB');
+          for (const a of [0, 1.0, 2.0, 3.1, 4.2, 5.2]) v.set(Math.round(Math.cos(a) * 9), Math.round(Math.sin(a) * 8), 'AWH');
+          v.ell(0, 0, 6.6, 6.0, 'AVO');
         }
+        for (const e of eggs) {
+          const dz = (z - e.z) / e.r;
+          if (Math.abs(dz) <= 1.0) {
+            const rf = Math.sqrt(Math.max(0.05, 1 - dz * dz)) * e.r;
+            v.ell(e.x, e.y, rf, rf, cracked ? (dz > 0.2 ? 'AVH' : 'AVB') : (dz > 0.4 ? 'AVA' : dz > 0 ? 'AVB' : 'QE1'));
+          }
+        }
+        if (z === 5 || z === 8) { v.set(-5, 0, 'AWH'); v.set(5, 0, 'AWH'); v.set(0, 5, 'AWB'); }
         arr.push(v);
       }
       return stackSprite(arr, 0.3, { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.65, subSteps:2, tightBounds:true, flatShade:true, canvasSize:46, zStart:0, baseY:33, totalNormSteps:30 });
@@ -674,41 +648,37 @@
     SPR.arachnid.guardianPod = mkGuardianPod(false);
     SPR.arachnid.guardianPodCrack = mkGuardianPod(true);
 
-    // 6. Decorative 2.5D Z-Stacked Web-Wrapped Egg Sacs & Chitinous Organic Mounds (for Infested Nest Floor)
-    const mkNestMound = variant => {
+    const mkCraterEggMound = variant => {
       const arr = [];
-      for (let z = 0; z < 10; z++) {
-        const v = mkVox(16, 14);
+      for (let z = 0; z < 11; z++) {
+        const v = mkVox(18, 16);
         if (z <= 2) {
-          v.ell(0, 0, 6.5, 5.5, 'AWB');
-          v.ell(0, 0, 5.2, 4.4, variant === 0 ? 'AC1' : 'AVO');
-          v.set(-6, -1, 'AWH'); v.set(6, 1, 'AWH'); v.set(1, 5, 'AWB'); v.set(-2, -5, 'AWB');
-        } else if (z <= 6) {
-          const f = 1 - (z - 2) * 0.14;
-          v.ell(0, 0, 5.2 * f, 4.4 * f, variant === 0 ? 'AC2' : 'AVO');
+          v.ell(0, 0, 7.2, 6.2, 'AWB');
+          v.ell(0, 0, 6.0, 5.2, 'AVO');
+          v.set(-7, 0, 'AWH'); v.set(7, 0, 'AWH'); v.set(0, -6, 'AWH'); v.set(0, 6, 'AWH');
+        } else if (z <= 8) {
+          const f = 1 - (z - 2) * 0.12;
+          v.ell(0, 0, 6.0 * f, 5.2 * f, z >= 6 ? 'AVO2' : 'AVO');
           if (variant === 0) {
-            // Ribbed chitin spire + pulsing emerald pores
-            if (z >= 4) { v.set(2, -1, 'AVB'); v.set(-2, 1, 'AVB'); v.set(0, 2, 'AVA'); }
+            v.ell(-2, -1, 2.2 * f, 2.0 * f, z >= 6 ? 'AVB' : 'AVO2');
+            v.ell(2, 1, 2.0 * f, 2.0 * f, z >= 7 ? 'AVH' : 'AVB');
           } else {
-            // Web-wrapped cluster of 3 glowing green/amber eggs
-            v.ell(-2, -1, 1.8, 1.8, z >= 5 ? 'AVH' : 'AVB');
-            v.ell(2, -1, 1.8, 1.8, z >= 5 ? 'AVA' : 'AVB');
-            v.ell(0, 2, 1.9, 1.9, 'AVB');
+            v.ell(0, 0, 2.8 * f, 2.6 * f, z >= 7 ? 'AVH' : 'AVB');
+            v.ell(-3, 2, 1.8 * f, 1.8 * f, 'AVO2');
           }
+          if (z === 4 || z === 6) { v.set(-Math.round(5 * f), 0, 'AWH'); v.set(Math.round(5 * f), 0, 'AWH'); }
         } else {
-          v.ell(0, 0, 2.2, 2.0, variant === 0 ? 'AC3' : 'AVH');
+          v.ell(0, 0, 2.2, 2.0, 'AWH');
         }
         arr.push(v);
       }
-      return stackSprite(arr, 0.35 + variant * 0.9, { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.65, subSteps:2, tightBounds:true, flatShade:true, canvasSize:36, zStart:0, baseY:26, totalNormSteps:20 });
+      return stackSprite(arr, 0.25 + variant * 1.1, { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.62, subSteps:2, tightBounds:true, flatShade:true, canvasSize:38, zStart:0, baseY:27, totalNormSteps:22 });
     };
-    SPR.arachnid.nestMounds = [mkNestMound(0), mkNestMound(1)];
+    SPR.arachnid.nestMounds = [mkCraterEggMound(0), mkCraterEggMound(1)];
 
-    // 7. Chunky 1:1 Pixel-Art Infested Nest Territory Mat (440x344 px, pixel-snapped bio-slime patches + thick woven web strands)
-    const nw = 440, nh = 344, ncx = 220, ncy = 172;
+    const nw = 256, nh = 202, ncx = 128, ncy = 101;
     const nc = document.createElement('canvas'); nc.width = nw; nc.height = nh;
     const n2 = nc.getContext('2d'); n2.imageSmoothingEnabled = false;
-    const px = (x, y, w, h, col) => { n2.fillStyle = col; n2.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
     const pixEll = (cx, cy, rx, ry, col, step = 2) => {
       n2.fillStyle = col;
       for (let yy = -ry; yy <= ry; yy += step) {
@@ -716,56 +686,66 @@
         if (span > 0) n2.fillRect(Math.round(cx - span), Math.round(cy + yy), span * 2, step);
       }
     };
-    // Layered pixel-snapped organic bio-slime floor patches
-    pixEll(ncx, ncy, 212, 164, 'rgba(20,30,24,0.62)', 3);
-    for (let p = 0; p < 14; p++) {
-      const pa = p * 0.45, pd = (p % 3) * 44 + 28;
-      pixEll(ncx + Math.cos(pa) * pd, ncy + Math.sin(pa) * pd * C.Y_SQUASH, 58 + (p % 3) * 14, 42 + (p % 2) * 12, p % 2 === 0 ? 'rgba(32,54,34,0.68)' : 'rgba(25,40,32,0.72)', 2);
-    }
-    pixEll(ncx, ncy, 138, 106, 'rgba(38,68,36,0.65)', 2);
-    pixEll(ncx, ncy, 88, 68, 'rgba(52,92,42,0.70)', 2);
-    pixEll(ncx, ncy, 44, 34, 'rgba(66,118,46,0.75)', 2);
-
-    // Pixelated Bresenham thick web strand drawer
-    const pixLine = (x0, y0, x1, y1, col, sz = 2) => {
+    const pixLine = (x0, y0, x1, y1, col, sz = 1) => {
       n2.fillStyle = col;
       const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.5));
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        n2.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), sz, sz);
-      }
+      for (let i = 0; i <= steps; i++) { const t = i / steps; n2.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), sz, sz); }
     };
-    // Thick chunky pixel-art spiderweb radial spokes & scalloped web rings
-    const spokes = 14;
-    for (let s = 0; s < spokes; s++) {
-      const a = (s / spokes) * Math.PI * 2;
-      const len = 185 + ((s * 37) % 28);
-      const ex = ncx + Math.cos(a) * len, ey = ncy + Math.sin(a) * len * C.Y_SQUASH;
-      pixLine(ncx + 1, ncy + 2, ex + 1, ey + 2, 'rgba(15,19,26,0.55)', 2);
-      pixLine(ncx, ncy, ex, ey, '#9ec498', 2);
-      pixLine(ncx, ncy, ex * 0.72 + ncx * 0.28, ey * 0.72 + ncy * 0.28, '#d4eed0', 1);
+    pixEll(ncx, ncy, 122, 95, 'rgba(15,19,26,0.65)', 2);
+    pixEll(ncx, ncy, 114, 88, '#28382e', 2);
+    pixEll(ncx, ncy, 88, 68, '#344c3a', 2);
+    for (let s = 0; s < 24; s++) {
+      const a0 = (s / 24) * Math.PI * 2, a1 = ((s + 1) / 24) * Math.PI * 2;
+      const r0 = 56 + ((s * 13) % 14), r1 = 56 + (((s + 1) * 13) % 14);
+      pixLine(ncx + Math.cos(a0) * 32, ncy + Math.sin(a0) * 25, ncx + Math.cos(a0) * r0, ncy + Math.sin(a0) * r0 * C.Y_SQUASH, '#8fa88c', 2);
+      pixLine(ncx + Math.cos(a0) * r0, ncy + Math.sin(a0) * r0 * C.Y_SQUASH, ncx + Math.cos(a1) * r1, ncy + Math.sin(a1) * r1 * C.Y_SQUASH, '#c8dcc4', 2);
     }
-    for (const frac of [0.16, 0.30, 0.46, 0.64, 0.82]) {
-      const rx = 205 * frac, ry = 160 * frac;
-      for (let s = 0; s < spokes; s++) {
-        const a0 = (s / spokes) * Math.PI * 2, a1 = ((s + 1) / spokes) * Math.PI * 2, am = (a0 + a1) * 0.5;
-        const p0x = ncx + Math.cos(a0) * rx, p0y = ncy + Math.sin(a0) * ry;
-        const p1x = ncx + Math.cos(a1) * rx, p1y = ncy + Math.sin(a1) * ry;
-        const pmx = ncx + Math.cos(am) * rx * 0.86, pmy = ncy + Math.sin(am) * ry * 0.86;
-        pixLine(p0x, p0y + 1, pmx, pmy + 1, 'rgba(15,19,26,0.5)', 2);
-        pixLine(pmx, pmy + 1, p1x, p1y + 1, 'rgba(15,19,26,0.5)', 2);
-        pixLine(p0x, p0y, pmx, pmy, frac < 0.4 ? '#d8f0d2' : '#a6cca0', frac < 0.4 ? 2 : 1);
-        pixLine(pmx, pmy, p1x, p1y, frac < 0.4 ? '#d8f0d2' : '#a6cca0', frac < 0.4 ? 2 : 1);
-      }
-    }
-    // Central woven web mat & scattered toxic spore specks
-    pixEll(ncx, ncy, 28, 21, 'rgba(202,232,196,0.52)', 2);
-    pixEll(ncx, ncy, 18, 13, 'rgba(226,246,220,0.65)', 2);
-    for (let i = 0; i < 42; i++) {
-      const a = i * 2.39996, d = 24 + ((i * 29) % 165);
-      px(ncx + Math.cos(a) * d, ncy + Math.sin(a) * d * C.Y_SQUASH, 2, 2, i % 3 === 0 ? '#39ff14' : '#6cc949');
+    pixEll(ncx, ncy, 48, 37, '#1f5e24', 2);
+    pixEll(ncx, ncy, 36, 28, '#389e34', 2);
+    pixEll(ncx, ncy, 24, 18, '#39ff14', 2);
+    pixEll(ncx, ncy, 12, 9, '#b8ff9e', 2);
+    for (let k = 0; k < 10; k++) {
+      const a = k * 0.63;
+      pixLine(ncx + Math.cos(a) * 6, ncy + Math.sin(a) * 5, ncx + Math.cos(a + 0.5) * 40, ncy + Math.sin(a + 0.5) * 31, '#d8ecd4', 1);
     }
     SPR.arachnid.nestMat = nc;
+
+    const bakeAcidPond = rad => {
+      const rw = rad * 2 + 6, rh = Math.round(rad * C.Y_SQUASH) * 2 + 6;
+      const c = document.createElement('canvas'); c.width = rw; c.height = rh;
+      const p2 = c.getContext('2d'); p2.imageSmoothingEnabled = false;
+      const cx = Math.floor(rw * 0.5), cy = Math.floor(rh * 0.5);
+      const grid = Array.from({ length:rh }, () => new Uint8Array(rw));
+      const blobs = [
+        { ox:0, oy:0, rx:rad * 0.92, ry:rad * C.Y_SQUASH * 0.92 },
+        { ox:rad * 0.34, oy:-rad * 0.14, rx:rad * 0.56, ry:rad * C.Y_SQUASH * 0.52 },
+        { ox:-rad * 0.32, oy:rad * 0.16, rx:rad * 0.54, ry:rad * C.Y_SQUASH * 0.52 },
+        { ox:-rad * 0.12, oy:-rad * 0.24, rx:rad * 0.48, ry:rad * C.Y_SQUASH * 0.48 }
+      ];
+      for (let y = 1; y < rh - 1; y++) for (let x = 1; x < rw - 1; x++) {
+        let best = 9;
+        for (const bl of blobs) {
+          const d = ((x - cx - bl.ox) * (x - cx - bl.ox)) / (bl.rx * bl.rx) + ((y - cy - bl.oy) * (y - cy - bl.oy)) / (bl.ry * bl.ry);
+          if (d < best) best = d;
+        }
+        if (best <= 1.0) grid[y][x] = best < 0.36 ? 3 : best < 0.72 ? 2 : 1;
+      }
+      p2.fillStyle = '#0f131a';
+      for (let y = 1; y < rh - 1; y++) for (let x = 1; x < rw - 1; x++) {
+        if (grid[y][x] === 0 && (grid[y-1][x] || grid[y+1][x] || grid[y][x-1] || grid[y][x+1])) p2.fillRect(x, y, 1, 1);
+      }
+      const cols = ['', '#1d5e18', '#2c9624', '#39ff14'];
+      for (let y = 1; y < rh - 1; y++) for (let x = 1; x < rw - 1; x++) {
+        if (grid[y][x] > 0) { p2.fillStyle = cols[grid[y][x]]; p2.fillRect(x, y, 1, 1); }
+      }
+      p2.fillStyle = '#b8ff9e';
+      p2.fillRect(cx - Math.round(rad * 0.32), cy - Math.round(rad * 0.14), Math.max(3, Math.round(rad * 0.25)), 1);
+      p2.fillRect(cx + Math.round(rad * 0.12), cy + Math.round(rad * 0.12), Math.max(2, Math.round(rad * 0.18)), 1);
+      return c;
+    };
+    SPR.arachnid.acidPonds[44] = bakeAcidPond(44);
+    SPR.arachnid.acidPonds[26] = bakeAcidPond(26);
+    SPR.arachnid.acidPonds[22] = bakeAcidPond(22);
   }
 
   function buildCaches() {
@@ -865,8 +845,7 @@
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // ===== 6-LEGGED JOINTED ARACHNID TRIPOD STRIDE RENDERER =====
-  function drawArachnidLegs(c2, ix, iy, angle, stridePhase, reach, hipSpread, kneeH, segW, chitinCol, hiCol, hitFlash, backHalf) {
+  function drawArachnidLegs(c2, ix, iy, angle, stridePhase, reach, hipSpread, kneeH, segW, upperCol, lowerCol, kneeHiCol, hitFlash, backHalf) {
     const fwdX = Math.cos(angle), fwdY = Math.sin(angle), perpX = -fwdY, perpY = fwdX;
     const legs = [];
     for (const side of [-1, 1]) {
@@ -892,22 +871,27 @@
     for (const lg of legs) {
       c2.strokeStyle = '#0f131a'; c2.lineWidth = segW + 2;
       c2.beginPath(); c2.moveTo(Math.round(lg.hx), Math.round(lg.hy)); c2.lineTo(Math.round(lg.kx), Math.round(lg.ky)); c2.lineTo(Math.round(lg.fx), Math.round(lg.fy)); c2.stroke();
-      c2.strokeStyle = hitFlash ? '#fff8eb' : chitinCol; c2.lineWidth = segW;
-      c2.beginPath(); c2.moveTo(Math.round(lg.hx), Math.round(lg.hy)); c2.lineTo(Math.round(lg.kx), Math.round(lg.ky)); c2.lineTo(Math.round(lg.fx), Math.round(lg.fy)); c2.stroke();
-      if (!hitFlash) { c2.fillStyle = hiCol; c2.fillRect(Math.round(lg.kx) - 1, Math.round(lg.ky) - 1, 2, 2); }
+      c2.strokeStyle = hitFlash ? '#fff8eb' : upperCol; c2.lineWidth = segW;
+      c2.beginPath(); c2.moveTo(Math.round(lg.hx), Math.round(lg.hy)); c2.lineTo(Math.round(lg.kx), Math.round(lg.ky)); c2.stroke();
+      c2.strokeStyle = hitFlash ? '#fff8eb' : lowerCol; c2.lineWidth = Math.max(1, segW - 0.5);
+      c2.beginPath(); c2.moveTo(Math.round(lg.kx), Math.round(lg.ky)); c2.lineTo(Math.round(lg.fx), Math.round(lg.fy)); c2.stroke();
+      if (!hitFlash) {
+        c2.fillStyle = '#0f131a'; c2.fillRect(Math.round(lg.kx) - 1, Math.round(lg.ky) - 3, 2, 2);
+        c2.fillStyle = kneeHiCol; c2.fillRect(Math.round(lg.kx) - 1, Math.round(lg.ky) - 1, 2, 2);
+      }
     }
   }
 
-  function drawSpitterQueen(c2, ix, iy, angle, stridePhase, t, state, stateFrac, hitFlash, isPhase2, scale = 1.0) {
+  function drawSpitterQueen(c2, ix, iy, angle, stridePhase, t, state, stateFrac, hitFlash, isPhase2, scale = 1.35) {
     c2.save(); c2.imageSmoothingEnabled = false;
     c2.translate(Math.round(ix), Math.round(iy));
     if (scale !== 1.0) c2.scale(scale, scale);
 
     const bob = -Math.abs(Math.sin(stridePhase)) * 1.4 + (state === 'queen_acid_windup' ? -stateFrac * 2.5 : 0);
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#2d3744', '#687a91', hitFlash, true);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#202838', '#a82a24', '#4b5d7a', hitFlash, true);
     const qArr = hitFlash ? SPR.arachnid.queenBodyFlash : SPR.arachnid.queenBody;
-    c2.drawImage(qArr[angleToIdx(angle)], -35, Math.round(-48 + bob));
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#384454', '#7c90a8', hitFlash, false);
+    c2.drawImage(qArr[angleToIdx(angle)], -38, Math.round(-52 + bob));
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#29344a', '#d93d43', '#5c7296', hitFlash, false);
 
     const fx = Math.round(Math.cos(angle) * 16), fy = Math.round(Math.sin(angle) * 12 * C.Y_SQUASH - 8 + bob);
     const drip = Math.floor((t * 14) % 6);
@@ -924,10 +908,10 @@
     c2.translate(Math.round(ix), Math.round(iy));
     if (sc !== 1.0) c2.scale(sc, sc);
     const bob = -Math.abs(Math.sin(stridePhase)) * 1.1 + (state === 'guardian_slam_windup' ? -stateFrac * 4.5 : 0);
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#1d242e', '#526275', hitFlash, true);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#1d242e', '#28313d', '#526275', hitFlash, true);
     const arr = hitFlash ? SPR.arachnid.guardianBodyFlash : (gen > 0 ? SPR.arachnid.guardianAmber : SPR.arachnid.guardianBody);
     c2.drawImage(arr[angleToIdx(angle)], -24, Math.round(-34 + bob));
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#2b3442', '#6c7e93', hitFlash, false);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#2b3442', '#384454', '#6c7e93', hitFlash, false);
     c2.restore();
   }
 
@@ -935,13 +919,12 @@
     c2.save(); c2.imageSmoothingEnabled = false;
     c2.translate(Math.round(ix), Math.round(iy));
     const bob = moving ? -Math.abs(Math.sin(stridePhase)) * 1.0 : 0;
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#228b22', '#39ff14', hitFlash, true);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#228b22', '#2eb82e', '#39ff14', hitFlash, true);
     c2.drawImage((hitFlash ? SPR.arachnid.spiderBodyFlash : SPR.arachnid.spiderBody)[angleToIdx(angle)], -11, Math.round(-15 + bob));
-    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#2eb82e', '#b8ff9e', hitFlash, false);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#2eb82e', '#39ff14', '#b8ff9e', hitFlash, false);
     c2.restore();
   }
 
-  // ===== HEAVY BULK TITAN SIEGE MECH RENDERER (100% UNTOUCHED) =====
   function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
     c2.save();
     c2.imageSmoothingEnabled = false;
@@ -1002,10 +985,9 @@
     c2.restore();
   }
 
-  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER =====
   function drawCustomBossParts(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash, silhouette = false) {
     if (zType === 'boss_queen') {
-      drawSpitterQueen(c2, ix, iy, angle, t * 5.2, t, state, stateFrac, hitFlash || silhouette, false, sc < 1.5 ? sc * 0.65 : 1.0);
+      drawSpitterQueen(c2, ix, iy, angle, t * 5.2, t, state, stateFrac, hitFlash || silhouette, false, sc < 1.5 ? sc * 0.78 : 1.35);
       return;
     }
     const sin = Math.sin(angle), cos = Math.cos(angle), perpX = -sin, perpY = cos;
@@ -1128,7 +1110,7 @@
       c2.fillStyle = '#475062'; c2.fillRect(mb.x * sx, mb.y * sy, mb.w * sx, mb.h * sy); c2.fillStyle = '#2d333d'; c2.fillRect(ah.x * sx, ah.y * sy, ah.w * sx, ah.h * sy);
       c2.fillStyle = '#404b5e'; c2.fillRect(ob.x * sx, ob.y * sy, ob.w * sx, ob.h * sy); c2.fillStyle = '#627084'; c2.fillRect(sb.x * sx, sb.y * sy, sb.w * sx, sb.h * sy);
       c2.fillStyle = '#f29b29'; c2.fillRect(390 * sx, 410 * sy, 150 * sx, 240 * sy); c2.fillRect(1110 * sx, 840 * sy, 150 * sx, 240 * sy); c2.fillRect(1510 * sx, 810 * sy, 150 * sx, 165 * sy);
-      c2.strokeStyle = '#ffd447'; c2.lineWidth = 1; c2.beginPath(); c2.ellipse(830 * sx, 760 * sy, 130 * sx, 130 * sx, 0, 0, Math.PI * 2); c2.stroke();
+      c2.strokeStyle = '#ffd447'; c2.lineWidth = 1; c2.beginPath(); c2.ellipse(830 * sx, 760 * sy, 130 * sx, 130 * sy, 0, 0, Math.PI * 2); c2.stroke();
       c2.fillStyle = '#ff9838'; for (const d of DS.map.getBlastDoorDefs('city')) c2.fillRect(d.x * sx, d.y * sy, Math.max(2, d.w * sx), Math.max(2, d.h * sy));
       c2.fillStyle = '#38d2ff'; for (const e of DS.map.getEmpDefs('city')) c2.fillRect(e.x * sx - 1.5, e.y * sy - 1.5, 3, 3);
     } else if (mapId === 'bunker') { c2.fillStyle = '#2c3340'; c2.fillRect(40 * sx, 40 * sy, 720 * sx, 460 * sy); c2.fillStyle = '#384152'; c2.fillRect(300 * sx, 175 * sy, 200 * sx, 190 * sy); }
@@ -1142,7 +1124,7 @@
     const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
     c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.82, 16, 7, 0, 0, Math.PI * 2); c2.fill();
     if (zType === 'boss_queen') {
-      drawSpitterQueen(c2, w * 0.5, h * 0.78, time * 1.1, time * 5.2, time, 'chase', 0, false, false, 0.95);
+      drawSpitterQueen(c2, w * 0.5, h * 0.78, time * 1.1, time * 5.2, time, 'chase', 0, false, false, 1.05);
     } else if (isBoss) {
       drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
     } else {
@@ -1192,23 +1174,29 @@
     if (st.w >= 100) drawPixelText(ctx, `▲ ${st.floorHigh + 1}F`, Math.round(mx), Math.round(my) + 4, '#ffd447');
   }
 
-  // ===== 2.5D CHUNKY PIXEL-ART INFESTED BROOD TERRITORY MAT & ANIMATED SPORES =====
   function drawBroodTerritoryMat(n, time) {
     const [cx, cy] = worldToScreen(n.x, n.y, n.floor * C.FLOOR_HEIGHT);
-    const grow = Math.min(1, (n.age || 1) / 0.75);
-    const dw = Math.round(440 * grow), dh = Math.round(344 * grow);
+    const grow = Math.min(1, (n.age || 1) / 0.65);
+    const dw = Math.round(256 * grow), dh = Math.round(202 * grow);
     if (SPR.arachnid.nestMat && dw > 4 && dh > 4) {
       ctx.save(); ctx.imageSmoothingEnabled = false;
       ctx.drawImage(SPR.arachnid.nestMat, Math.round(cx - dw * 0.5), Math.round(cy - dh * 0.5), dw, dh);
       ctx.restore();
     }
-    // Animated bubbling pixel spore spots across the bio-slime floor
-    for (let b = 0; b < 8; b++) {
-      const ba = (b / 8) * Math.PI * 2 + (n.seed || 0) * 0.3, bd = (45 + (b % 3) * 48) * grow;
+    for (let b = 0; b < 5; b++) {
+      const ba = time * 1.8 + b * 1.25, bd = (8 + (b % 3) * 10) * grow;
       const bx = Math.round(cx + Math.cos(ba) * bd), by = Math.round(cy + Math.sin(ba) * bd * C.Y_SQUASH);
       const pop = Math.floor((time * 4 + b * 1.3) % 4);
       ctx.fillStyle = pop === 0 ? '#b8ff9e' : '#39ff14';
-      ctx.fillRect(bx, by - pop, pop < 2 ? 2 : 1, pop < 2 ? 2 : 1);
+      ctx.fillRect(bx, by - pop, 2, 2);
+    }
+  }
+
+  function drawPixelRing(c2, cx, cy, r, col, segs = 28) {
+    c2.fillStyle = col;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      c2.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r * C.Y_SQUASH) - 1, 2, 2);
     }
   }
 
@@ -1217,21 +1205,32 @@
     const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
     if (z.state === 'queen_acid_windup') {
       const tgs = z.acidTargets || [];
-      ctx.save();
       for (const tg of tgs) {
         const [tx, ty] = worldToScreen(tg.x, tg.y, z.floor * C.FLOOR_HEIGHT + 2);
         const r = tg.r || 44;
-        ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.ellipse(Math.round(tx), Math.round(ty), r, r * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = `rgba(57,255,20,${0.14 + fr * 0.28})`;
-        ctx.beginPath(); ctx.ellipse(Math.round(tx), Math.round(ty), r * fr, r * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill();
+        drawPixelRing(ctx, tx, ty, r, '#39ff14', 28);
+        drawPixelRing(ctx, tx, ty, Math.max(4, r * fr), '#b8ff9e', 20);
       }
-      ctx.restore();
     } else if (z.state === 'guardian_slam_windup') {
-      ctx.save(); ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(ix, iy, 58, 58 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = `rgba(57,255,20,${0.16 + fr * 0.26})`;
-      ctx.beginPath(); ctx.ellipse(ix, iy, 58 * fr, 58 * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      drawPixelRing(ctx, ix, iy, 62, '#ff3b30', 32);
+      drawPixelRing(ctx, ix, iy, Math.max(5, 62 * fr), '#39ff14', 24);
+      ctx.fillStyle = 'rgba(57,255,20,0.20)';
+      ctx.fillRect(Math.round(ix - 30 * fr), Math.round(iy - 22 * fr), Math.round(60 * fr), Math.round(44 * fr));
+    } else if (z.state === 'guardian_charge_windup') {
+      const len = 165, dx = z.lungeDirX, dy = z.lungeDirY, px = -dy;
+      const halfW = 14;
+      for (let d = 10; d <= len; d += 6) {
+        const [sx, sy] = worldToScreen(z.x + dx * d, z.y + dy * d, z.z + 2);
+        const [lx, ly] = worldToScreen(z.x + dx * d - px * halfW, z.y + dy * d - (dx) * halfW, z.z + 2);
+        const [rx, ry] = worldToScreen(z.x + dx * d + px * halfW, z.y + dy * d + (dx) * halfW, z.z + 2);
+        ctx.fillStyle = '#ff3b30';
+        ctx.fillRect(Math.round(lx), Math.round(ly), 2, 2);
+        ctx.fillRect(Math.round(rx), Math.round(ry), 2, 2);
+        if (d <= len * fr) {
+          ctx.fillStyle = '#39ff14';
+          ctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 1, 4, 3);
+        }
+      }
     } else if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
       const len = z.state === 'leap_windup' ? 76 : 135, [tx, ty] = worldToScreen(z.x + z.lungeDirX * len, z.y + z.lungeDirY * len, z.z + 2);
       ctx.save(); ctx.strokeStyle = 'rgba(255,55,55,0.45)'; ctx.lineWidth = z.state === 'brute_charge_windup' ? 18 : 11;
@@ -1266,26 +1265,26 @@
     const S = DS.state;
     for (const d of DS.fx.decals) { if (d.floor !== f) continue; const [dx, dy] = worldToScreen(d.x, d.y, d.z); ctx.fillStyle = d.color; ctx.fillRect(Math.round(dx - d.r * 0.5), Math.round(dy - d.r * 0.3), d.r, Math.max(2, Math.round(d.r * 0.6))); }
 
-    // 2.5D Chunky Pixel-Art Infested Brood Territory Ground Mat
     for (const n of S.broodNests || []) if (n.floor === f) drawBroodTerritoryMat(n, S.time);
 
-    // Bubbling Toxic Acid Pools
     for (const ap of S.acidPools) {
       if (ap.floor !== f) continue;
       const [ax, ay] = worldToScreen(ap.x, ap.y, ap.floor * C.FLOOR_HEIGHT);
       const ix = Math.round(ax), iy = Math.round(ay);
       const fade = ap.timer < 0.8 ? Math.max(0.15, ap.timer / 0.8) : 1.0;
-      ctx.save(); ctx.globalAlpha *= fade;
-      ctx.fillStyle = ap.isQueenPool ? 'rgba(42,165,30,0.44)' : 'rgba(108,235,84,0.34)';
-      ctx.beginPath(); ctx.ellipse(ix, iy, ap.radius, ap.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill();
-      if (ap.isQueenPool) {
-        ctx.strokeStyle = 'rgba(57,255,20,0.75)'; ctx.lineWidth = 1; ctx.stroke();
-        for (let b = 0; b < 4; b++) {
-          const ba = S.time * 2.2 + b * 1.6 + ap.x, br = (ap.radius * 0.55) * ((b + 1) / 4);
-          const bx = Math.round(ix + Math.cos(ba) * br), by = Math.round(iy + Math.sin(ba) * br * C.Y_SQUASH - Math.abs(Math.sin(S.time * 6 + b)) * 2);
-          ctx.fillStyle = b % 2 === 0 ? '#b8ff9e' : '#39ff14';
-          ctx.fillRect(bx, by, 2, 2);
-        }
+      const pondCv = SPR.arachnid.acidPonds[ap.radius] || SPR.arachnid.acidPonds[26];
+      ctx.save(); ctx.globalAlpha *= fade * 0.88;
+      if (pondCv) {
+        const sc = (ap.radius === 44 || ap.radius === 26 || ap.radius === 22) ? 1.0 : (ap.radius / 26);
+        const dw = Math.round(pondCv.width * sc), dh = Math.round(pondCv.height * sc);
+        ctx.drawImage(pondCv, Math.round(ix - dw * 0.5), Math.round(iy - dh * 0.5), dw, dh);
+      }
+      for (let b = 0; b < 4; b++) {
+        const ba = S.time * 2.1 + b * 1.6 + ap.x, br = (ap.radius * 0.50) * ((b + 1) / 4);
+        const rise = Math.floor((S.time * 6 + b * 2) % 4);
+        const bx = Math.round(ix + Math.cos(ba) * br), by = Math.round(iy + Math.sin(ba) * br * C.Y_SQUASH - rise);
+        ctx.fillStyle = '#0f131a'; ctx.fillRect(bx - 1, by - 1, 4, 4);
+        ctx.fillStyle = b % 2 === 0 ? '#b8ff9e' : '#39ff14'; ctx.fillRect(bx, by, 2, 2);
       }
       ctx.restore();
     }
@@ -1320,31 +1319,29 @@
 
     const dl = [];
 
-    // 2.5D Z-Stacked Web-Wrapped Egg Sacs & Chitinous Organic Mounds inside Infested Brood Territory
     for (const n of S.broodNests || []) {
       if (n.floor !== f) continue;
-      const grow = Math.min(1, (n.age || 1) / 0.75);
-      for (let m = 0; m < 7; m++) {
-        const ma = (m / 7) * Math.PI * 2 + 0.35 + (n.seed || 0) * 0.2;
-        const md = (64 + (m % 3) * 44) * grow;
+      const grow = Math.min(1, (n.age || 1) / 0.65);
+      const count = 16;
+      for (let m = 0; m < count; m++) {
+        const ma = (m / count) * Math.PI * 2 + (n.seed || 0) * 0.12;
+        const md = (104 + (m % 2) * 12) * grow;
         const wx = n.x + Math.cos(ma) * md, wy = n.y + Math.sin(ma) * md;
         dl.push({ sortY: wy, fn: () => {
           const [mx, my] = worldToScreen(wx, wy, n.floor * C.FLOOR_HEIGHT);
           const ix = Math.round(mx), iy = Math.round(my);
-          const pulse = 1 + Math.sin(S.time * 4.5 + m * 1.7) * 0.08;
-          drawShadow(wx, wy, n.floor * C.FLOOR_HEIGHT, 9, 4);
+          const pulse = 1 + Math.sin(S.time * 4.2 + m * 1.4) * 0.06;
+          drawShadow(wx, wy, n.floor * C.FLOOR_HEIGHT, 10, 4.5);
           ctx.save(); ctx.translate(ix, iy); ctx.scale(pulse, 2 - pulse);
-          ctx.drawImage(SPR.arachnid.nestMounds[m % 2], -18, -26);
+          ctx.drawImage(SPR.arachnid.nestMounds[m % 2], -19, -27);
           ctx.restore();
-          if (Math.floor(S.time * 3 + m) % 2 === 0) {
-            ctx.fillStyle = m % 2 === 0 ? '#39ff14' : '#ffb224';
-            ctx.fillRect(ix - 1, iy - 12, 2, 2);
+          if (Math.floor(S.time * 3 + m) % 3 === 0) {
+            ctx.fillStyle = '#39ff14'; ctx.fillRect(ix - 1, iy - 12, 2, 2);
           }
         } });
       }
     }
 
-    // 2.5D Z-Stacked Brood Pods & Giant Guardian Bio-Pods (swelling + cracking green veins before burst)
     for (const eg of S.broodEggs || []) {
       if (eg.floor !== f) continue;
       dl.push({ sortY: eg.y, fn: () => {
@@ -1360,12 +1357,12 @@
           ctx.beginPath(); ctx.arc(ix, iy, 16, -Math.PI * 0.5, -Math.PI * 0.5 + fr * Math.PI * 2); ctx.stroke();
           drawPixelText(ctx, `GUARDIAN ${eg.timer.toFixed(1)}S`, ix, iy - 25, '#39ff14');
         } else {
-          drawShadow(eg.x, eg.y, eg.floor * C.FLOOR_HEIGHT, 5.5, 2.8);
+          drawShadow(eg.x, eg.y, eg.floor * C.FLOOR_HEIGHT, 6, 3);
           const fr = eg.phase === 'hatch' ? Math.max(0, 1 - eg.timer / Math.max(0.1, eg.maxTimer)) : 0;
-          const swell = eg.phase === 'hatch' ? (1.0 + fr * 0.24 + Math.sin(S.time * 26) * 0.05) : 1.0;
+          const swell = eg.phase === 'hatch' ? (1.0 + fr * 0.25 + Math.sin(S.time * 26) * 0.05) : 1.0;
           const cracked = eg.phase === 'hatch' && eg.timer < 0.28;
           ctx.save(); ctx.translate(ix, iy); ctx.scale(swell, swell);
-          ctx.drawImage(cracked ? SPR.arachnid.broodPodCrack : SPR.arachnid.broodPod, -13, -19);
+          ctx.drawImage(cracked ? SPR.arachnid.broodPodCrack : SPR.arachnid.broodPod, -14, -20);
           ctx.restore();
         }
       } });
@@ -1449,18 +1446,19 @@
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
       if (z.type === 'boss_queen') {
-        drawShadow(z.x, z.y, z.z, 22, 10);
+        drawShadow(z.x, z.y, z.z, 30, 13);
         const pulse = 1 + Math.sin(S.time * 6) * 0.10;
         ctx.strokeStyle = z.queenPhase === 2 ? 'rgba(57,255,20,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 24 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 32 * pulse, 13.5 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
         const maxT = Math.max(0.1, z.maxStateTimer || 0.85), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
-        drawSpitterQueen(ctx, ix, iy, z.upperAngle, z.stridePhase, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0, z.queenPhase === 2, 1.0);
-        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy - 28, 12, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
+        drawSpitterQueen(ctx, ix, iy, z.upperAngle, z.stridePhase, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0, z.queenPhase === 2, 1.35);
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy - 36, 15, 6, 0, 0, Math.PI * 2); ctx.stroke(); }
         return;
       }
       if (z.type === 'brood_guardian') {
         const gScale = (z.customScale || 1.85) / 1.85;
         drawShadow(z.x, z.y, z.z, 15 * gScale, 7 * gScale);
+        drawPixelRing(ctx, ix, iy + 1, (17 + Math.sin(S.time * 5) * 1.5) * gScale, (z.guardianGen || 0) > 0 ? '#ffb224' : '#39ff14', 18);
         const maxT = Math.max(0.1, z.maxStateTimer || 0.7), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
         drawBroodGuardian(ctx, ix, iy, z.upperAngle, z.stridePhase, gScale, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0, z.guardianGen || 0);
         if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(22 * gScale), 9 * gScale, 4 * gScale, 0, 0, Math.PI * 2); ctx.stroke(); }
@@ -1533,7 +1531,7 @@
       if (pl.overdriveTimer > 0) { ctx.strokeStyle = '#d96bff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
       else if (pl.buffTimer > 0) { ctx.strokeStyle = 'rgba(72,201,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 7, 4, 0, 0, Math.PI * 2); ctx.stroke(); }
 
-      // Clean pixel-art rising toxic green bubbles/droplets when POISONED (NO green box, NO name tag change!)
+      // Clean rising #39ff14 pixel-art poison bubbles ONLY (no green box overlay, no name change)
       if ((pl.poisonTimer || 0) > 0) {
         for (let b = 0; b < 5; b++) {
           const ph = ((S.time * 1.9 + b * 0.23 + pl.id * 0.17) % 1);
@@ -1573,7 +1571,7 @@
       if (ep.isQueenGlob) {
         ctx.fillStyle = '#0f131a'; ctx.fillRect(Math.round(ex) - 4, Math.round(ey) - 4, 8, 8);
         ctx.fillStyle = '#39ff14'; ctx.fillRect(Math.round(ex) - 3, Math.round(ey) - 3, 6, 6);
-        ctx.fillStyle = '#d9ff9e'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 2, 2, 2);
+        ctx.fillStyle = '#b8ff9e'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 2, 2, 2);
       } else {
         ctx.fillStyle = ep.color || '#8aff59'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 4, 4); ctx.fillStyle = ep.color ? '#ffd8d0' : '#ebffd9'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2);
       }
@@ -1601,7 +1599,7 @@
       for (const bz of S.braziers) if (bz.litTimer > 0) { const [bx, by] = worldToScreen(bz.x, bz.y, 8); carveCircle(bx, by, 62, 0.96); }
       for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); carveCircle(cx, cy, 46, 0.92); }
       for (const pk of S.pickups) if (pk.type === 'supply_chest') { const [px, py] = worldToScreen(pk.x, pk.y, pk.z + 4); carveCircle(px, py, 36, 0.88); }
-      for (const n of S.broodNests || []) { const [nx, ny] = worldToScreen(n.x, n.y, n.floor * C.FLOOR_HEIGHT + 8); carveCircle(nx, ny, 95, 0.72); }
+      for (const n of S.broodNests || []) { const [nx, ny] = worldToScreen(n.x, n.y, n.floor * C.FLOOR_HEIGHT + 8); carveCircle(nx, ny, 78, 0.75); }
       for (const lp of lamps) { const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 0.58 : 0.16; const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16); carveCircle(lx, ly, lp.rad, isBunker ? fl * 0.65 : fl); }
       for (const sm of mechSummons) { const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z + 12); carveCircle(sx, sy, 68, 0.96); }
       ctx.drawImage(lightCanvas, 0, 0);
@@ -1835,7 +1833,7 @@
             DS.sim.stepGuestClient();
             DS.net.syncAccum += C.DT; if (DS.net.syncAccum >= 1 / 20) { DS.net.syncAccum = 0; DS.net.sendInput(); }
           }
-          if (DS.fx.godMode && lp && !lp.reconnecting) { lp.hp = lp.maxHp; lp.armor = lp.maxArmor; lp.invuln = 1.0; lp.downed = false; lp.dead = false; }
+          if (DS.fx.godMode && lp && !lp.reconnecting) { lp.hp = lp.maxHp; lp.armor = lp.maxArmor; lp.downed = false; lp.dead = false; }
           DS.sim.updateFX(); acc -= C.DT; steps++;
         }
         updateVisualFXLists(dt);

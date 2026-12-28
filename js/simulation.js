@@ -697,7 +697,7 @@
     const S = DS.state;
     const cx = Math.max(24, Math.min(DS.map.width - 24, x));
     const cy = Math.max(24, Math.min(DS.map.height - 24, y));
-    while (S.acidPools.length >= 24) S.acidPools.shift();
+    while (S.acidPools.length >= 26) S.acidPools.shift();
     S.acidPools.push({ x:cx, y:cy, floor, radius, timer:duration, maxTimer:duration, tick:0, isQueenPool });
   }
 
@@ -731,7 +731,7 @@
         ];
     let best = candidates[0], bestScore = -1;
     for (const c of candidates) {
-      const safe = clampSafeSpot(c.x, c.y, 0, 14);
+      const safe = clampSafeSpot(c.x, c.y, 0, 18);
       let minD = 99999;
       for (const pl of alive) minD = Math.min(minD, Math.hypot(safe.x - pl.x, safe.y - pl.y));
       if (!alive.length) minD = Math.hypot(safe.x - q.x, safe.y - q.y);
@@ -768,13 +768,14 @@
     q.swarmCd = 0.6;
     q.acidSpitCd = 2.0;
     q.guardianCd = 0;
-    const nest = { id:S.nextId++, queenId:q.id, x:q.x, y:q.y, floor:q.floor, radius:220, age:0, seed:Math.floor(Math.random() * 9999) };
+    // Compact 125px Egg-Crater Nest (no screen-wide webs!)
+    const nest = { id:S.nextId++, queenId:q.id, x:q.x, y:q.y, floor:q.floor, radius:125, age:0, seed:Math.floor(Math.random() * 9999) };
     S.broodNests.push(nest);
     q.nestId = nest.id;
     DS.audio.play('enrage', true);
-    emitFx({ k:'shock', x:q.x, y:q.y, z:q.z, f:q.floor, maxR:180, c:'#39ff14' });
+    emitFx({ k:'shock', x:q.x, y:q.y, z:q.z, f:q.floor, maxR:125, c:'#39ff14' });
     emitFx({ k:'burst', x:q.x, y:q.y, z:q.z + 8, c:'#39ff14', n:22, s:70 });
-    emitFx({ k:'banner', t:'☠ INFESTED BROOD TERRITORY ESTABLISHED!' });
+    emitFx({ k:'banner', t:'☠ INFESTED EGG-CRATER TERRITORY ESTABLISHED!' });
     layGuardianEgg(q);
   }
 
@@ -844,7 +845,6 @@
     q.acidSpitCd = cdSeconds;
   }
 
-  // Acid Spiderling: 1.08x player speed (~110 px/s) + 0.25s hatch stagger
   function spawnSpiderling(x, y, floor, ownerId = 0, hatchStagger = 0.25) {
     if (countActiveSpiderlings() >= MAX_ACTIVE_SPIDERLINGS) return null;
     const S = DS.state, w = S.wave, pc = S.players.length;
@@ -857,7 +857,7 @@
       angle:Math.random() * 6.28, upperAngle:0, stridePhase:Math.random() * 6,
       targetX:sp.x, targetY:sp.y, targetZ:floor * C.FLOOR_HEIGHT, targetAngle:0,
       hp:Math.max(18, Math.round(28 * scale)), maxHp:Math.max(18, Math.round(28 * scale)),
-      speed:Math.round(110 * diff.spdMult), // 1.08x player walk speed (~102 * 1.08)
+      speed:Math.round(110 * diff.spdMult),
       damage:Math.max(6, Math.round(9 * diff.dmgMult)), attackRange:10,
       state:hatchStagger > 0 ? 'recover' : 'chase', stateTimer:hatchStagger, maxStateTimer:0.4,
       abilityCd:1.5, abilityPhase:0,
@@ -884,9 +884,10 @@
       angle:0, upperAngle:0, stridePhase:0,
       targetX:sp.x, targetY:sp.y, targetZ:floor * C.FLOOR_HEIGHT, targetAngle:0,
       hp, maxHp:hp,
-      speed:Math.round((46 + Math.min(12, gen * 4)) * diff.spdMult),
-      damage:Math.round((24 + gen * 5) * diff.dmgMult), attackRange:19,
-      state:'chase', stateTimer:0, maxStateTimer:0.75, abilityCd:2.2, abilityPhase:0,
+      speed:Math.round((48 + Math.min(12, gen * 4)) * diff.spdMult),
+      damage:Math.round((26 + gen * 5) * diff.dmgMult), attackRange:19,
+      state:'chase', stateTimer:0, maxStateTimer:0.75,
+      abilityCd:1.5, chargeCd:2.8, chargeHitIds:[], abilityPhase:0,
       enraged:gen > 0, buffed:false, burnTimer:0, burnTick:0, slowTimer:0, cryoDomeSlow:false, cryoVuln:false,
       stunTimer:0, hitFlash:0, hitSquash:0, stuckCount:0, bossStuckTimer:0, bossLastX:sp.x, bossLastY:sp.y,
       slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0
@@ -968,7 +969,7 @@
       hp = Math.round(bossDef.hp * coopScale * diff.hpMult * waveBoost * (isApex ? 1.45 : 1.0));
       spd = bossDef.speed * spdScale * (isApex ? 1.15 : 1.0);
       dmg = Math.round(bossDef.dmg * dmgScale * (isApex ? 1.2 : 1.0));
-      rad = bossDef.rad; ar = bossDef.ar;
+      rad = type === 'boss_queen' ? 18 : bossDef.rad; ar = bossDef.ar;
     } else if (type === 'spawner') { hp = Math.round(280 * scale); spd = 24 * spdScale; dmg = Math.round(16 * dmgScale); rad = 8; ar = 14; }
     else if (type === 'commander') { hp = Math.round(180 * scale); spd = 34 * spdScale; dmg = Math.round(14 * dmgScale); rad = 7; ar = 13; }
     else if (type === 'phalanx') { hp = Math.round(190 * scale); spd = 31 * spdScale; dmg = Math.round(18 * dmgScale); rad = 7; ar = 13; }
@@ -1142,14 +1143,14 @@
     else t.hp -= dmg;
   }
 
-  function damagePlayer(p, dmg, sx, sy, silent = false) {
+  function damagePlayer(p, dmg, sx, sy, silent = false, kbForce = 55) {
     if (p.dead || p.downed || p.reconnecting || (!silent && p.invuln > 0)) return;
     p.hitFlash = silent ? 0.08 : 0.14;
     if (!silent) p.invuln = 0.25;
     if (p.armor > 0) { const absorb = Math.min(p.armor, dmg * 0.6); p.armor = Math.max(0, p.armor - absorb); p.hp = Math.max(0, p.hp - (dmg - absorb)); }
     else p.hp = Math.max(0, p.hp - dmg);
     if (!silent) {
-      const a = Math.atan2(p.y - sy, p.x - sx); p.vx += Math.cos(a) * 55; p.vy += Math.sin(a) * 55;
+      const a = Math.atan2(p.y - sy, p.x - sx); p.vx += Math.cos(a) * kbForce; p.vy += Math.sin(a) * kbForce;
       DS.audio.play('hurt', true);
     }
     if (p.hp <= 0) {
@@ -1326,7 +1327,6 @@
 
     for (const n of S.broodNests) n.age += DT;
 
-    // Untargetable Brood Pods & Giant Guardian Bio-Pod with 0.25s hatch stagger + acid splatter ring
     for (let i = S.broodEggs.length - 1; i >= 0; i--) {
       const eg = S.broodEggs[i];
       if (eg.phase === 'flight') {
@@ -1653,7 +1653,7 @@
       if (hit || ep.life <= 0) {
         emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:ep.color || '#39ff14', n:ep.isQueenGlob ? 10 : 6, s:42 });
         if (ep.isQueenGlob) spawnAcidPool(ep.x, ep.y, ep.floor, 44, 6.0, true);
-        else if (ep.leavesPool && S.acidPools.length < 24) spawnAcidPool(ep.x, ep.y, ep.floor, 22, 4.8, true);
+        else if (ep.leavesPool && S.acidPools.length < 26) spawnAcidPool(ep.x, ep.y, ep.floor, 22, 4.8, true);
         S.enemyProjectiles.splice(i, 1);
       }
     }
@@ -1679,6 +1679,7 @@
       const sm = (z.cryoDomeSlow ? 0.30 : (z.slowTimer > 0 ? 0.50 : 1.0)) * (z.buffed ? 1.3 : 1.0);
       const cdMult = (z.enraged ? 1.45 : 1.0) * (z.apex ? 1.25 : 1.0);
       if (z.abilityCd > 0) z.abilityCd = Math.max(0, z.abilityCd - DT * sm * cdMult);
+      if (z.chargeCd > 0) z.chargeCd = Math.max(0, z.chargeCd - DT * sm * cdMult);
 
       let doorTgt = null;
       for (const d of S.blastDoors) if (d.hp > 0 && d.floor === z.floor && Math.hypot(Math.max(d.x, Math.min(z.x, d.x + d.w)) - z.x, Math.max(d.y, Math.min(z.y, d.y + d.h)) - z.y) <= z.radius + 9) { doorTgt = d; break; }
@@ -1761,20 +1762,21 @@
           }
 
           const patrolA = S.time * 0.65;
-          const ptx = z.nestTargetX + Math.cos(patrolA) * 28, pty = z.nestTargetY + Math.sin(patrolA) * 18;
+          const ptx = z.nestTargetX + Math.cos(patrolA) * 24, pty = z.nestTargetY + Math.sin(patrolA) * 16;
           const pd = Math.hypot(ptx - z.x, pty - z.y);
           if (pd > 4) { const pa = Math.atan2(pty - z.y, ptx - z.x); z.vx = Math.cos(pa) * 28; z.vy = Math.sin(pa) * 28; z.x += z.vx * DT; z.y += z.vy * DT; DS.map.resolveCollisions(z, z.radius, S); z.stridePhase += 0.16; }
           else { z.vx = 0; z.vy = 0; }
           z.angle = lerpAngle(z.angle, Math.atan2(tgt.y - z.y, tgt.x - z.x), 0.18);
           z.upperAngle = z.angle;
 
+          // Swarm flood inside compact 125px nest (spawn ring 36–105px)
           z.swarmCd = (z.swarmCd || 0) - DT;
           if (z.swarmCd <= 0) {
             z.swarmCd = 2.5;
             const activeSp = countActiveSpiderlings();
             const want = Math.min(MAX_ACTIVE_SPIDERLINGS - activeSp, 6 + Math.floor(Math.random() * 3));
             for (let k = 0; k < want; k++) {
-              const sa = Math.random() * Math.PI * 2, sd = 52 + Math.random() * 98;
+              const sa = Math.random() * Math.PI * 2, sd = 36 + Math.random() * 69;
               const sx = z.nestTargetX + Math.cos(sa) * sd, sy = z.nestTargetY + Math.sin(sa) * sd;
               spawnSpiderling(sx, sy, z.floor, z.id, 0.25);
               emitFx({ k:'burst', x:sx, y:sy, z:z.z + 2, c:'#39ff14', n:3, s:26 });
@@ -1819,22 +1821,77 @@
         }
       }
 
+      // ===== GOLIATH BROOD GUARDIAN 2-ABILITY FEAR REWORK =====
       if (z.type === 'brood_guardian') {
         if (z.state === 'guardian_slam_windup') {
           z.stateTimer -= DT * sm; z.vx *= 0.68; z.vy *= 0.68;
           if (z.stateTimer <= 0) {
-            emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:58, c:'#39ff14' });
+            emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:62, c:'#39ff14' });
             DS.audio.play('boss', true);
-            for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 58) { damagePlayer(pl, z.damage, z.x, z.y); inflictPoison(pl, 2.5); }
-            for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 58) damageTurret(t, z.damage * 1.4);
+            for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 62) {
+              damagePlayer(pl, z.damage, z.x, z.y, false, 145);
+              inflictPoison(pl, 3.0);
+            }
+            for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 62) damageTurret(t, z.damage * 1.4);
+            // Spawn 3 mini bubbling acid pools (radius 26px, duration 4.5s) around impact
+            for (let k = 0; k < 3; k++) {
+              const pa = z.angle + k * ((Math.PI * 2) / 3);
+              spawnAcidPool(z.x + Math.cos(pa) * 34, z.y + Math.sin(pa) * 34, z.floor, 26, 4.5, true);
+            }
             z.state = 'recover'; z.stateTimer = 0.42;
           }
           continue;
         }
-        if (z.state === 'chase' && sf && z.abilityCd <= 0 && dtt <= 52) {
-          z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x);
-          z.state = 'guardian_slam_windup'; z.stateTimer = 0.70; z.maxStateTimer = 0.70; z.abilityCd = 3.2;
+        if (z.state === 'guardian_charge_windup') {
+          z.stateTimer -= DT * sm; z.vx *= 0.7; z.vy *= 0.7;
+          if (z.stateTimer <= 0) {
+            z.state = 'guardian_charge'; z.stateTimer = 0.45; z.chargeHitIds = [];
+            z.vx = z.lungeDirX * 185; z.vy = z.lungeDirY * 185;
+            DS.audio.play('dash', true);
+          }
           continue;
+        }
+        if (z.state === 'guardian_charge') {
+          z.stateTimer -= DT;
+          const s = 185 * sm; z.vx = z.lungeDirX * s; z.vy = z.lungeDirY * s;
+          z.stridePhase += 0.42;
+          if (S.tick % 2 === 0) emitFx({ k:'burst', x:z.x, y:z.y, z:z.z + 4, c:'#39ff14', n:3, s:30 });
+          const ox = z.x, oy = z.y; let hitW = false;
+          for (let sub = 0; sub < 3; sub++) { z.x += (z.vx * DT) / 3; z.y += (z.vy * DT) / 3; if (DS.map.resolveCollisions(z, z.radius, S)) hitW = true; }
+          for (const pl of S.players) {
+            if (pl.dead || pl.downed || pl.reconnecting || pl.floor !== z.floor || z.chargeHitIds.includes('p' + pl.id)) continue;
+            if (Math.hypot(pl.x - z.x, pl.y - z.y) <= z.radius + 13) {
+              z.chargeHitIds.push('p' + pl.id);
+              damagePlayer(pl, Math.round(z.damage * 1.3), z.x, z.y, false, 165);
+              inflictPoison(pl, 2.5);
+            }
+          }
+          for (const t of S.turrets) {
+            if (t.floor !== z.floor || z.chargeHitIds.includes('t' + t.id)) continue;
+            if (Math.hypot(t.x - z.x, t.y - z.y) <= z.radius + (t.kind === 'mech' ? 18 : 9)) {
+              z.chargeHitIds.push('t' + t.id);
+              damageTurret(t, Math.round(z.damage * 1.3));
+            }
+          }
+          if ((hitW && Math.hypot(z.x - ox, z.y - oy) < 0.8) || z.stateTimer <= 0) {
+            z.state = 'recover'; z.stateTimer = 0.32; z.vx = 0; z.vy = 0;
+          }
+          continue;
+        }
+        if (z.state === 'chase' && sf) {
+          // 1. Toxic Rupture Slam + Acid Splash (3.2s CD, < 62px)
+          if (z.abilityCd <= 0 && dtt < 62) {
+            z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x);
+            z.state = 'guardian_slam_windup'; z.stateTimer = 0.65; z.maxStateTimer = 0.65; z.abilityCd = 3.2;
+            continue;
+          }
+          // 2. Chitin Bulldoze Charge (5.5s CD, 75-165px with LOS)
+          if ((z.chargeCd || 0) <= 0 && dtt >= 75 && dtt <= 165 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
+            const a = Math.atan2(tgt.y - z.y, tgt.x - z.x);
+            z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a;
+            z.state = 'guardian_charge_windup'; z.stateTimer = 0.75; z.maxStateTimer = 0.75; z.chargeCd = 5.5;
+            continue;
+          }
         }
       }
 
