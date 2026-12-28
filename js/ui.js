@@ -52,6 +52,18 @@ window.DS = window.DS || {};
     hellfire_impaler: [{ t:'6X PIERCE', c:'' }, { t:'NAPALM', c:'fire' }, { t:'STICKY BLAST', c:'blast' }]
   };
 
+  // Maps entity type -> assets/sprites/*.png path for Field Manual Boss Encyclopedia
+  const BOSS_PORTRAIT_SRC = {
+    mini_juggernaut: 'assets/sprites/juggernaut.png',
+    mini_weaver:     'assets/sprites/blight_weaver.png',
+    boss_brute:      'assets/sprites/brute.png',
+    boss_queen:      'assets/sprites/spitter_queen.png',
+    boss_stalker:    'assets/sprites/stalker.png',
+    boss_overlord:   'assets/sprites/overlord.png',
+    boss_goliath:    'assets/sprites/cyber_goliath.png',
+    boss_archon:     'assets/sprites/necro_archon.png'
+  };
+
   const BESTIARY_LIST = [
     { t:'walker',          n:'SHAMBLER',        r:'SWARM',       badges:[['HEADSHOT',''],['ANY GUN','']] },
     { t:'walker_kevlar',   n:'KEVLAR WALKER',   r:'ARMORED',     badges:[['PIERCE',''],['BLAST','blast']] },
@@ -406,7 +418,14 @@ window.DS = window.DS || {};
         return `<div class="perk-gal-card"><div class="perk-gal-head"><div class="perk-gal-icon">${m.icon}</div><div><div>${p.name}</div><div class="mini-lbl cyan-txt">${m.tag}</div></div></div><div class="perk-gal-tiers"><div class="pg-tier">COMMON<br/>${m.unit(p.vals.common)}</div><div class="pg-tier rare">RARE<br/>${m.unit(p.vals.rare)}</div><div class="pg-tier mythic">MYTHIC<br/>${m.unit(p.vals.mythic)}</div></div></div>`;
       }).join('');
     } else if (manualTab === 'bestiary') {
-      document.getElementById('manual-tab-bestiary').innerHTML = BESTIARY_LIST.map(z => `<div class="beast-card ${z.cls || ''}"><canvas class="px-canvas" width="64" height="64" data-beast-type="${z.t}"></canvas><b>${z.n}</b><span class="beast-role">${z.r}</span><div class="pill-row" style="justify-content:center;">${z.badges.map(b => `<span class="trait-pill ${b[1]}">${b[0]}</span>`).join('')}</div></div>`).join('');
+      // Uses custom assets/sprites/*.png portraits for Bosses & Mini-Bosses with seamless animated canvas fallback!
+      document.getElementById('manual-tab-bestiary').innerHTML = BESTIARY_LIST.map(z => {
+        const pngSrc = BOSS_PORTRAIT_SRC[z.t];
+        const mediaHtml = pngSrc
+          ? `<img src="${pngSrc}" alt="${z.n}" style="width:64px;height:64px;object-fit:contain;image-rendering:pixelated;background:radial-gradient(circle,#1c2432 0%,#090d12 85%);border:1px solid rgba(255,255,255,0.08);" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><canvas class="px-canvas" width="64" height="64" data-beast-type="${z.t}" style="display:none;"></canvas>`
+          : `<canvas class="px-canvas" width="64" height="64" data-beast-type="${z.t}"></canvas>`;
+        return `<div class="beast-card ${z.cls || ''}">${mediaHtml}<b>${z.n}</b><span class="beast-role">${z.r}</span><div class="pill-row" style="justify-content:center;">${z.badges.map(b => `<span class="trait-pill ${b[1]}">${b[0]}</span>`).join('')}</div></div>`;
+      }).join('');
     } else if (manualTab === 'mechanics') {
       document.getElementById('manual-tab-mechanics').innerHTML = `
         <div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><path d="M22 4 L9 22 H20 L18 36 L31 18 H20 Z" fill="#ffd447" stroke="#38d2ff" stroke-width="1.5"/></svg></div><div><h4>OVERCLOCK &amp; FUSION</h4><p>Upgrade either gun T1 → T3 at the cyan station (+DMG, +ROF, +20% MAG/tier). Two T3 matching guns fuse into a Mythic Evolution!</p></div></div>
@@ -600,7 +619,6 @@ window.DS = window.DS || {};
     s0.textContent = `1:${DS.WEAPONS[p.slots[0].key].short}${tTag(p.slots[0].key, p.slots[0].tier)}`; s0.classList.toggle('active', p.activeSlot === 0);
     s1.textContent = p.slots[1] ? `2:${DS.WEAPONS[p.slots[1].key].short}${tTag(p.slots[1].key, p.slots[1].tier)}` : '2:EMPTY'; s1.classList.toggle('active', p.activeSlot === 1);
 
-    // Render crisp 32x16 pixel-art weapon sprite on Mobile HUD Weapon Card
     if (eff.base.key !== lastHudWepKey) {
       lastHudWepKey = eff.base.key;
       const box = document.getElementById('hud-wep-svg');

@@ -15,6 +15,59 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
+  // Offscreen silhouette tint buffer for crisp white/red PNG hit flashes
+  const flashCanvas = document.createElement('canvas');
+  flashCanvas.width = 128; flashCanvas.height = 128;
+  const flashCtx = flashCanvas.getContext('2d');
+  flashCtx.imageSmoothingEnabled = false;
+
+  // ===== CUSTOM 128x128 TRANSPARENT PNG SPRITE LOADER (DS.Sprites) =====
+  const SPRITE_PATHS = {
+    mech:          'assets/sprites/mech.png',
+    cyber_goliath: 'assets/sprites/cyber_goliath.png',
+    necro_archon:  'assets/sprites/necro_archon.png',
+    spitter_queen: 'assets/sprites/spitter_queen.png',
+    brute:         'assets/sprites/brute.png',
+    overlord:      'assets/sprites/overlord.png',
+    stalker:       'assets/sprites/stalker.png',
+    juggernaut:    'assets/sprites/juggernaut.png',
+    blight_weaver: 'assets/sprites/blight_weaver.png'
+  };
+  const SPRITE_MAP = {
+    mech:            'mech',
+    boss_goliath:    'cyber_goliath',
+    boss_archon:     'necro_archon',
+    boss_queen:      'spitter_queen',
+    boss_brute:      'brute',
+    boss_overlord:   'overlord',
+    boss_stalker:    'stalker',
+    mini_juggernaut: 'juggernaut',
+    mini_weaver:     'blight_weaver'
+  };
+  const spriteImgs = Object.create(null);
+  for (const [key, src] of Object.entries(SPRITE_PATHS)) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onerror = () => { /* Silent fallback if missing or offline */ };
+    img.src = src;
+    spriteImgs[key] = img;
+  }
+  const getLoadedSprite = keyOrType => {
+    const k = SPRITE_MAP[keyOrType] || keyOrType;
+    const im = spriteImgs[k];
+    return (im && im.complete && im.naturalWidth > 0) ? im : null;
+  };
+  DS.Sprites = {
+    imgs: spriteImgs,
+    paths: SPRITE_PATHS,
+    map: SPRITE_MAP,
+    get: getLoadedSprite,
+    isReady: keyOrType => !!getLoadedSprite(keyOrType)
+  };
+
+  // Throttled dust timers per PNG entity ID
+  const lastDustAt = new Map();
+
   const wrap = document.getElementById('game-wrap');
   const blockCombatTouch = e => {
     if (!DS.fx.running || DS.fx.paused || DS.ui.isAnyModalOpen()) return;
@@ -74,7 +127,93 @@
     if (DS.audio) { DS.audio.play('perk_buy', false); setTimeout(() => DS.audio.play('overclock', false), 140); }
   }
 
-  // 2.5D Solid Sprite Stacker (36 cached angles)
+  // ===== DRAW 128x128 PNG WITH 2.5D ANCHOR, FLIP, BOUNCE, TILT, LUNGE, RECOIL & HIT FLASH =====
+  function drawSpritePNG(c2, img, ix, iy, opts) {
+    const drawH = opts.size || 112;
+    const drawW = drawH;
+    const angle = opts.angle || 0;
+    const vx = opts.vx || 0;
+    const vy = opts.vy || 0;
+    const moving = Math.hypot(vx, vy) > 4;
+    const walkPhase = opts.walkPhase || 0;
+    const t = opts.time || 0;
+    const state = opts.state || 'chase';
+    const stateFrac = opts.stateFrac || 0;
+    const hitFlash = !!opts.hitFlash;
+    const isArchon = !!opts.isArchon;
+    const recoil = opts.recoil || 0;
+    const silhouette = !!opts.silhouette;
+
+    // All 9 custom PNGs face RIGHT by default; flip horizontally when moving/aiming LEFT
+    const faceLeft = Math.abs(vx) > 6 ? (vx < 0) : (Math.cos(angle) < 0);
+    const facingDir = faceLeft ? -1 : 1;
+
+    let bounceY = moving ? -Math.abs(Math.sin(walkPhase)) * 4 : -Math.sin(t * 2.5) * 0.8;
+    let tilt = moving ? Math.sin(walkPhase) * (5 * Math.PI / 180) : 0;
+    let scX = 1, scY = 1;
+    const kickX = -facingDir * recoil;
+    let hoverY = 0;
+
+    if (isArchon) {
+      bounceY = 0;
+      hoverY = -10 - Math.sin(t * 2.8) * 6;
+      tilt = moving ? 0.08 : Math.sin(t * 1.8) * 0.04;
+    }
+
+    if (state && state.endsWith('_windup')) {
+      tilt -= 0.22 * (0.4 + stateFrac * 0.6);
+      scX = 0.94; scY = 1.06;
+    } else if (state === 'brute_charge' || state === 'stalker_dash' || state === 'lunge') {
+      scX = 1.15; scY = 0.90;
+      tilt += 0.14;
+    } else if (hitFlash) {
+      scX = 1.05; scY = 0.96;
+    }
+
+    if (opts.entityId && moving && !isArchon && DS.fx.running) {
+      const prev = lastDustAt.get(opts.entityId) || 0;
+      if (t - prev > 0.28) {
+        lastDustAt.set(opts.entityId, t);
+        if (DS.sim && DS.sim.spawnBurst) {
+          DS.sim.spawnBurst(opts.wx, opts.wy, opts.wz, '#8c96a4', 2, 20);
+        }
+      }
+    }
+
+    const footPad = Math.round(drawH * 0.05);
+    c2.save();
+    c2.imageSmoothingEnabled = false;
+    c2.translate(Math.round(ix + kickX), Math.round(iy + bounceY + hoverY));
+    if (faceLeft) c2.scale(-1, 1);
+    c2.rotate(tilt);
+    c2.scale(scX, scY);
+
+    if (silhouette) {
+      flashCtx.clearRect(0, 0, 128, 128);
+      flashCtx.globalCompositeOperation = 'source-over';
+      flashCtx.drawImage(img, 0, 0, 128, 128);
+      flashCtx.globalCompositeOperation = 'source-atop';
+      flashCtx.fillStyle = opts.silColor || '#090d14';
+      flashCtx.fillRect(0, 0, 128, 128);
+      flashCtx.globalCompositeOperation = 'source-over';
+      c2.drawImage(flashCanvas, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+    } else {
+      c2.drawImage(img, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+      if (hitFlash) {
+        flashCtx.clearRect(0, 0, 128, 128);
+        flashCtx.globalCompositeOperation = 'source-over';
+        flashCtx.drawImage(img, 0, 0, 128, 128);
+        flashCtx.globalCompositeOperation = 'source-atop';
+        flashCtx.fillStyle = opts.flashColor || 'rgba(255,255,255,0.78)';
+        flashCtx.fillRect(0, 0, 128, 128);
+        flashCtx.globalCompositeOperation = 'source-over';
+        c2.drawImage(flashCanvas, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+      }
+    }
+    c2.restore();
+  }
+
+  // 2.5D Solid Sprite Stacker (36 cached angles — used for Soldiers, normal Zombies, Turrets, Props & fallback)
   const SPR = {
     lower:{ soldier:[], zombie:[], tank:[], boss:[] },
     upper:{
@@ -151,7 +290,7 @@
     const lA = bv([['........','....KK..','....KK..','........','........','.KK.....','.KK.....','........'],['........','...PP...','...PP...','........','........','..PP....','..PP....','........'],['........','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','........']], lM);
     const lB = bv([['........','.KK.....','.KK.....','........','........','....KK..','....KK..','........'],['........','..PP....','..PP....','........','........','...PP...','...PP...','........'],['........','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','........']], lM);
 
-    const mkSol = (ck, alt) => {
+    const mkSol = ck => {
       const m = ck === 'assault' ? { A:'O1',B:'O2',C:'O3',P:'M',G:'G',L:'L',S:'S',V:'V',K:'K',X:'O2' }
         : ck === 'heavy' ? { A:'H1',B:'H2',C:'H3',P:'Y',G:'G',L:'L',S:'S',V:'V',K:'K',X:'Y' }
         : ck === 'recon' ? { A:'N1',B:'N2',C:'N3',P:'V',G:'G',L:'L',S:'S',V:'V',K:'K',X:'V' }
@@ -218,7 +357,7 @@
       SPR.lower.zombie.push([stackSprite(zlIdle,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlA,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlB,a,{canvasSize:28,zStart:0,totalNormSteps:24})]);
       SPR.lower.tank.push([stackSprite(tL,a,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a+0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a-0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23})]);
       SPR.lower.boss.push([stackSprite(bL,a,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a+0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a-0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27})]);
-      for (const cid of ['assault','medic','heavy','recon']) { SPR.upper[cid].default.push(stackSprite(mkSol(cid,false),a,{canvasSize:28,zStart:8,totalNormSteps:24})); SPR.upper[cid].alt.push(stackSprite(mkSol(cid,true),a,{canvasSize:28,zStart:8,totalNormSteps:24})); }
+      for (const cid of ['assault','medic','heavy','recon']) { SPR.upper[cid].default.push(stackSprite(mkSol(cid),a,{canvasSize:28,zStart:8,totalNormSteps:24})); SPR.upper[cid].alt.push(stackSprite(mkSol(cid),a,{canvasSize:28,zStart:8,totalNormSteps:24})); }
       for (const [zk, ul] of Object.entries(zVariants)) { SPR.upper[zk].normal.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24})); SPR.upper[zk].flash.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24,whiteFlash:true})); }
       SPR.upper.tank.normal.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23})); SPR.upper.tank.flash.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23,whiteFlash:true}));
       for (const [bk, bl] of Object.entries(bossVariants)) { SPR.upper[bk].normal.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27})); SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true})); }
@@ -239,186 +378,49 @@
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // ===== CUSTOM MULTI-PART 2.5D BOSS & MINI-BOSS ANATOMY OVERLAYS =====
-  function drawCustomBossParts(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash) {
-    const cos = Math.cos(angle), sin = Math.sin(angle), perpX = -sin, perpY = cos;
-    const drawBaseSprite = (hoverZ = 0, crouch = 1.0) => {
+  // Fallback procedural multi-part boss renderer (ONLY used while PNG is still loading or missing)
+  function drawCustomBossPartsFallback(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash) {
+    const sin = Math.sin(angle), perpX = -sin;
+    const drawBase = (hoverZ = 0, crouch = 1.0) => {
       const idx = angleToIdx(angle), pose = Math.sin(t * (zType === 'boss_stalker' ? 8 : 4.2)) >= 0 ? 1 : 2;
-      const rawSz = 36, baseOff = 27, dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc * crouch);
-      const dx = Math.round(ix - (rawSz * 0.5) * sc), dy = Math.round(iy - baseOff * sc * crouch - hoverZ);
+      const dw = Math.round(36 * sc), dh = Math.round(36 * sc * crouch), dx = Math.round(ix - 18 * sc), dy = Math.round(iy - 27 * sc * crouch - hoverZ);
       const uo = SPR.upper[zType] || SPR.upper.boss_brute;
       if (zType !== 'boss_archon') c2.drawImage(SPR.lower.boss[idx][pose], dx, dy, dw, dh);
       c2.drawImage((hitFlash ? uo.flash : uo.normal)[idx], dx, dy, dw, dh);
     };
-
     if (zType === 'boss_brute') {
-      // 1. THE BRUTE (2.8x): Massive asymmetrical RIGHT bone-club arm with overhead wind-up & slam
-      drawBaseSprite(0, 1.0);
-      const isWind = state === 'brute_charge_windup';
-      const swing = isWind ? -1.1 + stateFrac * 0.2 : Math.sin(t * 4.5) * 0.22;
-      const armA = angle + 0.55 + swing;
-      const sx = ix + perpX * 14 * sc * 0.5, sy = iy - 14 * sc * 0.65;
-      const ex = sx + Math.cos(armA) * 18 * sc * 0.55, ey = sy + Math.sin(armA) * 12 * sc * 0.55 - (isWind ? 14 : 0);
-      c2.strokeStyle = '#1b1014'; c2.lineWidth = Math.round(6 * sc * 0.5); c2.beginPath(); c2.moveTo(sx, sy); c2.lineTo(ex, ey); c2.stroke();
-      c2.strokeStyle = '#a84452'; c2.lineWidth = Math.round(4 * sc * 0.5); c2.beginPath(); c2.moveTo(sx, sy); c2.lineTo(ex, ey); c2.stroke();
-      // Jagged bone-club head
-      c2.fillStyle = '#d9ccb2'; c2.fillRect(Math.round(ex - 5), Math.round(ey - 5), 10, 10);
-      c2.fillStyle = '#ffffff'; c2.fillRect(Math.round(ex - 3), Math.round(ey - 4), 4, 4);
-    } else if (zType === 'boss_queen') {
-      // 2. SPITTER QUEEN (2.8x): 6 animated scuttling arachnid legs + bloated glowing-green acid abdomen
-      for (let side of [-1, 1]) {
-        for (let k = 0; k < 3; k++) {
-          const phase = t * 11 + k * 2.1 + (side > 0 ? Math.PI : 0);
-          const lift = Math.max(0, Math.sin(phase)) * 4;
-          const bx = ix + side * (11 + k * 2) * sc * 0.45, by = iy - (6 + k * 2) * sc * 0.35;
-          const fx = ix + side * (22 + k * 5) * sc * 0.52, fy = iy + (k - 1) * 7 * sc * 0.38 - lift;
-          c2.strokeStyle = '#1a2d1b'; c2.lineWidth = 4; c2.beginPath(); c2.moveTo(bx, by); c2.lineTo((bx + fx) * 0.5, by - 9); c2.lineTo(fx, fy); c2.stroke();
-          c2.strokeStyle = '#62cf60'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(bx, by); c2.lineTo((bx + fx) * 0.5, by - 9); c2.lineTo(fx, fy); c2.stroke();
-        }
-      }
-      // Bloated glowing-green acid abdomen behind torso
-      const pulse = 1 + Math.sin(t * 7) * 0.08;
-      const abX = ix - cos * 14 * sc * 0.45, abY = iy - 16 * sc * 0.5 - sin * 6;
-      c2.fillStyle = '#1b4720'; c2.beginPath(); c2.ellipse(abX, abY, 13 * sc * 0.48 * pulse, 10 * sc * 0.48 * pulse, 0, 0, Math.PI * 2); c2.fill();
-      c2.fillStyle = '#84ff66'; c2.beginPath(); c2.ellipse(abX, abY - 1, 9 * sc * 0.45 * pulse, 6.5 * sc * 0.45 * pulse, 0, 0, Math.PI * 2); c2.fill();
-      drawBaseSprite(0, 0.96);
-    } else if (zType === 'boss_stalker') {
-      // 3. THE STALKER (2.8x): Low crouched predator posture + twin glowing crimson arm-blades
-      drawBaseSprite(0, 0.80);
-      for (const sgn of [-1, 1]) {
-        const bx = ix + perpX * sgn * 12 * sc * 0.48, by = iy - 10 * sc * 0.48;
-        const tx = bx + cos * 22 * sc * 0.48 + perpX * sgn * 3, ty = by + sin * 14 * sc * 0.48;
-        c2.strokeStyle = '#5c0e18'; c2.lineWidth = 4; c2.beginPath(); c2.moveTo(bx, by); c2.lineTo(tx, ty); c2.stroke();
-        c2.strokeStyle = '#ff3850'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(bx, by); c2.lineTo(tx, ty); c2.stroke();
-        c2.fillStyle = '#ffe0e5'; c2.fillRect(Math.round(tx - 1), Math.round(ty - 1), 2, 2);
-      }
-    } else if (zType === 'boss_overlord') {
-      // 4. THE OVERLORD (2.8x): Pulsing crimson command aura + towering horned dread-armor chassis
-      const ap = 1 + Math.sin(t * 5) * 0.1;
-      c2.strokeStyle = 'rgba(255,48,60,0.65)'; c2.lineWidth = 2;
-      c2.beginPath(); c2.ellipse(ix, iy + 2, 28 * ap, 14 * ap, 0, 0, Math.PI * 2); c2.stroke();
-      drawBaseSprite(0, 1.04);
-      // Giant curved dread horns
-      const hy = iy - 32 * sc * 0.56;
-      c2.strokeStyle = '#180d12'; c2.lineWidth = 5;
-      c2.beginPath(); c2.moveTo(ix - 8, hy + 4); c2.lineTo(ix - 17, hy - 12); c2.moveTo(ix + 8, hy + 4); c2.lineTo(ix + 17, hy - 12); c2.stroke();
-      c2.strokeStyle = '#ffd447'; c2.lineWidth = 2;
-      c2.beginPath(); c2.moveTo(ix - 8, hy + 4); c2.lineTo(ix - 17, hy - 12); c2.moveTo(ix + 8, hy + 4); c2.lineTo(ix + 17, hy - 12); c2.stroke();
-    } else if (zType === 'boss_goliath') {
-      // 5. CYBER-GOLIATH (2.8x, W50): Left-arm Riot Tower-Shield (90° cone) + Shoulder Plasma Cannon
-      drawBaseSprite(0, 1.02);
-      // Right-shoulder glowing plasma cannon
-      const px = ix + perpX * 14 * sc * 0.45, py = iy - 22 * sc * 0.55;
-      c2.fillStyle = '#2c3747'; c2.fillRect(Math.round(px - 5), Math.round(py - 4), 10, 8);
-      c2.fillStyle = '#38d2ff'; c2.fillRect(Math.round(px + cos * 6 - 3), Math.round(py + sin * 4 - 2), 6, 4);
-      // Left-arm massive ballistic riot tower-shield
-      const shx = ix + cos * 15 * sc * 0.45 - perpX * 8 * sc * 0.45;
-      const shy = iy + sin * 10 * sc * 0.45 - 15 * sc * 0.55;
-      c2.fillStyle = '#1b222c'; c2.fillRect(Math.round(shx - 10), Math.round(shy - 14), 20, 28);
-      c2.fillStyle = '#536275'; c2.fillRect(Math.round(shx - 8), Math.round(shy - 12), 16, 24);
-      c2.fillStyle = '#38d2ff'; c2.fillRect(Math.round(shx - 6), Math.round(shy - 8), 12, 4); // Reinforced glass slit
-      c2.fillStyle = '#f29b29'; c2.fillRect(Math.round(shx - 7), Math.round(shy + 5), 14, 3); // Hazard stripe
+      drawBase(0, 1.0);
+      const armA = angle + 0.55 + (state === 'brute_charge_windup' ? -1.0 : Math.sin(t * 4.5) * 0.22);
+      const sx = ix + perpX * 7 * sc, sy = iy - 9 * sc, ex = sx + Math.cos(armA) * 10 * sc, ey = sy + Math.sin(armA) * 7 * sc;
+      c2.strokeStyle = '#a84452'; c2.lineWidth = 4; c2.beginPath(); c2.moveTo(sx, sy); c2.lineTo(ex, ey); c2.stroke();
+      c2.fillStyle = '#d9ccb2'; c2.fillRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
     } else if (zType === 'boss_archon') {
-      // 6. NECRO-ARCHON (2.8x, W100): Levitating tattered void-robes + 3 orbiting purple soul orbs
-      const hoverZ = 10 + Math.sin(t * 3.4) * 4;
-      // Dark tattered floating void robe skirt
-      c2.fillStyle = '#1f102e';
-      c2.beginPath(); c2.moveTo(ix - 15, iy - hoverZ - 6); c2.lineTo(ix + 15, iy - hoverZ - 6); c2.lineTo(ix + 11, iy - hoverZ + 12); c2.lineTo(ix, iy - hoverZ + 7); c2.lineTo(ix - 11, iy - hoverZ + 13); c2.closePath(); c2.fill();
-      c2.strokeStyle = '#d96bff'; c2.lineWidth = 1.5; c2.stroke();
-      drawBaseSprite(hoverZ, 1.0);
-      // 3 Orbiting Purple Soul Orbs
-      for (let k = 0; k < 3; k++) {
-        const oa = t * 2.8 + (k * Math.PI * 2) / 3;
-        const ox = ix + Math.cos(oa) * 26, oy = iy - hoverZ - 16 + Math.sin(oa) * 9;
-        c2.fillStyle = 'rgba(217,107,255,0.45)'; c2.beginPath(); c2.arc(ox, oy, 6, 0, Math.PI * 2); c2.fill();
-        c2.fillStyle = '#f5d4ff'; c2.beginPath(); c2.arc(ox, oy, 2.5, 0, Math.PI * 2); c2.fill();
-      }
-    } else if (zType === 'mini_juggernaut') {
-      // 7. IRON JUGGERNAUT (1.75x): Heavy EOD bomb-suit collar & glowing amber visor slit
-      drawBaseSprite(0, 1.0);
-      const cy = iy - 19 * sc * 0.56;
-      c2.fillStyle = '#384352'; c2.fillRect(Math.round(ix - 10), Math.round(cy - 3), 20, 7);
-      c2.fillStyle = '#f29b29'; c2.fillRect(Math.round(ix - 5), Math.round(cy - 1), 10, 3);
-    } else if (zType === 'mini_weaver') {
-      // 8. BLIGHT WEAVER (1.75x): Twin bubbling green toxin tanks on its back
-      drawBaseSprite(0, 0.96);
-      for (const sgn of [-1, 1]) {
-        const tx = ix - cos * 6 + perpX * sgn * 8, ty = iy - 16 * sc * 0.58;
-        c2.fillStyle = '#183d20'; c2.fillRect(Math.round(tx - 4), Math.round(ty - 7), 8, 13);
-        c2.fillStyle = '#7dff66'; c2.fillRect(Math.round(tx - 3), Math.round(ty - 5 + Math.sin(t * 8 + sgn) * 1.5), 6, 9);
-      }
+      const hoverZ = 10 + Math.sin(t * 2.8) * 6;
+      drawBase(hoverZ, 1.0);
+      for (let k = 0; k < 3; k++) { const oa = t * 2.8 + (k * Math.PI * 2) / 3; c2.fillStyle = '#d96bff'; c2.beginPath(); c2.arc(ix + Math.cos(oa) * 24, iy - hoverZ - 16 + Math.sin(oa) * 8, 4, 0, Math.PI * 2); c2.fill(); }
     } else {
-      drawBaseSprite(0, 1.0);
+      drawBase(0, zType === 'boss_stalker' ? 0.82 : 1.0);
     }
   }
 
-  // ===== 2.4× TITAN SIEGE MECH ARTICULATED RENDERER =====
-  function drawTitanMech(c2, cx, cy, angle, stridePhase, recoilL, recoilR, siloOpen, scale = 1.0, hitFlash = false) {
+  // Fallback procedural Titan Mech renderer (ONLY used while assets/sprites/mech.png is loading or missing)
+  function drawTitanMechFallback(c2, cx, cy, angle, stridePhase, recoilL, recoilR, siloOpen, scale = 1.0, hitFlash = false) {
     c2.save(); c2.translate(Math.round(cx), Math.round(cy)); c2.scale(scale, scale);
-    const cos = Math.cos(angle), sin = Math.sin(angle), px = -sin, py = cos;
-    const stepL = Math.sin(stridePhase) * 4.2, stepR = -stepL, bob = -Math.abs(Math.sin(stridePhase)) * 1.8;
-
-    const drawLeg = (side, stride) => {
-      const lx = side * 9 + cos * stride * 0.5, footX = side * 11 + cos * stride, footY = 2 + sin * stride * 0.5;
-      c2.fillStyle = '#141921'; c2.fillRect(Math.round(footX - 5), Math.round(footY - 2), 10, 5);
-      c2.fillStyle = '#3b4654'; c2.fillRect(Math.round(footX - 4), Math.round(footY - 2), 8, 3);
-      c2.strokeStyle = '#2a3340'; c2.lineWidth = 4; c2.beginPath(); c2.moveTo(footX, footY); c2.lineTo(lx + side * 2, -11 + bob * 0.5); c2.stroke();
-      c2.strokeStyle = '#627084'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(footX, footY); c2.lineTo(lx + side * 2, -11 + bob * 0.5); c2.stroke();
-      c2.strokeStyle = '#1b222c'; c2.lineWidth = 5; c2.beginPath(); c2.moveTo(lx + side * 2, -11 + bob * 0.5); c2.lineTo(side * 7, -17 + bob); c2.stroke();
-      c2.strokeStyle = '#8090a4'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(lx + side * 2, -11 + bob * 0.5); c2.lineTo(side * 7, -17 + bob); c2.stroke();
-    };
-    drawLeg(-1, stepL); drawLeg(1, stepR);
-    c2.fillStyle = '#181e27'; c2.fillRect(-8, Math.round(-21 + bob), 16, 7);
-    c2.fillStyle = '#4e5b6e'; c2.fillRect(-6, Math.round(-20 + bob), 12, 4);
-
-    const ty = Math.round(-36 + bob);
-    c2.fillStyle = '#141921'; c2.fillRect(-13, ty - 1, 26, 18);
+    const bob = -Math.abs(Math.sin(stridePhase)) * 1.8, ty = Math.round(-36 + bob);
     c2.fillStyle = hitFlash ? '#fff' : '#4a5566'; c2.fillRect(-12, ty, 24, 16);
-    c2.fillStyle = hitFlash ? '#fff2cc' : '#6c7a8e'; c2.fillRect(-11, ty + 1, 22, 6);
-    c2.fillStyle = '#2d3542'; c2.fillRect(-10, ty + 11, 20, 4);
-    c2.fillStyle = '#f29b29'; c2.fillRect(-4, ty + 12, 8, 2);
-
-    const vx = Math.round(cos * 4.5), vy = Math.round(sin * 2.2);
-    c2.fillStyle = '#11151b'; c2.fillRect(-7 + vx, ty + 5 + vy, 14, 5);
-    c2.fillStyle = '#ffaa22'; c2.fillRect(-6 + vx, ty + 6 + vy, 12, 3);
-    c2.fillStyle = '#ffe69a'; c2.fillRect(-4 + vx, ty + 6 + vy, 8, 1);
-
-    for (const sgn of [-1, 1]) {
-      const sx = sgn * 14, sy = ty - 3;
-      c2.fillStyle = '#14181f'; c2.fillRect(sx - 4, sy - 1, 8, 9); c2.fillStyle = '#3c4654'; c2.fillRect(sx - 3, sy, 6, 7);
-      c2.fillStyle = '#ff5733'; c2.fillRect(sx - 2, sy + 1, 2, 2); c2.fillRect(sx + 1, sy + 1, 2, 2); c2.fillRect(sx - 1, sy + 4, 2, 2);
-    }
-
-    const siloY = ty - 6;
-    c2.fillStyle = '#14181f'; c2.fillRect(-7, siloY - 1, 14, 6); c2.fillStyle = '#2d3745'; c2.fillRect(-6, siloY, 12, 4);
-    if (siloOpen) { c2.fillStyle = '#ffaa22'; c2.fillRect(-5, siloY + 1, 10, 3); c2.fillStyle = '#fff5b8'; c2.fillRect(-4, siloY + 1, 2, 2); c2.fillRect(2, siloY + 1, 2, 2); }
-    else { c2.fillStyle = '#38d2ff'; c2.fillRect(-3, siloY + 1, 6, 2); }
-
-    const drawArm = (side, recoil) => {
-      const ax = side * 14 + px * side, ay = ty + 8 + py * side * 0.5, bx = ax + cos * (15 - recoil), by = ay + sin * (11 - recoil * 0.7);
-      c2.strokeStyle = '#161b24'; c2.lineWidth = 7; c2.beginPath(); c2.moveTo(ax, ay); c2.lineTo(ax + cos * 6, ay + sin * 5); c2.stroke();
-      c2.strokeStyle = '#5c697c'; c2.lineWidth = 5; c2.beginPath(); c2.moveTo(ax, ay); c2.lineTo(ax + cos * 6, ay + sin * 5); c2.stroke();
-      c2.strokeStyle = '#14181f'; c2.lineWidth = 5; c2.beginPath(); c2.moveTo(ax + cos * 4, ay + sin * 3); c2.lineTo(bx, by); c2.stroke();
-      c2.strokeStyle = '#9aa8ba'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(ax + cos * 4, ay + sin * 3); c2.lineTo(bx, by); c2.stroke();
-      if (recoil > 2.2) { c2.fillStyle = '#ffe675'; c2.fillRect(Math.round(bx - 2), Math.round(by - 2), 4, 4); }
-    };
-    drawArm(-1, recoilL); drawArm(1, recoilR);
+    c2.fillStyle = '#ffaa22'; c2.fillRect(-6, ty + 6, 12, 3);
+    c2.fillStyle = '#3b4654'; c2.fillRect(-10, -14, 6, 16); c2.fillRect(4, -14, 6, 16);
     c2.restore();
   }
 
-  // ===== IN-HAND 32x16 WEAPON SPRITE WITH SPRING RECOIL & RELOAD TILT =====
   function drawPlayerWeapon(c2, cx, cy, angle, weaponKey, recoilKick = 0, reloading = false) {
     if (!DS.getWeaponSprite) return;
     const spr = DS.getWeaponSprite(weaponKey);
-    const kickX = -Math.cos(angle) * recoilKick;
-    const kickY = -Math.sin(angle) * recoilKick * 0.75;
-    c2.save();
-    c2.translate(Math.round(cx + kickX), Math.round(cy + kickY));
+    c2.save(); c2.translate(Math.round(cx - Math.cos(angle) * recoilKick), Math.round(cy - Math.sin(angle) * recoilKick * 0.75));
     const facingLeft = Math.cos(angle) < 0;
     c2.rotate(angle + (reloading ? (facingLeft ? -0.58 : 0.58) : 0));
     if (facingLeft) c2.scale(1, -1);
-    c2.drawImage(spr, -4, -5, 22, 11);
-    c2.restore();
+    c2.drawImage(spr, -4, -5, 22, 11); c2.restore();
   }
 
   // ===== DS.art SHOWCASE HELPERS =====
@@ -449,17 +451,19 @@
     c2.save(); c2.translate(44, 124); c2.scale(2.2, 2.2);
     c2.drawImage(SPR.lower.soldier[idx][0], -14, -20); c2.drawImage((SPR.upper[classId] || SPR.upper.assault).default[idx], -14, -20 + Math.sin(time * 4) * 0.5);
     c2.restore();
-    // Show class's 32x16 weapon floating crisply in front of the soldier pad
     const cls = DS.CLASSES[classId] || DS.CLASSES.assault;
-    if (DS.getWeaponSprite) {
-      const spr = DS.getWeaponSprite(cls.primaryKey);
-      c2.drawImage(spr, 26, Math.round(62 + Math.sin(time * 3) * 2), 36, 18);
-    }
+    if (DS.getWeaponSprite) c2.drawImage(DS.getWeaponSprite(cls.primaryKey), 26, Math.round(62 + Math.sin(time * 3) * 2), 36, 18);
     drawPad(118, 128, 24, `rgba(242,155,41,${pulse})`);
     c2.save(); c2.translate(118, 124); c2.scale(2.2, 2.2); c2.drawImage(SPR.turretBase, -12, -17);
     const showMk2 = Math.floor(time * 0.4) % 2 === 1; c2.drawImage((showMk2 ? SPR.turretMk2Head : SPR.turretHead)[idx], -12, showMk2 ? -18 : -17); c2.restore();
+
     drawPad(208, 134, 38, `rgba(255,212,71,${pulse})`);
-    drawTitanMech(c2, 208, 132, ang, time * 4, Math.sin(time * 12) > 0.7 ? 3.5 : 0, Math.sin(time * 12 + Math.PI) > 0.7 ? 3.5 : 0, Math.sin(time * 1.5) > 0.65, 1.85, false);
+    const mechImg = getLoadedSprite('mech');
+    if (mechImg) {
+      drawSpritePNG(c2, mechImg, 208, 134, { size:96, angle:ang, vx:Math.cos(ang) * 10, walkPhase:time * 3.8, time, recoil:Math.sin(time * 10) > 0.7 ? 2.5 : 0 });
+    } else {
+      drawTitanMechFallback(c2, 208, 132, ang, time * 4, 0, 0, false, 1.85, false);
+    }
   }
 
   function drawMapPreview(cv, mapId) {
@@ -482,13 +486,18 @@
   }
 
   function drawZombieShowcase(cv, zType, time) {
-    if (!cv) return;
+    if (!cv || cv.style.display === 'none') return;
     const c2 = cv.getContext('2d'), w = cv.width, h = cv.height; c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, w, h);
+    const pngImg = getLoadedSprite(zType);
+    if (pngImg) {
+      c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.84, 18, 7, 0, 0, Math.PI * 2); c2.fill();
+      drawSpritePNG(c2, pngImg, w * 0.5, h * 0.84, { size:54, angle:time * 0.9, walkPhase:time * 4.5, time, isArchon:zType === 'boss_archon' });
+      return;
+    }
     const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
     c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.82, 16, 7, 0, 0, Math.PI * 2); c2.fill();
-    if (isBoss) {
-      drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
-    } else {
+    if (isBoss) drawCustomBossPartsFallback(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
+    else {
       const idx = angleToIdx(time * 1.1), rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, sc = isT ? 1.75 : 1.95, pose = Math.sin(time * 4.5) >= 0 ? 1 : 2;
       const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(w * 0.5 - (rawSz * 0.5) * sc), dy = Math.round(h * 0.80 - baseOff * sc + Math.sin(time * 4.5) * 0.6);
       c2.drawImage((isT ? SPR.lower.tank : SPR.lower.zombie)[idx][pose], dx, dy, dw, dh); c2.drawImage((SPR.upper[zType] || SPR.upper.walker).normal[idx], dx, dy, dw, dh);
@@ -506,16 +515,8 @@
 
   function drawWallBlock(w, dim = 1) {
     const bz = w.floor * C.FLOOR_HEIGHT;
-    if (w.kind === 'bus_burned') {
-      draw25DBox(w.x, w.y, w.w, w.h, bz, w.heightZ, '#5e4532', '#332419', '#1f1610');
-      const [wx, wy] = worldToScreen(w.x + 8, w.y + 4, bz + w.heightZ); ctx.fillStyle = '#181412'; for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(wx + i * 17), Math.round(wy + 3), 11, 6);
-      return;
-    }
-    if (w.kind === 'heli_wreck') {
-      draw25DBox(w.x, w.y, 76, 36, bz, 18, '#d4dce6', '#697485', '#424b58'); draw25DBox(w.x + 76, w.y + 12, 48, 12, bz + 4, 9, '#b8c3d1', '#5c6675', '#3c434f');
-      const [hx, hy] = worldToScreen(w.x + 36, w.y + 18, bz + 19); ctx.fillStyle = '#d93d43'; ctx.fillRect(Math.round(hx) - 3, Math.round(hy) - 9, 6, 16); ctx.fillRect(Math.round(hx) - 8, Math.round(hy) - 4, 16, 6);
-      ctx.strokeStyle = '#1e2228'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(hx - 48, hy - 14); ctx.lineTo(hx + 46, hy + 12); ctx.moveTo(hx - 20, hy + 34); ctx.lineTo(hx + 28, hy - 30); ctx.stroke(); return;
-    }
+    if (w.kind === 'bus_burned') { draw25DBox(w.x, w.y, w.w, w.h, bz, w.heightZ, '#5e4532', '#332419', '#1f1610'); const [wx, wy] = worldToScreen(w.x + 8, w.y + 4, bz + w.heightZ); ctx.fillStyle = '#181412'; for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(wx + i * 17), Math.round(wy + 3), 11, 6); return; }
+    if (w.kind === 'heli_wreck') { draw25DBox(w.x, w.y, 76, 36, bz, 18, '#d4dce6', '#697485', '#424b58'); draw25DBox(w.x + 76, w.y + 12, 48, 12, bz + 4, 9, '#b8c3d1', '#5c6675', '#3c434f'); const [hx, hy] = worldToScreen(w.x + 36, w.y + 18, bz + 19); ctx.fillStyle = '#d93d43'; ctx.fillRect(Math.round(hx) - 3, Math.round(hy) - 9, 6, 16); ctx.fillRect(Math.round(hx) - 8, Math.round(hy) - 4, 16, 6); ctx.strokeStyle = '#1e2228'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(hx - 48, hy - 14); ctx.lineTo(hx + 46, hy + 12); ctx.moveTo(hx - 20, hy + 34); ctx.lineTo(hx + 28, hy - 30); ctx.stroke(); return; }
     if (w.kind === 'fence') { const [sx, syTop] = worldToScreen(w.x, w.y, bz + w.heightZ), [, syBot] = worldToScreen(w.x, w.y + w.h, bz); ctx.fillStyle = 'rgba(130,145,160,0.55)'; ctx.fillRect(Math.round(sx), Math.round(syTop), Math.round(w.w), 1); ctx.fillRect(Math.round(sx), Math.round(syBot) - 1, Math.round(w.w), 1); for (let xx = 0; xx < w.w; xx += 6) ctx.fillRect(Math.round(sx + xx), Math.round(syTop), 1, Math.max(2, Math.round(syBot - syTop))); return; }
     if (w.kind === 'bush') { const [sx, sy] = worldToScreen(w.x + w.w * 0.5, w.y + w.h * 0.5, bz), ix = Math.round(sx), iy = Math.round(sy); ctx.fillStyle = '#22351b'; ctx.fillRect(ix - Math.round(w.w * 0.45), iy - 7, Math.round(w.w * 0.9), 8); ctx.fillStyle = '#314d26'; ctx.fillRect(ix - Math.round(w.w * 0.38), iy - 9, Math.round(w.w * 0.76), 7); return; }
     if (w.kind === 'apc_wreck') { draw25DBox(w.x, w.y, w.w, w.h, bz, w.heightZ - 3, '#4c5844', '#2e362a', '#1f241c'); draw25DBox(w.x + 12, w.y + 4, 24, 14, bz + w.heightZ - 3, 5, '#5b6851', '#384132', '#262b22'); return; }
@@ -543,13 +544,11 @@
     if (st.w >= 100) drawPixelText(ctx, `▲ ${st.floorHigh + 1}F`, Math.round(mx), Math.round(my) + 4, '#ffd447');
   }
 
-  // ===== BOSS TELEGRAPHED FLOOR DANGER ZONES =====
   function drawBossTelegraph(z) {
     const [ix, iy] = worldToScreen(z.x, z.y, z.z + 2);
     const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
     if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
-      const len = z.state === 'leap_windup' ? 76 : 135;
-      const [tx, ty] = worldToScreen(z.x + z.lungeDirX * len, z.y + z.lungeDirY * len, z.z + 2);
+      const len = z.state === 'leap_windup' ? 76 : 135, [tx, ty] = worldToScreen(z.x + z.lungeDirX * len, z.y + z.lungeDirY * len, z.z + 2);
       ctx.save(); ctx.strokeStyle = 'rgba(255,55,55,0.45)'; ctx.lineWidth = z.state === 'brute_charge_windup' ? 18 : 11;
       ctx.beginPath(); ctx.moveTo(ix, iy); ctx.lineTo(tx, ty); ctx.stroke();
       ctx.strokeStyle = '#ff3838'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
@@ -557,21 +556,16 @@
       if (z.state === 'brute_charge_windup') { ctx.setLineDash([]); ctx.fillStyle = `rgba(255,55,55,${0.18 + fr * 0.25})`; ctx.beginPath(); ctx.ellipse(tx, ty, 32 * fr, 32 * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore();
     } else if (z.state === 'queen_spit_windup' || z.state === 'goliath_barrage_windup') {
-      const isQ = z.state === 'queen_spit_windup', spread = isQ ? 0.36 : 0.30, len = 145;
+      const isQ = z.state === 'queen_spit_windup', spread = isQ ? 0.36 : 0.30;
       ctx.save(); ctx.fillStyle = isQ ? `rgba(112,232,102,${0.16 + fr * 0.22})` : `rgba(56,210,255,${0.16 + fr * 0.22})`;
       ctx.strokeStyle = isQ ? '#84ff66' : '#38d2ff'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(ix, iy);
-      ctx.arc(ix, iy, len, z.angle - spread, z.angle + spread);
-      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.moveTo(ix, iy); ctx.arc(ix, iy, 145, z.angle - spread, z.angle + spread); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
     } else if (z.state === 'overlord_slam_windup') {
-      ctx.save(); ctx.strokeStyle = '#ff3838'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(ix, iy, 88, 88 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = `rgba(255,56,56,${0.18 + fr * 0.25})`;
-      ctx.beginPath(); ctx.ellipse(ix, iy, 88 * fr, 88 * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.strokeStyle = '#ff3838'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(ix, iy, 88, 88 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(255,56,56,${0.18 + fr * 0.25})`; ctx.beginPath(); ctx.ellipse(ix, iy, 88 * fr, 88 * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     } else if (z.state === 'archon_laser_windup') {
       const [tx, ty] = worldToScreen(z.x + z.lungeDirX * 260, z.y + z.lungeDirY * 260, z.z + 4);
-      ctx.save(); ctx.strokeStyle = `rgba(217,107,255,${0.32 + fr * 0.55})`; ctx.lineWidth = 3 + fr * 9;
-      ctx.beginPath(); ctx.moveTo(ix, iy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.strokeStyle = `rgba(217,107,255,${0.32 + fr * 0.55})`; ctx.lineWidth = 3 + fr * 9; ctx.beginPath(); ctx.moveTo(ix, iy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
     }
   }
 
@@ -597,30 +591,16 @@
     for (const sw of DS.fx.shockwaves) { if (sw.floor !== f) continue; const [wx, wy] = worldToScreen(sw.x, sw.y, sw.z + 4); ctx.strokeStyle = sw.color; ctx.globalAlpha = ea * sw.alpha; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(Math.round(wx), Math.round(wy), sw.r, sw.r * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = ea; }
     for (const st of DS.map.stairs) if (st.floorLow === f) drawStairs(st);
 
-    // Spinning Ejecting Shell Casings & Reload Magazines
-    for (const c of DS.fx.casings) {
-      if (Math.abs(c.floorZ - f * C.FLOOR_HEIGHT) > 2) continue;
-      const [cx, cy] = worldToScreen(c.x, c.y, c.z);
-      ctx.save(); ctx.translate(Math.round(cx), Math.round(cy)); ctx.rotate(c.rot || 0);
-      ctx.fillStyle = c.color || '#d9b45b';
-      ctx.fillRect(-1.5, -0.5, c.kind === 'shell' ? 3 : 2, c.kind === 'energy' ? 2 : 1);
-      ctx.restore();
-    }
-    for (const mg of DS.fx.magDrops || []) {
-      if (Math.abs(mg.floorZ - f * C.FLOOR_HEIGHT) > 2) continue;
-      const [mx, my] = worldToScreen(mg.x, mg.y, mg.z);
-      ctx.save(); ctx.translate(Math.round(mx), Math.round(my)); ctx.rotate(mg.rot);
-      ctx.fillStyle = '#11161d'; ctx.fillRect(-2, -3, 4, 6);
-      ctx.fillStyle = mg.color || '#3c4654'; ctx.fillRect(-1, -2, 2, 4);
-      ctx.restore();
-    }
+    for (const c of DS.fx.casings) { if (Math.abs(c.floorZ - f * C.FLOOR_HEIGHT) > 2) continue; const [cx, cy] = worldToScreen(c.x, c.y, c.z); ctx.save(); ctx.translate(Math.round(cx), Math.round(cy)); ctx.rotate(c.rot || 0); ctx.fillStyle = c.color || '#d9b45b'; ctx.fillRect(-1.5, -0.5, c.kind === 'shell' ? 3 : 2, c.kind === 'energy' ? 2 : 1); ctx.restore(); }
+    for (const mg of DS.fx.magDrops || []) { if (Math.abs(mg.floorZ - f * C.FLOOR_HEIGHT) > 2) continue; const [mx, my] = worldToScreen(mg.x, mg.y, mg.z); ctx.save(); ctx.translate(Math.round(mx), Math.round(my)); ctx.rotate(mg.rot); ctx.fillStyle = '#11161d'; ctx.fillRect(-2, -3, 4, 6); ctx.fillStyle = mg.color || '#3c4654'; ctx.fillRect(-1, -2, 2, 4); ctx.restore(); }
 
-    // Stalker crimson dash afterimages & Player dash speed-trails
     for (const af of DS.fx.afterimages || []) {
       if (af.floor !== f) continue;
       const [ax, ay] = worldToScreen(af.x, af.y, af.z), fal = Math.max(0, af.life / af.maxLife);
       ctx.save(); ctx.globalAlpha = ea * fal * 0.45;
-      drawCustomBossParts(ctx, af.type, ax, ay, af.angle, 2.8, S.time, 'stalker_dash', 1, true);
+      const afImg = getLoadedSprite(af.type);
+      if (afImg) drawSpritePNG(ctx, afImg, ax, ay, { size:112, angle:af.angle, state:'stalker_dash', silhouette:true, silColor:'#ff3850' });
+      else drawCustomBossPartsFallback(ctx, af.type, ax, ay, af.angle, 2.8, S.time, 'stalker_dash', 1, true);
       ctx.restore();
     }
     for (const dt of DS.fx.dashTrails || []) {
@@ -643,7 +623,6 @@
     for (const br of S.barrels) if (!br.dead && !br.exploded && br.floor === f) dl.push({ sortY:br.y, fn:() => { drawShadow(br.x, br.y, br.z, 4.5, 2.6); const [bx, by] = worldToScreen(br.x, br.y, br.z); ctx.drawImage(SPR.barrel, Math.round(bx) - 11, Math.round(by) - 16); } });
     for (const dc of S.decoys || []) if (dc.floor === f) dl.push({ sortY:dc.y, fn:() => { const [sx, sy] = worldToScreen(dc.x, dc.y, dc.z), ix = Math.round(sx), iy = Math.round(sy); ctx.save(); ctx.globalAlpha = 0.65 + Math.sin(S.time * 16) * 0.2; ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 10 + (S.time * 24) % 14, 6 + (S.time * 14) % 8, 0, 0, Math.PI * 2); ctx.stroke(); ctx.drawImage(SPR.lower.soldier[0][0], ix - 14, iy - 20); ctx.drawImage(SPR.upper.recon.default[0], ix - 14, iy - 20); ctx.restore(); drawPixelText(ctx, `DECOY ${Math.ceil(dc.timer)}S`, ix, iy - 30, '#7af7ff'); } });
 
-    // Pickups — Ground Weapon Crates render crisp hovering 32x16 weapon sprites!
     for (const pk of S.pickups) if (pk.floor === f) dl.push({ sortY:pk.y, fn:() => {
       const bz = pk.z + 2 + Math.sin(pk.bob) * 1.6; drawShadow(pk.x, pk.y, pk.z, 5.5, 3);
       const [sx, sy] = worldToScreen(pk.x, pk.y, bz), ix = Math.round(sx), iy = Math.round(sy);
@@ -657,10 +636,7 @@
         if (pk.ttl < 10 && Math.floor(pk.ttl * 6) % 2 === 0) return;
         ctx.fillStyle = 'rgba(72,201,255,0.24)'; ctx.fillRect(ix - 10, iy - 14, 20, 14);
         ctx.drawImage(SPR.crate, ix - 10, iy - 14);
-        if (DS.getWeaponSprite) {
-          const wSpr = DS.getWeaponSprite(pk.weaponKey);
-          ctx.drawImage(wSpr, ix - 14, iy - 24, 28, 14);
-        }
+        if (DS.getWeaponSprite) ctx.drawImage(DS.getWeaponSprite(pk.weaponKey), ix - 14, iy - 24, 28, 14);
         drawPixelText(ctx, DS.WEAPONS[pk.weaponKey].short, ix, iy - 31, '#9ef5ff');
       } else if (pk.type === 'medkit') { ctx.fillStyle = '#e8eef5'; ctx.fillRect(ix - 4, iy - 5, 8, 5); ctx.fillStyle = '#d93d43'; ctx.fillRect(ix - 1, iy - 4, 2, 3); ctx.fillRect(ix - 2, iy - 3, 4, 1); }
       else if (pk.type === 'candle') { ctx.drawImage(SPR.candle, ix - 7, iy - 10); }
@@ -668,15 +644,28 @@
 
     for (const ms of S.medStations) if (ms.floor === f) dl.push({ sortY:ms.y, fn:() => { const [mx, my] = worldToScreen(ms.x, ms.y, ms.z); ctx.drawImage(SPR.medStation, Math.round(mx) - 12, Math.round(my) - 16); } });
 
+    // Turrets, Mk. II & Custom 128x128 PNG Titan Siege Mech (~92px tall)
     for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => {
       const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy);
       if (t.kind === 'mech') {
-        drawShadow(t.x, t.y, t.z, 19, 9);
-        drawTitanMech(ctx, ix, iy, t.angle, t.stridePhase || 0, t.recoilL || 0, t.recoilR || 0, (t.siloOpenTimer || 0) > 0, 1.0, t.hitFlash > 0);
-        const bw = 34; ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - 50, bw, 4);
-        ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, iy - 50, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
-        ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, iy - 48, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
-        drawPixelText(ctx, 'TITAN MECH', ix, iy - 57, '#ffd447');
+        drawShadow(t.x, t.y, t.z, 26, 11);
+        const mechImg = getLoadedSprite('mech');
+        const recoilAmt = Math.max(t.recoilL || 0, t.recoilR || 0) * 0.7;
+        if (mechImg) {
+          drawSpritePNG(ctx, mechImg, ix, iy, {
+            size:92, angle:t.angle, vx:t.vx || 0, vy:t.vy || 0,
+            walkPhase:t.stridePhase || 0, time:S.time,
+            recoil:recoilAmt, hitFlash:t.hitFlash > 0,
+            entityId:'mech_' + t.id, wx:t.x, wy:t.y, wz:t.z
+          });
+        } else {
+          drawTitanMechFallback(ctx, ix, iy, t.angle, t.stridePhase || 0, t.recoilL || 0, t.recoilR || 0, (t.siloOpenTimer || 0) > 0, 1.0, t.hitFlash > 0);
+        }
+        const bw = 38, barY = mechImg ? iy - 90 : iy - 50;
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
+        ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
+        ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
+        drawPixelText(ctx, 'TITAN MECH', ix, barY - 7, '#ffd447');
       } else if (t.kind === 'mk2') {
         drawShadow(t.x, t.y, t.z, 6, 3.2); ctx.drawImage(SPR.turretBase, ix - 12, iy - 17); ctx.drawImage(SPR.turretMk2Head[angleToIdx(t.angle)], ix - 13, iy - 18);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 19, 14, 2); ctx.fillStyle = '#5ce1ff'; ctx.fillRect(ix - 7, iy - 19, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * 14)), 2); drawPixelText(ctx, 'MK. II', ix, iy - 25, '#9ef5ff');
@@ -688,37 +677,66 @@
 
     for (const g of S.grenades) if (g.floor === f) dl.push({ sortY:g.y, fn:() => { drawShadow(g.x, g.y, f * C.FLOOR_HEIGHT, 3, 2); const [gx, gy] = worldToScreen(g.x, g.y, g.z), ix = Math.round(gx), iy = Math.round(gy); ctx.fillStyle = '#4e5d43'; ctx.fillRect(ix - 2, iy - 3, 4, 4); ctx.fillStyle = Math.floor(g.fuse * 12) % 2 ? '#ff4444' : '#ffe066'; ctx.fillRect(ix - 1, iy - 4, 2, 1); } });
 
-    // Zombies, Custom 2.8x Boss Silhouettes & 1.75x Mini-Bosses
+    // Zombies, Custom 128x128 PNG Mini-Bosses (~68px tall) & Giant Bosses (~112px tall)
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
       const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
       const sc = DS.ZOMBIE_SCALE[z.type] || 1.0;
-      drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
-      if (isBoss) {
-        const pulse = 1 + Math.sin(S.time * 6) * 0.10;
-        ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = isTrueBoss ? 2 : 1;
-        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 14 * sc * pulse * 0.55, 7.5 * sc * pulse * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+      const customImg = isBoss ? getLoadedSprite(z.type) : null;
+
+      if (customImg) {
+        const pngSize = isTrueBoss ? 112 : 68;
+        drawShadow(z.x, z.y, z.z, isTrueBoss ? 30 : 18, isTrueBoss ? 13 : 8);
+        const pulse = 1 + Math.sin(S.time * 6) * 0.08;
+        ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.75)';
+        ctx.lineWidth = isTrueBoss ? 2 : 1;
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, (isTrueBoss ? 34 : 20) * pulse, (isTrueBoss ? 14 : 9) * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+
         const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
-        drawCustomBossParts(ctx, z.type, ix, iy, z.upperAngle, sc, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0);
+        const goliathRecoil = (z.type === 'boss_goliath' && z.state === 'recover' && z.stateTimer > 0.25) ? 4 : 0;
+        drawSpritePNG(ctx, customImg, ix, iy, {
+          size: pngSize, angle: z.upperAngle, vx: z.vx, vy: z.vy,
+          walkPhase: z.stridePhase, time: S.time + z.id * 0.2,
+          state: z.state, stateFrac: fr, hitFlash: z.hitFlash > 0,
+          flashColor: z.hitFlash > 0.045 ? 'rgba(255,255,255,0.82)' : 'rgba(255,80,80,0.65)',
+          isArchon: z.type === 'boss_archon', recoil: goliathRecoil,
+          entityId: 'z_' + z.id, wx: z.x, wy: z.y, wz: z.z
+        });
+
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(pngSize * 0.65), 16, 7, 0, 0, Math.PI * 2); ctx.stroke(); }
+        if (isMini && z.hp < z.maxHp) {
+          const bw = 28, barY = iy - pngSize - 2;
+          ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 3);
+          ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 3);
+        }
       } else {
-        const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
-        const bc = mv ? -Math.abs(ss) * Math.min(1.8, sc * 1.2) : Math.sin(S.time * 3 + z.id) * 0.5;
-        const sq = z.hitSquash || 0, sxScale = 1 + sq * 0.22, syScale = 1 - sq * 0.18;
-        const rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, la = isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
-        ctx.save(); ctx.translate(ix, iy); ctx.scale(sxScale, syScale);
-        const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(-(rawSz * 0.5) * sc), dy = Math.round(-baseOff * sc + bc);
-        ctx.drawImage(la[angleToIdx(z.angle)][pose], dx, dy, dw, dh);
-        ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], dx, dy, dw, dh);
-        ctx.restore();
-      }
-      if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(14 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
-      if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
-      if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
-        const bw = Math.round(14 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
+        drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
+        if (isBoss) {
+          const pulse = 1 + Math.sin(S.time * 6) * 0.10;
+          ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = isTrueBoss ? 2 : 1;
+          ctx.beginPath(); ctx.ellipse(ix, iy + 1, 14 * sc * pulse * 0.55, 7.5 * sc * pulse * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+          const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
+          drawCustomBossPartsFallback(ctx, z.type, ix, iy, z.upperAngle, sc, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0);
+        } else {
+          const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
+          const bc = mv ? -Math.abs(ss) * Math.min(1.8, sc * 1.2) : Math.sin(S.time * 3 + z.id) * 0.5;
+          const sq = z.hitSquash || 0, sxScale = 1 + sq * 0.22, syScale = 1 - sq * 0.18;
+          const rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, la = isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
+          ctx.save(); ctx.translate(ix, iy); ctx.scale(sxScale, syScale);
+          const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(-(rawSz * 0.5) * sc), dy = Math.round(-baseOff * sc + bc);
+          ctx.drawImage(la[angleToIdx(z.angle)][pose], dx, dy, dw, dh);
+          ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], dx, dy, dw, dh);
+          ctx.restore();
+        }
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(14 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
+        if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
+        if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
+          const bw = Math.round(14 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
+        }
       }
     } });
 
-    // Survivors with Squash/Stretch, Flowing Scarf, Velocity Lean & In-Hand 32x16 Weapon Sprite!
+    // Survivors with Squash/Stretch, Flowing Scarf, Velocity Lean & In-Hand 32x16 Weapon Sprite
     for (const pl of S.players) if (!pl.dead && pl.floor === f) dl.push({ sortY:pl.y, fn:() => {
       const [sx, sy] = worldToScreen(pl.x, pl.y, pl.z), ix = Math.round(sx), iy = Math.round(sy);
       drawShadow(pl.x, pl.y, pl.z, 5.5, 3);
@@ -729,28 +747,19 @@
         if (pl.reviveProgress > 0) { ctx.fillStyle = '#111'; ctx.fillRect(ix - 8, iy - 13, 16, 2); ctx.fillStyle = '#34c768'; ctx.fillRect(ix - 8, iy - 13, Math.round(pl.reviveProgress * 16), 2); }
         drawPixelText(ctx, pl.isBeingRevived ? 'REVIVING' : `REV ${Math.ceil(pl.bleedTimer)}S`, ix, iy - 22, pl.isBeingRevived ? '#6fff9d' : '#ff7878'); return;
       }
-
       const mv = Math.hypot(pl.vx, pl.vy) > 10, ss = Math.sin(pl.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
       const bc = mv ? -Math.abs(ss) * 1.6 : 0, br = !mv ? Math.sin(S.time * 4.2) * 0.55 : 0;
       const cls = DS.CLASSES[pl.classId] || DS.CLASSES.assault;
-
-      // Secondary Motion: Flowing Tactical Scarf Sway
       const scA = Math.atan2(-(pl.vy || 0) - 1, -(pl.vx || 0) - Math.cos(pl.upperAngle) * 18);
       const sway = Math.sin((pl.scarfPhase || 0) * 6.5) * 2.2;
       ctx.strokeStyle = cls.scarf || '#f29b29'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(ix, Math.round(iy - 11 + bc)); ctx.lineTo(Math.round(ix + Math.cos(scA) * 6 + sway * 0.5), Math.round(iy - 9 + Math.sin(scA) * 3 + bc + sway * 0.3)); ctx.stroke();
-
       ctx.save(); ctx.translate(ix, iy); ctx.scale(pl.squashX || 1, pl.squashY || 1);
       ctx.drawImage(SPR.lower.soldier[angleToIdx(pl.legsAngle)][pose], -14, Math.round(-20 + bc));
       ctx.drawImage((SPR.upper[pl.classId] || SPR.upper.assault)[pl.activeSlot === 1 ? 'alt' : 'default'][angleToIdx(pl.upperAngle)], Math.round(-14 + pl.leanX), Math.round(-20 + bc + br + pl.leanY));
       ctx.restore();
-
-      // In-Hand 32x16 Pixel-Art Weapon Sprite with Spring Recoil & Reload Tilt!
       const sl = DS.sim.getActiveSlot(pl);
-      if (sl && sl.key) {
-        drawPlayerWeapon(ctx, ix + Math.cos(pl.upperAngle) * 3 + pl.leanX, iy - 9 + bc + br + pl.leanY, pl.upperAngle, sl.key, pl.recoilKick || 0, !!pl.reloading);
-      }
-
+      if (sl && sl.key) drawPlayerWeapon(ctx, ix + Math.cos(pl.upperAngle) * 3 + pl.leanX, iy - 9 + bc + br + pl.leanY, pl.upperAngle, sl.key, pl.recoilKick || 0, !!pl.reloading);
       if (pl.overdriveTimer > 0) { ctx.strokeStyle = '#d96bff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
       else if (pl.buffTimer > 0) { ctx.strokeStyle = 'rgba(72,201,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 7, 4, 0, 0, Math.PI * 2); ctx.stroke(); }
       if (pl.hitFlash > 0) { ctx.fillStyle = 'rgba(255,70,70,0.55)'; ctx.fillRect(ix - 4, iy - 15, 8, 12); }
@@ -805,34 +814,118 @@
     if (isRain) { ctx.strokeStyle = 'rgba(155,195,255,0.42)'; ctx.lineWidth = 1; ctx.beginPath(); for (const rd of DS.fx.rainDrops) { ctx.moveTo(Math.round(rd.x), Math.round(rd.y)); ctx.lineTo(Math.round(rd.x - 2), Math.round(rd.y + 5)); } ctx.stroke(); }
   }
 
-  function drawEdgePointer(wx, wy, wz, color, badgeText, labelText, localP) {
-    const [mx, my] = worldToScreen(wx, wy, wz); if (mx >= 10 && mx <= C.VIEW_W - 10 && my >= 14 && my <= C.VIEW_H - 14) return;
-    const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5);
-    const ex = Math.round(Math.max(24, Math.min(C.VIEW_W - 24, C.VIEW_W * 0.5 + Math.cos(ang) * 144)));
-    const ey = Math.round(Math.max(36, Math.min(C.VIEW_H - 34, C.VIEW_H * 0.5 + Math.sin(ang) * 68)));
-    ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(4, -3.5); ctx.lineTo(4, 3.5); ctx.closePath(); ctx.fill(); ctx.restore();
-    drawPixelText(ctx, badgeText, ex, ey - 7, color, 'rgba(8,10,15,0.88)');
-    drawPixelText(ctx, `${labelText}${Math.max(1, Math.round(Math.hypot(wx - localP.x, wy - localP.y) / 14))}M`, ex, ey + 2, '#fff', 'rgba(8,10,15,0.82)');
+  // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS & OFF-SCREEN TEAMMATES =====
+  const EDGE_MIN_X = 24, EDGE_MAX_X = C.VIEW_W - 24;
+  const EDGE_MIN_Y = 38, EDGE_MAX_Y = C.VIEW_H - 36;
+  const EDGE_W = EDGE_MAX_X - EDGE_MIN_X;
+  const EDGE_H = EDGE_MAX_Y - EDGE_MIN_Y;
+  const EDGE_PERIM = 2 * (EDGE_W + EDGE_H);
+
+  function pointToPerimeter(x, y) {
+    const cx = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, x));
+    const cy = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, y));
+    const dTop = Math.abs(cy - EDGE_MIN_Y), dBot = Math.abs(EDGE_MAX_Y - cy);
+    const dLeft = Math.abs(cx - EDGE_MIN_X), dRight = Math.abs(EDGE_MAX_X - cx);
+    const m = Math.min(dTop, dBot, dLeft, dRight);
+    if (m === dTop) return cx - EDGE_MIN_X;
+    if (m === dRight) return EDGE_W + (cy - EDGE_MIN_Y);
+    if (m === dBot) return EDGE_W + EDGE_H + (EDGE_MAX_X - cx);
+    return 2 * EDGE_W + EDGE_H + (EDGE_MAX_Y - cy);
   }
 
-  function renderSmartPointers() {
-    const S = DS.state, localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0]; if (!localP) return;
-    for (const pk of S.pickups) if (pk.type === 'supply_chest') drawEdgePointer(pk.x, pk.y, pk.z, '#ffd447', 'CHEST', `${pk.floor + 1}F `, localP);
+  function perimeterToPoint(s) {
+    let p = ((s % EDGE_PERIM) + EDGE_PERIM) % EDGE_PERIM;
+    if (p <= EDGE_W) return [EDGE_MIN_X + p, EDGE_MIN_Y];
+    p -= EDGE_W;
+    if (p <= EDGE_H) return [EDGE_MAX_X, EDGE_MIN_Y + p];
+    p -= EDGE_H;
+    if (p <= EDGE_W) return [EDGE_MAX_X - p, EDGE_MAX_Y];
+    p -= EDGE_W;
+    return [EDGE_MIN_X, EDGE_MAX_Y - p];
+  }
+
+  function renderAllEdgePointers() {
+    const S = DS.state, localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
+    if (!localP) return;
+
+    const badges = [];
+    const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio) => {
+      const [mx, my] = worldToScreen(wx, wy, wz);
+      if (mx >= 10 && mx <= C.VIEW_W - 10 && my >= 14 && my <= C.VIEW_H - 14) return;
+      const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5);
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const tX = Math.abs(dx) > 0.001 ? ((dx > 0 ? EDGE_MAX_X : EDGE_MIN_X) - C.VIEW_W * 0.5) / dx : 99999;
+      const tY = Math.abs(dy) > 0.001 ? ((dy > 0 ? EDGE_MAX_Y : EDGE_MIN_Y) - C.VIEW_H * 0.5) / dy : 99999;
+      const t = Math.min(tX, tY);
+      const ex = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, C.VIEW_W * 0.5 + dx * t));
+      const ey = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, C.VIEW_H * 0.5 + dy * t));
+      const distM = Math.max(1, Math.round(Math.hypot(wx - localP.x, wy - localP.y) / 14));
+      badges.push({
+        ex, ey, s: pointToPerimeter(ex, ey), ang, color,
+        badgeText, labelText: `${labelText}${distM}M`, prio
+      });
+    };
+
+    if (S.players.length > 1) {
+      for (const m of S.players) {
+        if (m.id === localP.id || m.dead) continue;
+        const pulseDown = m.downed && (Math.floor(S.time * 6) % 2 === 0);
+        const col = m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#34c768';
+        pushBadge(m.x, m.y, m.z + 8, col, m.name.slice(0, 7), m.downed ? '+REV ' : '', m.downed ? 0 : 4);
+      }
+    }
+    for (const pk of S.pickups) {
+      if (pk.type === 'supply_chest') pushBadge(pk.x, pk.y, pk.z, '#ffd447', 'CHEST', `${pk.floor + 1}F `, 1);
+    }
+    if (S.waveState === 'active' && S.zombiesToSpawn === 0 && S.zombies.length > 0 && S.zombies.length <= 3) {
+      for (const z of S.zombies) pushBadge(z.x, z.y, z.z, '#ff4d4d', 'ZOMBIE', `${z.floor + 1}F `, 2);
+    }
     const sl = DS.sim.getActiveSlot(localP);
-    if (sl && !DS.WEAPONS[sl.key].mythic && (sl.tier || 0) < 3) { const next = DS.OVERCLOCK_TIERS[(sl.tier || 0) + 1]; if (next && localP.coins >= next.cost) { const oc = DS.map.getOverclockPos(S.mapId); drawEdgePointer(oc.x, oc.y, oc.floor * C.FLOOR_HEIGHT, '#38d2ff', 'OC RDY', `${oc.floor + 1}F `, localP); } }
-    if (S.waveState === 'active' && S.zombiesToSpawn === 0 && S.zombies.length > 0 && S.zombies.length <= 3) for (const z of S.zombies) drawEdgePointer(z.x, z.y, z.z, '#ff4d4d', 'LAST Z', `${z.floor + 1}F `, localP);
-  }
+    if (sl && !DS.WEAPONS[sl.key].mythic && (sl.tier || 0) < 3) {
+      const next = DS.OVERCLOCK_TIERS[(sl.tier || 0) + 1];
+      if (next && localP.coins >= next.cost) {
+        const oc = DS.map.getOverclockPos(S.mapId);
+        pushBadge(oc.x, oc.y, oc.floor * C.FLOOR_HEIGHT, '#38d2ff', 'OC RDY', `${oc.floor + 1}F `, 3);
+      }
+    }
 
-  function renderOffscreenTeammates() {
-    const S = DS.state, localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0]; if (!localP || S.players.length <= 1) return;
-    for (const m of S.players) {
-      if (m.id === localP.id || m.dead) continue; const [mx, my] = worldToScreen(m.x, m.y, m.z + 8);
-      if (mx >= 8 && mx <= C.VIEW_W - 8 && my >= 10 && my <= C.VIEW_H - 10) continue;
-      const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5), ex = Math.round(Math.max(26, Math.min(C.VIEW_W - 26, C.VIEW_W * 0.5 + Math.cos(ang) * 144))), ey = Math.round(Math.max(36, Math.min(C.VIEW_H - 32, C.VIEW_H * 0.5 + Math.sin(ang) * 66)));
-      const pulseDown = m.downed && (Math.floor(S.time * 6) % 2 === 0), distM = Math.max(1, Math.round(Math.hypot(m.x - localP.x, m.y - localP.y) / 14));
-      ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.fillStyle = m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#34c768'; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(3, -3.5); ctx.lineTo(3, 3.5); ctx.closePath(); ctx.fill(); ctx.restore();
-      drawPixelText(ctx, m.name.slice(0, 7), ex, ey - 9, m.reconnecting ? '#ffe09e' : '#cfefff');
-      drawPixelText(ctx, m.downed ? `+REV ${distM}M` : `${distM}M`, ex, ey + 4, m.downed ? '#ff7878' : '#82f3aa');
+    if (badges.length === 0) return;
+
+    // Sort & de-overlap any badges within 42px along the screen border perimeter
+    badges.sort((a, b) => (a.prio - b.prio) || (a.s - b.s));
+    const MIN_SEP = 42;
+    for (let iter = 0; iter < 8; iter++) {
+      let moved = false;
+      for (let i = 0; i < badges.length; i++) {
+        for (let j = i + 1; j < badges.length; j++) {
+          const a = badges[i], b = badges[j];
+          const dist = Math.hypot(a.ex - b.ex, a.ey - b.ey);
+          if (dist < MIN_SEP) {
+            let ds = b.s - a.s;
+            if (ds > EDGE_PERIM * 0.5) ds -= EDGE_PERIM;
+            if (ds < -EDGE_PERIM * 0.5) ds += EDGE_PERIM;
+            const dir = ds >= 0 ? 1 : -1;
+            const push = (MIN_SEP - dist) * 0.55 + 1.5;
+            a.s = ((a.s - dir * push) % EDGE_PERIM + EDGE_PERIM) % EDGE_PERIM;
+            b.s = ((b.s + dir * push) % EDGE_PERIM + EDGE_PERIM) % EDGE_PERIM;
+            const pa = perimeterToPoint(a.s), pb = perimeterToPoint(b.s);
+            a.ex = pa[0]; a.ey = pa[1];
+            b.ex = pb[0]; b.ey = pb[1];
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+
+    for (const bg of badges) {
+      const ix = Math.round(bg.ex), iy = Math.round(bg.ey);
+      ctx.save(); ctx.translate(ix, iy); ctx.rotate(bg.ang);
+      ctx.fillStyle = bg.color;
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      drawPixelText(ctx, bg.badgeText, ix, iy - 8, bg.color, 'rgba(8,10,15,0.88)');
+      drawPixelText(ctx, bg.labelText, ix, iy + 2, '#fff', 'rgba(8,10,15,0.82)');
     }
   }
 
@@ -868,7 +961,7 @@
     renderLighting();
     for (const dn of DS.fx.dmgNums) { if (!dn.active) continue; const [dx, dy] = worldToScreen(dn.x, dn.y, dn.z); drawPixelText(ctx, dn.text, dx, dy, dn.color, null); }
     for (const pg of DS.state.pings) { const [px, py] = worldToScreen(pg.x, pg.y, pg.z + 4), pulse = 1 + Math.sin(DS.state.time * 10) * 0.25; if (px >= 6 && px <= C.VIEW_W - 6 && py >= 6 && py <= C.VIEW_H - 6) { ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(Math.round(px), Math.round(py), 8 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke(); drawPixelText(ctx, `PING:${pg.loc}`, px, py - 14, '#9ef5ff'); } }
-    renderSmartPointers(); renderOffscreenTeammates();
+    renderAllEdgePointers();
     if (DS.fx.spectatingName) drawPixelText(ctx, `SPECTATING ${DS.fx.spectatingName} - RESPAWN NEXT WAVE`, C.VIEW_W * 0.5, C.VIEW_H - 36, '#ffd447', 'rgba(10,13,18,0.85)');
     const useMouseCross = DS.fx.running && !DS.fx.paused && !DS.fx.isTouch && !DS.settings.autoAim && DS.fx.mouseActive;
     const cx = useMouseCross ? Math.round(DS.ui.input.mouseScreenX) : C.VIEW_W * 0.5, cy = useMouseCross ? Math.round(DS.ui.input.mouseScreenY) : C.VIEW_H * 0.5;
@@ -884,11 +977,15 @@
     ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(255, 34, 46, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#0c1017'; for (let i = 0; i < 13; i++) { const bx = i * 26 - 4, bh = 36 + ((i * 41) % 44); ctx.fillRect(bx, 112 - bh, 24, bh + 8); if (i % 3 === 0) { ctx.fillStyle = 'rgba(242,155,41,0.22)'; ctx.fillRect(bx + 6, 112 - bh + 9, 3, 3); ctx.fillStyle = '#0c1017'; } }
 
+    // Giant Stalking Boss Silhouette in Distant Fog (uses crisp PNG silhouette when ready!)
     const bossCycle = (t * 0.08) % 1;
     if (bossCycle < 0.72) {
       const bx = -40 + (bossCycle / 0.72) * (w + 90), bType = ['boss_brute','boss_overlord','boss_goliath','boss_archon'][Math.floor(t / 12.5) % 4];
-      ctx.save(); ctx.globalAlpha = 0.25; ctx.filter = 'brightness(0.18)';
-      drawCustomBossParts(ctx, bType, bx, 122, 0, 1.8, t, 'chase', 0, false); ctx.restore();
+      const bImg = getLoadedSprite(bType);
+      ctx.save(); ctx.globalAlpha = 0.28;
+      if (bImg) drawSpritePNG(ctx, bImg, bx, 122, { size:96, angle:0, vx:14, walkPhase:t * 3.2, time:t, silhouette:true, silColor:'#090d14', isArchon:bType === 'boss_archon' });
+      else drawCustomBossPartsFallback(ctx, bType, bx, 122, 0, 1.8, t, 'chase', 0, false);
+      ctx.restore();
       ctx.fillStyle = 'rgba(255,60,60,0.65)'; ctx.fillRect(Math.round(bx) + 6, 75, 2, 2); ctx.fillRect(Math.round(bx) + 10, 75, 2, 2);
     }
 
