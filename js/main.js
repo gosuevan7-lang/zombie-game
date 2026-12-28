@@ -3,7 +3,6 @@
 
   const DS = window.DS;
   const C = DS.CONST;
-  const CAM_ZOOM = 1.18;
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d', { alpha:false });
@@ -17,8 +16,16 @@
   const radarCtx = radarCanvas.getContext('2d');
 
   // Compatibility stub preserving DS.Sprites API contract with zero external PNG loading
-  DS.Sprites = { imgs:Object.create(null), paths:Object.create(null), map:Object.create(null), get:() => null, isSheet:() => false, isReady:() => false };
+  DS.Sprites = {
+    imgs: Object.create(null),
+    paths: Object.create(null),
+    map: Object.create(null),
+    get: () => null,
+    isSheet: () => false,
+    isReady: () => false
+  };
 
+  // Visual animation state maps (kept purely client-side inside main.js)
   const animTrack = new Map();
   const seenMechs = new Map();
   const mechSummons = [];
@@ -101,14 +108,15 @@
   }
 
   function updateVisualFXLists(dt) {
-    const S = DS.state, activeMechIds = new Set();
+    const S = DS.state;
+    const activeMechIds = new Set();
 
     for (const t of S.turrets) {
       if (t.kind !== 'mech') continue;
       activeMechIds.add(t.id);
       if (!seenMechs.has(t.id)) {
         mechSummons.push({ id:t.id, x:t.x, y:t.y, z:t.z, floor:t.floor, timer:0.85, maxTimer:0.85, angle:t.angle || 0 });
-        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z + 12, '#38d2ff', 14, 65);
+        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z + 10, '#38d2ff', 14, 65);
         DS.fx.shake = Math.max(DS.fx.shake, 3.8);
       }
 
@@ -124,53 +132,57 @@
       const spd = Math.hypot(vx, vy);
 
       if (spd > 3 || dStep > 0.04) {
-        const mvA = Math.atan2(spd > 3 ? vy : dy, spd > 3 ? vx : dx);
-        const fwdDot = Math.cos(tr.visualAngle) * Math.cos(mvA) + Math.sin(tr.visualAngle) * Math.sin(mvA);
+        const moveVecAngle = Math.atan2(spd > 3 ? vy : dy, spd > 3 ? vx : dx);
+        const fwdDot = Math.cos(tr.visualAngle) * Math.cos(moveVecAngle) + Math.sin(tr.visualAngle) * Math.sin(moveVecAngle);
         const backpedaling = fwdDot < -0.25;
-        tr.moveAngle += wrapAngleDiff(tr.moveAngle, backpedaling ? (mvA + Math.PI) : mvA) * Math.min(1, dt * 9.5);
-        const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.22;
+        const targetLegAngle = backpedaling ? (moveVecAngle + Math.PI) : moveVecAngle;
+        tr.moveAngle += wrapAngleDiff(tr.moveAngle, targetLegAngle) * Math.min(1, dt * 9.5);
+
+        const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.24;
         tr.walkPhase += backpedaling ? -stepDelta : stepDelta;
 
         const stepIdx = Math.floor(tr.walkPhase / Math.PI);
         if (stepIdx !== tr.lastStepIdx) {
           tr.lastStepIdx = stepIdx;
           const side = (stepIdx % 2 === 0) ? -1 : 1;
-          if (DS.sim && DS.sim.spawnBurst) {
-            DS.sim.spawnBurst(t.x - Math.sin(tr.moveAngle) * 7 * side, t.y + Math.cos(tr.moveAngle) * 7 * side, t.z, '#95a0af', 3, 26);
-          }
+          const px = -Math.sin(tr.moveAngle) * 6.5 * side, py = Math.cos(tr.moveAngle) * 6.5 * side;
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x + px, t.y + py, t.z, '#95a0af', 3, 24);
         }
       } else {
         tr.moveAngle += wrapAngleDiff(tr.moveAngle, tr.visualAngle) * Math.min(1, dt * 2.2);
-        if (Math.abs(angVel) > 2.8 && S.time - tr.lastPivotDust > 0.22) {
+        if (Math.abs(angVel) > 2.8 && S.time - tr.lastPivotDust > 0.20) {
           tr.lastPivotDust = S.time;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z, '#9aa6b5', 2, 20);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z, '#9aa6b5', 2, 22);
         }
       }
 
       const curRL = t.recoilL || 0, curRR = t.recoilR || 0;
-      let firedL = curRL > tr.prevRecoilL + 0.45, firedR = curRR > tr.prevRecoilR + 0.45;
-      if (!firedL && !firedR && (t.fireTimer || 0) > tr.prevFireTimer + 0.04) {
+      let firedLeft = curRL > tr.prevRecoilL + 0.45;
+      let firedRight = curRR > tr.prevRecoilR + 0.45;
+      if (!firedLeft && !firedRight && (t.fireTimer || 0) > tr.prevFireTimer + 0.04) {
         tr.fireAlt = 1 - tr.fireAlt;
-        if (tr.fireAlt === 0) firedL = true; else firedR = true;
+        if (tr.fireAlt === 0) firedLeft = true; else firedRight = true;
       }
 
-      const ejectCasing = sideSign => {
+      const spawnMechCasing = sideSign => {
         if (S.time - tr.lastCasing < 0.08 || DS.fx.casings.length >= 54 || DS.settings.gfxMode === 'phone') return;
         tr.lastCasing = S.time;
+        const perpX = -Math.sin(tr.visualAngle), perpY = Math.cos(tr.visualAngle);
         const ejAng = tr.visualAngle + sideSign * Math.PI * 0.56;
         DS.fx.casings.push({
-          x: t.x - Math.sin(tr.visualAngle) * (15 * sideSign), y: t.y + Math.cos(tr.visualAngle) * (15 * sideSign), z: t.z + 28,
+          x: t.x + perpX * (13 * sideSign), y: t.y + perpY * (13 * sideSign), z: t.z + 18,
           floorZ: t.floor * C.FLOOR_HEIGHT,
-          vx: Math.cos(ejAng) * (36 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 44,
-          rot: 0, vrot: 18, color: '#f1c40f', kind: 'brass', life: 1.25
+          vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 42,
+          rot: 0, vrot: 18, color: '#ffd447', kind: 'brass', life: 1.25
         });
       };
 
-      if (firedL) { tr.armRecoilL = 4.2; tr.flashL = 0.075; ejectCasing(-1); }
-      if (firedR) { tr.armRecoilR = 4.2; tr.flashR = 0.075; ejectCasing(1); }
-      tr.armRecoilL = Math.max(curRL * 0.9, Math.max(0, tr.armRecoilL - dt * 24));
-      tr.armRecoilR = Math.max(curRR * 0.9, Math.max(0, tr.armRecoilR - dt * 24));
-      tr.flashL = Math.max(0, tr.flashL - dt); tr.flashR = Math.max(0, tr.flashR - dt);
+      if (firedLeft) { tr.armRecoilL = 3.8; tr.flashL = 0.075; spawnMechCasing(-1); }
+      if (firedRight) { tr.armRecoilR = 3.8; tr.flashR = 0.075; spawnMechCasing(1); }
+      tr.armRecoilL = Math.max(curRL * 0.85, Math.max(0, tr.armRecoilL - dt * 22));
+      tr.armRecoilR = Math.max(curRR * 0.85, Math.max(0, tr.armRecoilR - dt * 22));
+      tr.flashL = Math.max(0, tr.flashL - dt);
+      tr.flashR = Math.max(0, tr.flashR - dt);
       tr.prevRecoilL = curRL; tr.prevRecoilR = curRR; tr.prevFireTimer = t.fireTimer || 0;
 
       if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.65;
@@ -184,7 +196,8 @@
 
     for (const [id, info] of seenMechs.entries()) {
       if (!activeMechIds.has(id)) {
-        seenMechs.delete(id); animTrack.delete('mech_' + id);
+        seenMechs.delete(id);
+        animTrack.delete('mech_' + id);
         DS.fx.shake = Math.max(DS.fx.shake, 5.2);
         if (DS.audio) DS.audio.play('explosion', false);
         if (DS.sim && DS.sim.handleFx) DS.sim.handleFx({ k:'explosion', x:info.x, y:info.y, z:info.z + 8, f:info.floor, maxR:76, shk:5.0 });
@@ -192,16 +205,20 @@
       }
     }
 
-    for (let i = mechSummons.length - 1; i >= 0; i--) { mechSummons[i].timer -= dt; if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1); }
+    for (let i = mechSummons.length - 1; i >= 0; i--) {
+      mechSummons[i].timer -= dt;
+      if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1);
+    }
 
     for (let i = mechWrecks.length - 1; i >= 0; i--) {
-      const wr = mechWrecks[i]; wr.timer -= dt; wr.nextSmoke -= dt;
+      const wr = mechWrecks[i];
+      wr.timer -= dt; wr.nextSmoke -= dt;
       if (wr.nextSmoke <= 0) {
         wr.nextSmoke = 0.13;
         if (DS.fx.smokeTrails.length < 100) {
           DS.fx.smokeTrails.push({
             x: wr.x + (Math.random() - 0.5) * 18, y: wr.y + (Math.random() - 0.5) * 9, z: wr.z + 14 + Math.random() * 10,
-            floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,153,0,0.85)' : 'rgba(56,68,82,0.8)', life: 0.65, maxLife: 0.65
+            floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,140,40,0.85)' : 'rgba(65,72,82,0.78)', life: 0.65, maxLife: 0.65
           });
         }
       }
@@ -209,7 +226,7 @@
         wr.nextBurst -= dt;
         if (wr.nextBurst <= 0) {
           wr.nextBurst = 0.36;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 12, Math.random() < 0.5 ? '#ff9900' : '#38d2ff', 8, 50);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9838' : '#38d2ff', 8, 50);
           if (DS.audio) DS.audio.play('Bang 2', false);
         }
       }
@@ -221,84 +238,64 @@
     const [ix, iy] = worldToScreen(sm.x, sm.y, sm.z);
     const fr = 1 - sm.timer / sm.maxTimer;
     if (fr < 0.65) {
-      const ba = (1 - fr / 0.65) * 0.68;
-      const bg = ctx.createLinearGradient(ix - 22, 0, ix + 22, 0);
+      const ba = (1 - fr / 0.65) * 0.65;
+      const bg = ctx.createLinearGradient(ix - 20, 0, ix + 20, 0);
       bg.addColorStop(0, 'rgba(56,210,255,0)'); bg.addColorStop(0.5, `rgba(180,245,255,${ba})`); bg.addColorStop(1, 'rgba(56,210,255,0)');
-      ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 24), 0, 48, Math.round(iy + 4));
+      ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 22), 0, 44, Math.round(iy + 4));
     }
     for (let k = 0; k < 5; k++) {
-      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 38 + 8;
-      const ox = ix + Math.cos(a) * rad, oy = iy - 24 + Math.sin(a) * rad * 0.65;
-      const tx = ix + (Math.random() - 0.5) * 18, ty = iy - 12 - Math.random() * 28;
-      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#f1c40f'; ctx.lineWidth = 1.5;
+      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 34 + 7;
+      const ox = ix + Math.cos(a) * rad, oy = iy - 18 + Math.sin(a) * rad * 0.65;
+      const tx = ix + (Math.random() - 0.5) * 16, ty = iy - 10 - Math.random() * 20;
+      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#ffd447'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo((ox + tx) * 0.5 + (Math.random() - 0.5) * 8, (oy + ty) * 0.5 + (Math.random() - 0.5) * 8); ctx.lineTo(tx, ty); ctx.stroke();
     }
-    const rr = 12 + fr * 52;
-    ctx.strokeStyle = `rgba(241,196,15,${(1 - fr) * 0.92})`; ctx.lineWidth = 1.5;
+    const rr = 10 + fr * 48;
+    ctx.strokeStyle = `rgba(255,212,71,${(1 - fr) * 0.9})`; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // ===== PIXEL-ART STRING GRID BAKER (#0f131a 1px crisp dark outline) =====
-  function bakeGrid(rows, pm, ol = '#0f131a') {
-    const h = rows.length, w = Math.max(...rows.map(r => r.length));
-    const c = document.createElement('canvas'); c.width = w + 2; c.height = h + 2;
-    const c2 = c.getContext('2d'); c2.imageSmoothingEnabled = false;
-    const solid = [];
-    for (let y = 0; y < h; y++) {
-      solid[y] = new Uint8Array(w);
-      const r = rows[y];
-      for (let x = 0; x < w; x++) {
-        const ch = r[x];
-        if (ch && ch !== '.' && ch !== ' ' && pm[ch]) solid[y][x] = 1;
-      }
-    }
-    if (ol) {
-      c2.fillStyle = ol;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (!solid[y][x]) continue;
-        if (x === 0 || !solid[y][x - 1]) c2.fillRect(x, y + 1, 1, 1);
-        if (x === w - 1 || !solid[y][x + 1]) c2.fillRect(x + 2, y + 1, 1, 1);
-        if (y === 0 || !solid[y - 1][x]) c2.fillRect(x + 1, y, 1, 1);
-        if (y === h - 1 || !solid[y + 1][x]) c2.fillRect(x + 1, y + 2, 1, 1);
-      }
-    }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      if (!solid[y][x]) continue;
-      c2.fillStyle = pm[rows[y][x]]; c2.fillRect(x + 1, y + 1, 1, 1);
-    }
-    return c;
-  }
-
-  function bakeFlash(cv) {
-    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
-    const c2 = c.getContext('2d'); c2.imageSmoothingEnabled = false;
-    c2.drawImage(cv, 0, 0);
-    c2.globalCompositeOperation = 'source-in'; c2.fillStyle = '#fff8eb'; c2.fillRect(0, 0, c.width, c.height);
-    c2.globalCompositeOperation = 'source-over';
-    return c;
-  }
-
-  // ===== SPRITE CACHES =====
+  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER (36 cached angles, 1:1 pixel density) =====
   const SPR = {
-    survivor:{},   // classId -> { front, back, legs:[idle,a,b] }
-    zombie:{},     // type -> { front, back, flashFront, flashBack, legs:[idle,a,b] }
-    mech:{ legFront:null, legFrontFlash:null, legBack:null, legBackFlash:null, torsoFront:null, torsoFrontFlash:null, torsoBack:null, torsoBackFlash:null, podsClosed:null, podsClosedFlash:null, podsOpen:null, podsOpenFlash:null, gatling:null, gatlingFlash:null, wreck:null },
-    lower:{ boss:[] },
-    upper:{ mini_juggernaut:{normal:[],flash:[]}, mini_weaver:{normal:[],flash:[]}, boss_brute:{normal:[],flash:[]}, boss_queen:{normal:[],flash:[]}, boss_stalker:{normal:[],flash:[]}, boss_overlord:{normal:[],flash:[]}, boss_goliath:{normal:[],flash:[]}, boss_archon:{normal:[],flash:[]} },
+    lower:{ soldier:[], zombie:[], tank:[], boss:[] },
+    upper:{
+      assault:{ default:[], alt:[] }, medic:{ default:[], alt:[] }, heavy:{ default:[], alt:[] }, recon:{ default:[], alt:[] },
+      walker:{ normal:[], flash:[] }, walker_kevlar:{ normal:[], flash:[] },
+      runner:{ normal:[], flash:[] }, runner_kevlar:{ normal:[], flash:[] },
+      spitter:{ normal:[], flash:[] }, tank:{ normal:[], flash:[] },
+      phalanx:{ normal:[], flash:[] }, breacher:{ normal:[], flash:[] },
+      commander:{ normal:[], flash:[] }, leaper:{ normal:[], flash:[] }, spawner:{ normal:[], flash:[] },
+      mini_juggernaut:{ normal:[], flash:[] }, mini_weaver:{ normal:[], flash:[] },
+      boss_brute:{ normal:[], flash:[] }, boss_queen:{ normal:[], flash:[] },
+      boss_stalker:{ normal:[], flash:[] }, boss_overlord:{ normal:[], flash:[] },
+      boss_goliath:{ normal:[], flash:[] }, boss_archon:{ normal:[], flash:[] }
+    },
+    mech:{
+      leg:[], legFlash:[], pelvis:[], pelvisFlash:[], torso:[], torsoFlash:[],
+      armL:[], armLFlash:[], armR:[], armRFlash:[],
+      siloClosed:[], siloClosedFlash:[], siloOpen:[], siloOpenFlash:[], wreck:[]
+    },
     turretBase:null, turretHead:[], turretMk2Head:[],
     medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
   };
 
   const PAL = {
-    K:[15,19,26], G:[66,74,86], L:[115,126,142], S:[220,175,140], W:[232,238,246], M:[195,150,75],
-    H1:[48,56,70], H2:[68,80,98], H3:[94,110,134], Y:[226,170,62], V:[84,198,245],
+    K:[24,27,34], G:[66,74,86], L:[115,126,142], S:[220,175,140], W:[232,238,246], M:[195,150,75],
+    O1:[58,76,52], O2:[78,102,68], O3:[98,124,84],
+    H1:[48,56,70], H2:[68,80,98], H3:[94,110,134], Y:[226,170,62],
+    C1:[112,122,136], C2:[164,174,188], R:[206,52,58], V:[84,198,245],
+    N1:[46,64,78], N2:[66,94,114], N3:[92,132,158],
+    Z1:[88,112,86], Z2:[114,142,108], Z3:[138,168,130], ZC:[66,78,96], ZD:[92,68,58], ZB:[152,42,46],
+    RN:[138,86,82], SP:[76,196,88], SG:[134,245,110],
     T1:[76,54,62], T2:[108,74,82], T3:[136,98,104], TB:[186,174,154], TE:[242,68,68],
     B1:[56,26,36], B2:[98,38,52], B3:[148,54,68], BG:[255,160,52],
-    Q1:[42,92,54], Q2:[78,168,76], Q3:[148,248,102], SG:[134,245,110],
+    Q1:[42,92,54], Q2:[78,168,76], Q3:[148,248,102],
     S1:[34,28,48], S2:[64,48,88], S3:[116,74,138],
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
-    E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75], R:[206,52,58],
-    MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255]
+    E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
+    MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255],
+    M0:[27,34,44], M1:[42,52,66], M2:[59,71,86], M3:[100,118,140], M4:[142,161,184],
+    MV:[255,170,34], MH:[255,240,153], MR:[224,56,56], MC:[56,210,255], MB:[217,164,56], MK:[13,16,23]
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
@@ -308,6 +305,7 @@
     const c2 = c.getContext('2d'), img = c2.createImageData(sz, sz), data = img.data;
     const cos = Math.cos(ang), sin = Math.sin(ang), cx = sz * 0.5, by = opts.baseY !== undefined ? opts.baseY : sz * 0.72;
     const cb = new Uint8ClampedArray(sz * sz * 4), norm = opts.totalNormSteps || layers.length * sub;
+    const ol = opts.outline || [16, 19, 26, 225], noShade = opts.unshadedKeys || null;
     for (let li = 0; li < layers.length; li++) {
       const L = layers[li], hw = L.w * 0.5, hh = L.h * 0.5;
       for (let s = 0; s < sub; s++) {
@@ -320,6 +318,7 @@
             const pk = L.grid[iy][ix]; if (!pk) continue; const rgb = PAL[pk]; if (!rgb) continue;
             const idx = (py * sz + px) * 4;
             if (wf) { cb[idx]=255; cb[idx+1]=250; cb[idx+2]=240; cb[idx+3]=255; }
+            else if (noShade && noShade.has(pk)) { cb[idx]=rgb[0]; cb[idx+1]=rgb[1]; cb[idx+2]=rgb[2]; cb[idx+3]=255; }
             else { const b = (dx < 0 ? 1.04 : 0.96) * shade; cb[idx]=Math.min(255,Math.round(rgb[0]*b)); cb[idx+1]=Math.min(255,Math.round(rgb[1]*b)); cb[idx+2]=Math.min(255,Math.round(rgb[2]*b)); cb[idx+3]=255; }
           }
         }
@@ -330,335 +329,48 @@
       if (cb[idx+3] > 0) { data[idx]=cb[idx]; data[idx+1]=cb[idx+1]; data[idx+2]=cb[idx+2]; data[idx+3]=255; }
       else if (!wf) {
         const n = (px>0&&cb[(py*sz+px-1)*4+3]>0)||(px<sz-1&&cb[(py*sz+px+1)*4+3]>0)||(py>0&&cb[((py-1)*sz+px)*4+3]>0)||(py<sz-1&&cb[((py+1)*sz+px)*4+3]>0);
-        if (n) { data[idx]=15; data[idx+1]=19; data[idx+2]=26; data[idx+3]=255; }
+        if (n) { data[idx]=ol[0]; data[idx+1]=ol[1]; data[idx+2]=ol[2]; data[idx+3]=ol[3]; }
       }
     }
     c2.putImageData(img, 0, 0); return c;
   }
 
   function buildCaches() {
-    // ===== 1. TALL HEROIC 2.4x TITAN SIEGE MECH (~54px Tall, 1:1 Pixel Grids, #0f131a Outline) =====
-    const MP = {
-      d:'#384452', m:'#54657a', l:'#7c90a8', h:'#a9bdd4', k:'#1c2833',
-      y:'#f1c40f', o:'#ff9900', e:'#ffe066', r:'#ff3b30', w:'#ff9f9a',
-      c:'#38d2ff', g:'#d4f4ff', b:'#d9a438'
+    const lM = { K:'K', P:'O1', B:'M' };
+    const lIdle = bv([['........','..KK....','..KK....','........','........','..KK....','..KK....','........'],['........','..PP....','..PP....','........','........','..PP....','..PP....','........'],['........','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','........']], lM);
+    const lA = bv([['........','....KK..','....KK..','........','........','.KK.....','.KK.....','........'],['........','...PP...','...PP...','........','........','..PP....','..PP....','........'],['........','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','........']], lM);
+    const lB = bv([['........','.KK.....','.KK.....','........','........','....KK..','....KK..','........'],['........','..PP....','..PP....','........','........','...PP...','...PP...','........'],['........','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','..BBB...','........']], lM);
+
+    const mkSol = ck => {
+      const m = ck === 'assault' ? { A:'O1',B:'O2',C:'O3',P:'M',G:'G',L:'L',S:'S',V:'V',K:'K',X:'O2' }
+        : ck === 'heavy' ? { A:'H1',B:'H2',C:'H3',P:'Y',G:'G',L:'L',S:'S',V:'V',K:'K',X:'Y' }
+        : ck === 'recon' ? { A:'N1',B:'N2',C:'N3',P:'V',G:'G',L:'L',S:'S',V:'V',K:'K',X:'V' }
+        : { A:'C1',B:'C2',C:'W',P:'R',G:'G',L:'L',S:'S',V:'V',K:'K',X:'R' };
+      return bv([['..............','..............','....PAAAP.....','....PBBBP.....','....PBBBP.....','....PBBBP.....','....PBBBP.....','....PAAAP.....','..............','..............'],['..............','...XAAAA......','...XBBBB......','...XBBBB......','...XCCCC......','...XCCCC......','...XBBBB......','...XAAAA......','..............','..............'],['..............','..XABBB.......','..XBBBB.......','..XCCCC.......','..XCCCC.......','..XBBBB.......','..XABBB.......','..............','..............','..............'],['..............','..AABBB.......','..ABBBBSS.....','..ACCCC.......','..ACCCC.......','..ABBBBSS.....','..............','..............','..............','..............'],['..............','....AAA.......','....BBB.......','....SSS.......','....SSS.......','....BBB.......','....AAA.......','..............','..............','..............'],['..............','..............','....AAAA......','....SSSVV.....','....SSSVV.....','....AAAA......','..............','..............','..............','..............'],['..............','..............','....AAAAA.....','....BBBBBV....','....BBBBBV....','....AAAAA.....','..............','..............','..............','..............'],['..............','..............','.....BBB......','.....CXC......','.....CCC......','.....BBB......','..............','..............','..............','..............']], m);
     };
 
-    // Upright Hydraulic Walker Leg (11x20 inner -> 13x22 w/ outline; NO squat frog legs!)
-    const mLegFront = bakeGrid([
-      '..dmmlhh...',
-      '..dmlllh...',
-      '..dklmml...',
-      '..dkmmhl...',
-      '..dmmllh...',
-      '.ddmllhhd..',
-      '.dmlhhhmd..',
-      '.dmhhhhld..',
-      '.dmlhhmld..',
-      '..dklkkd...',
-      '..dmmlhd...',
-      '..dmllhd...',
-      '..dmllhd...',
-      '..dmllhd...',
-      '.ddmmlhdd..',
-      '.dmmllhmd..',
-      'ddmmllhhd..',
-      'dmldmldmld.',
-      'dmhdmlhdmh.',
-      'kk.kkk.kk..'
-    ], MP);
-    const mLegBack = bakeGrid([
-      '..ddmmlm...',
-      '..dmmllm...',
-      '..dkkmmd...',
-      '..dklmmd...',
-      '..dmmllm...',
-      '.ddmmllmd..',
-      '.dkmllkmd..',
-      '.dmllllmd..',
-      '.dmmllkmd..',
-      '..dkkdkd...',
-      '..dmmllm...',
-      '..dmmlkm...',
-      '..dmmlkm...',
-      '..dmmllm...',
-      '.ddmmllmd..',
-      '.dmmmllmd..',
-      'ddmmmmllmd.',
-      'dmmldmmldm.',
-      'dmmkdmmkdm.',
-      'kk..kkk..k.'
-    ], MP);
+    const zlIdle = bv([['........','..KK....','..KK....','........','........','..KK....','..KK....','........'],['........','..PP....','..PP....','........','........','..PB....','..PP....','........'],['........','..PPP...','..PBP...','..PPP...','..PPP...','..PPP...','..PPP...','........'],['........','..PPP...','..PPP...','..PBP...','..PPP...','..PPP...','..PPP...','........']], { K:'ZD',P:'ZD',B:'ZB' });
+    const zlA = lA.map(l => ({ ...l, grid:l.grid.map(r => r.map(c => c ? 'ZD' : null)) }));
+    const zlB = lB.map(l => ({ ...l, grid:l.grid.map(r => r.map(c => c ? 'ZD' : null)) }));
 
-    // Broad-Shouldered V-Tapered Armored Torso (32x28 inner -> 34x30 w/ outline)
-    const mTorsoFront = bakeGrid([
-      '...........dmmllhhmmd...........',
-      '..........dmlhhhhhhmld..........',
-      '.........dmlhhmllmmhhld.........',
-      '........dmmkkkkkkkkkkmmld.......',
-      '..yyyy..dmkoooooooooookm..yyyy..',
-      '.ykykky.dmkoeoeeeeeoeokm.ykykky.',
-      '.kykkykddmkoeeeeeeeeeokmdkykkyk.',
-      'dkykkykmmlkoeoeeeeeoeoklmykkykkd',
-      'dmllhhmmmllkkoooooookkllmmmhhmld',
-      'dmlhhhmmlllhhhhhhhhhhlllmmhhhmld',
-      'dmmllhmmmmlkkddddddkkllmllhmmlmd',
-      'dmmmmlmllhhmllmmmmllmhhllmllmmmd',
-      '.dmmllmmllhhmlmhhmlmhhllmllmmd..',
-      '.dmmmmlmmllhmllhhllmhllmmllmm...',
-      '..dmmllmmllmllchhclmllmllmmd....',
-      '...dmmllmmlmlmchhcmlmlmmllmd....',
-      '...dmmmmllmllkddddkllmlllmm.....',
-      '....dmmllmmllmllllmllmllmmd.....',
-      '.....dmmllmmlmmhhmmlmmllmd......',
-      '......dmmmllmmlmmlmmllmmm.......',
-      '.......dmmmllmmllmmllmmm........',
-      '........dmmmlmmmmmmlmmd.........',
-      '.........dmkykykykykmd..........',
-      '.........dmlhhhhhhhld...........',
-      '..........dmlmmllmmlmd..........',
-      '..........ddmllhhmlmdd..........',
-      '...........ddmmllmmdd...........',
-      '............dddmmddd............'
-    ], MP);
-
-    const mTorsoBack = bakeGrid([
-      '...........dmmllhhmmd...........',
-      '..........dmlhhhhhhmld..........',
-      '.........dmmllhhhhllmmld........',
-      '........dmmllmmmmmmllmmld.......',
-      '..yyyy..dmlkddhhhhddklmd..yyyy..',
-      '.ykykky.dmlkdmllllmdklmd.ykykky.',
-      '.kykkykddmlkdmhhhhmdklmddkykkyk.',
-      'dkykkykmmlkddmmllmmddklmmykkykkd',
-      'dmllhhmmmlkkddddddddkklmmmhhmmld',
-      'dmlhhhmmmlkdmccddccmdklmmmhhhmld',
-      'dmmllhmmlkkdmcgddgcmdkklmllhmlmd',
-      'dmmmmlmmlkkdmcgddgcmdkklmllmmmmd',
-      '.dmmllmmlkkdmccddccmdkklmllmmd..',
-      '.dmmmmlmmlkddkkkkkkddklmmllmm...',
-      '..dmmllmmmlkddddddddklmllmmd....',
-      '...dmmllmmlmlkddddklmlmmllmd....',
-      '...dmmmmllmmlmmhhmmlmlllmm......',
-      '....dmmllmmlmmllllmmlmllmmd.....',
-      '.....dmmllmmlmmllmmlmmllmd......',
-      '......dmmmllmmlmmlmmllmmm.......',
-      '.......dmmmllmmllmmllmmm........',
-      '........dmmmlmmmmmmlmmd.........',
-      '.........dmkykykykykmd..........',
-      '.........dmlmmhhhhmmlmd.........',
-      '..........dmlmmllmmlmd..........',
-      '..........ddmllhhmlmdd..........',
-      '...........ddmmllmmdd...........',
-      '............dddmmddd............'
-    ], MP);
-
-    // Twin Separated Red-Tipped Dorsal Missile Pods (30x9 inner -> 32x11 w/ outline)
-    const mPodsClosed = bakeGrid([
-      '.dmmllhhd............dmmllhhd.',
-      'dmlhhhhmld..........dmlhhhhmld',
-      'dmykykymld..........dmykykymld',
-      'dmlkddklmd..........dmlkddklmd',
-      'dmlkrrklmd..........dmlkrrklmd',
-      'dmmllhhmmd..........dmmllhhmmd',
-      '.dmmlmmd..............dmmlmmd.',
-      '..dmmd..................dmmd..',
-      '..ddmd..................ddmd..'
-    ], MP);
-    const mPodsOpen = bakeGrid([
-      'dlhhhhmld............dlhhhhmld',
-      'dkkrrkkmd............dkkrrkkmd',
-      'dkrwwrkkd............dkrwwrkkd',
-      'dkrwwrkkd............dkrwwrkkd',
-      'dkrwwrkkd............dkrwwrkkd',
-      'dkkrrkkmd............dkkrrkkmd',
-      'dmmllhhmd............dmmllhhmd',
-      '..dmmd..................dmmd..',
-      '..ddmd..................ddmd..'
-    ], MP);
-
-    // Underslung Perforated Multi-Barrel Rotary Gatling Cannon (20x7 inner -> 22x9 w/ outline)
-    const mGatling = bakeGrid([
-      '.dmmd..dkd..........',
-      'dmlhmdmlkllhhllhhmhd',
-      'dmbhlkkmkkkkkkkkkkkd',
-      'dmbhllmlkhhllhhllhld',
-      'dmbhlkkmkkkkkkkkkkkd',
-      'dmlhmdmlkllhhllhhmhd',
-      '.dmmd..dkd..........'
-    ], MP);
-
-    // Collapsed Smoking Mech Wreck (34x18 inner -> 36x20 w/ outline)
-    const mWreck = bakeGrid([
-      '.............ddmmllhhd............',
-      '............dmlhkkkkhmd...........',
-      '.....yyyy..dmlkkoekklmd...........',
-      '....ykykkd.dmllkdkkllmd...ddmmdd..',
-      '...dmmllmmd.dmmkkkkmmld..dmlhhmld.',
-      '..dmlhhmmlmd..dmllhhmd..dmlkklmld.',
-      '.dmlkklkmmld..dmykkykd..dmlkkmmld.',
-      '.dmllhhmmlmd.dmlkkorrmd..dmllhmd..',
-      '..ddmmllmmdd.dmlkkwwrmd...ddmmd...',
-      '....dddmmddd.dmllhhhmd..dkkllhhk..',
-      'dmmllmm.......dmllmmmd.dkkmmllhhk.',
-      'dmlhhmmd.dmmm..ddmmdd..dmlddmmk...',
-      'dmlkklmd.dmlhmd......dmmllhhd.....',
-      'dmllhmmd.dmlkmd.....dmlhhmld......',
-      '.dmmldd..dmllmd.....dmllmmdd......',
-      '..dd.....ddmmdd......dddd.........',
-      '..................................',
-      '..................................'
-    ], MP);
-
-    SPR.mech.legFront = mLegFront; SPR.mech.legFrontFlash = bakeFlash(mLegFront);
-    SPR.mech.legBack = mLegBack;   SPR.mech.legBackFlash = bakeFlash(mLegBack);
-    SPR.mech.torsoFront = mTorsoFront; SPR.mech.torsoFrontFlash = bakeFlash(mTorsoFront);
-    SPR.mech.torsoBack = mTorsoBack;   SPR.mech.torsoBackFlash = bakeFlash(mTorsoBack);
-    SPR.mech.podsClosed = mPodsClosed; SPR.mech.podsClosedFlash = bakeFlash(mPodsClosed);
-    SPR.mech.podsOpen = mPodsOpen;     SPR.mech.podsOpenFlash = bakeFlash(mPodsOpen);
-    SPR.mech.gatling = mGatling;       SPR.mech.gatlingFlash = bakeFlash(mGatling);
-    SPR.mech.wreck = mWreck;
-
-    // ===== 2. DETAILED 24x28 SURVIVOR PIXEL-ART SPRITES (Helmet, Visor, Rig, Backpack, Boots) =====
-    const solUpperFront = [
-      '.......aaaaaaa........',
-      '......abbbbbbbc.......',
-      '......abvvvvhbc.......',
-      '......abvvvvvbc.......',
-      '......absssssbc.......',
-      '.......asssssa........',
-      '....ppptttttttppp.....',
-      '...ppptaaatttatppp....',
-      '...ppttabtttabttpp....',
-      '...ppptttxxttttppp....',
-      '....pppttbttbtppp.....',
-      '.....ppttaaaattpp.....',
-      '.....patkkkkkktap.....',
-      '......ptkykykytp......',
-      '......paaaaaaaap......',
-      '.......p......p.......',
-      '......................'
-    ];
-    const solUpperBack = [
-      '.......aaaaaaa........',
-      '......abbbbbbbc.......',
-      '......abcccccbb.......',
-      '......abbbbbbba.......',
-      '......aaabbbbaa.......',
-      '.......aaaaaaa........',
-      '....ppprrrrrrrppp.....',
-      '...ppprkkrrrkkrrpp....',
-      '...pprrkkrrrkkrrpp....',
-      '...pprrrkbbbkrrrpp....',
-      '....pprrkbbbkrrpp.....',
-      '.....pprrrrrrrrpp.....',
-      '.....patkkkkkktap.....',
-      '......pabbbbbbp.......',
-      '......paaaaaaaap......',
-      '......................',
-      '......................'
-    ];
-    const mkSolLegs = (p, legCol, bootCol, hiCol) => bakeGrid(
-      p === 0 ? ['.......ll..ll.........','......lhl..lhl........','......lll..lll........','......lll..lll........','......kkk..kkk........','......bhb..bhb........','......bbb..bbb........','......kkk..kkk........','......................']
-      : p === 1 ? ['.......ll...ll........','......lhl..lhl........','......lll...lll.......','.....lll....lll.......','.....kkk....kkk.......','....bhb......bhb......','....bbb......bbb......','....kkk......kkk......','......................']
-      : ['.......ll...ll........','......lhl..lhl........','......lll..lll........','.......lll..lll.......','.......kkk..kkk.......','......bhb....bhb......','......bbb....bbb......','......kkk....kkk......','......................'],
-      { l:legCol, h:hiCol, b:bootCol, k:'#181c22' }
-    );
-    const solThemes = {
-      assault:{ a:'#3b4d36', b:'#536b4a', c:'#6e8c61', t:'#45573f', p:'#5b6e52', r:'#4d4234', v:'#ffaa22', h:'#ffe680', x:'#c99c4a', s:'#dca982', y:'#c99c4a', k:'#21262e', boot:'#3a3128' },
-      medic:  { a:'#8d99a8', b:'#cdd6e0', c:'#eef3f7', t:'#a8b4c2', p:'#dbe2ea', r:'#8d99a8', v:'#42c9ff', h:'#ccf2ff', x:'#d9363e', s:'#dca982', y:'#d9363e', k:'#21262e', boot:'#313740' },
-      heavy:  { a:'#343d4d', b:'#4e5c73', c:'#6e809e', t:'#3d485c', p:'#5d6e87', r:'#3b4657', v:'#ffbf2e', h:'#fff099', x:'#e2aa3e', s:'#dca982', y:'#e2aa3e', k:'#1c2028', boot:'#2c313b' },
-      recon:  { a:'#2d404f', b:'#425e73', c:'#5f849e', t:'#364c5e', p:'#4b6d85', r:'#2b3a47', v:'#38d2ff', h:'#b5f4ff', x:'#38d2ff', s:'#dca982', y:'#38d2ff', k:'#192028', boot:'#262d36' }
+    const mkZ = (s1,s2,s3,sh,e,hasShield=false) => {
+      const shRow = hasShield ? '.........LL.' : '............';
+      const shArm = hasShield ? '....CCCCZZGL' : '....CCCCZZZ.';
+      const shFrt = hasShield ? '....CCCCZZVL' : '....CCCCZZZZ';
+      return bv([['............','............','....CCCC....','....CCCC....','....CCBC....','....CCBC....','....CCCC....','....CCCC....','............','............'],['............','............','....CCCC....','....CBCC....','....CCCC....','....CCCC....','....CCBC....','....CCCC....','............','............'],['............',shRow,shArm,'....CCBC.GL.','....CCCC.VL.','....CCBC.VL.',shArm,shRow,'............','............'],['............',shRow,shFrt,'....CCBC.GL.','....CCCC.GL.','....CCCC.GL.',shFrt,shRow,'............','............'],['............','............','.....ZZZ....','....ZZZZ....','....ZZZZ....','.....ZZZ....','............','............','............','............'],['............','............','.....Z11....','....Z222E...','....Z222E...','.....Z11....','............','............','............','............'],['............','............','.....Z22....','....Z233....','....Z233....','.....Z22....','............','............','............','............'],['............','............','............','.....Z3.....','.....Z3.....','............','............','............','............','............']], { C:sh,B:'ZB',Z:s2,'1':s1,'2':s2,'3':s3,E:e,G:'G',L:'L',V:'V' });
     };
-    for (const [cid, th] of Object.entries(solThemes)) {
-      SPR.survivor[cid] = {
-        front: bakeGrid(solUpperFront, th),
-        back:  bakeGrid(solUpperBack, th),
-        legs:  [mkSolLegs(0, th.a, th.boot, th.c), mkSolLegs(1, th.a, th.boot, th.c), mkSolLegs(2, th.a, th.boot, th.c)]
-      };
-    }
 
-    // ===== 3. DETAILED 24x28 ZOMBIE & ELITE PIXEL-ART SPRITES (1px #0f131a Outline, Glowing Eyes) =====
-    const zUpperFront = [
-      '.......zzzzzzz........',
-      '......zgggggggz.......',
-      '......zgeegeegz.......',
-      '......zgggggggz.......',
-      '......zggkkkggz.......',
-      '.......zgggggz........',
-      '....aaacccccccaaa.....',
-      '...aaaccdcccdccaaa....',
-      '...aaccddbbbddccaa....',
-      '...aaacddxxxddccaa....',
-      '....aaccdddddccaa.....',
-      '.....aacccccccaap.....',
-      '......akcckccka.......',
-      '......acckkccca.......',
-      '......zcc...ccz.......',
-      '......................',
-      '......................'
-    ];
-    const zUpperBack = [
-      '.......zzzzzzz........',
-      '......zzzzzzzzz.......',
-      '......zgggggggz.......',
-      '......zzzzzzzzz.......',
-      '......zgggggggz.......',
-      '.......zzzzzzz........',
-      '....aaacccccccaaa.....',
-      '...aaacccdddcccaaa....',
-      '...aacccddbddcccaa....',
-      '...aaacccdddcccaaa....',
-      '....aacccccdcccaa.....',
-      '.....aacccccccaa......',
-      '......akcccccaka......',
-      '......acckkccca.......',
-      '......................',
-      '......................',
-      '......................'
-    ];
-    const zPhalanxFront = [
-      '.......zzzzzzz..llll..',
-      '......zgggggggz.lhhhl.',
-      '......zgeegeegz.lcvhl.',
-      '......zgggggggz.lcvhl.',
-      '......zggkkkggz.lhhhl.',
-      '.......zgggggz..lhhhl.',
-      '....aaaccccccc..lhhhl.',
-      '...aaaccdcccdcc.lhhhl.',
-      '...aaccddbbbddc.lcvhl.',
-      '...aaacddxxxddc.lcvhl.',
-      '....aaccdddddcc.lhhhl.',
-      '.....aaccccccc..lhhhl.',
-      '......akcckccka.lhhhl.',
-      '......acckkccca..lll..',
-      '......................',
-      '......................',
-      '......................'
-    ];
-    const zThemes = {
-      walker:        { z:'#516b4d', g:'#6f8f68', e:'#ff453a', k:'#211a1a', a:'#3d4652', c:'#535f6e', d:'#362824', b:'#9e2a2f', x:'#782024', p:'#6f8f68', l:'#443630', boot:'#2c221e' },
-      walker_kevlar: { z:'#516b4d', g:'#6f8f68', e:'#ff453a', k:'#1f242d', a:'#2d3542', c:'#435063', d:'#63758f', b:'#9e2a2f', x:'#7890ad', p:'#6f8f68', l:'#394454', boot:'#262c36' },
-      runner:        { z:'#753636', g:'#9e4e4a', e:'#ff9f0a', k:'#1d1414', a:'#59282b', c:'#7a373b', d:'#3e1e1e', b:'#d94040', x:'#ff6b4a', p:'#9e4e4a', l:'#4d2424', boot:'#2b1414' },
-      runner_kevlar: { z:'#753636', g:'#9e4e4a', e:'#ff9f0a', k:'#1d2028', a:'#353e4d', c:'#4e5c73', d:'#7388a6', b:'#d94040', x:'#8fa3bf', p:'#9e4e4a', l:'#3b4554', boot:'#242933' },
-      spitter:       { z:'#3e6e3f', g:'#59a84f', e:'#a6ff4d', k:'#182414', a:'#2e4033', c:'#435e46', d:'#7dff5a', b:'#b8ff6b', x:'#a6ff4d', p:'#59a84f', l:'#314531', boot:'#222e22' },
-      tank:          { z:'#5c3c46', g:'#825763', e:'#ff3b30', k:'#1e1518', a:'#3d2a30', c:'#593e46', d:'#b8ab96', b:'#d94040', x:'#9e8e78', p:'#825763', l:'#452f36', boot:'#291c20' },
-      phalanx:       { z:'#44524a', g:'#5c7063', e:'#ff453a', k:'#1b2029', a:'#2f3947', c:'#455366', d:'#6a7d96', b:'#9e2a2f', x:'#38d2ff', p:'#5c7063', l:'#344052', boot:'#232b36', h:'#95abc7', v:'#38d2ff' },
-      breacher:      { z:'#7a302b', g:'#b5443c', e:'#ffd60a', k:'#241414', a:'#8a2822', c:'#c43a31', d:'#f1c40f', b:'#ff6b2b', x:'#ffe066', p:'#b5443c', l:'#59221d', boot:'#2b1412' },
-      commander:     { z:'#4a2869', g:'#7240a1', e:'#df8aff', k:'#1d1229', a:'#3b1e54', c:'#592e80', d:'#a261de', b:'#d96bff', x:'#e8b0ff', p:'#7240a1', l:'#3e2257', boot:'#261436' },
-      leaper:        { z:'#2f2440', g:'#564073', e:'#ff3b30', k:'#140f1c', a:'#241b30', c:'#423157', d:'#9e2a2f', b:'#ff453a', x:'#7a4d8f', p:'#564073', l:'#2e223d', boot:'#1b1424' },
-      spawner:       { z:'#295937', g:'#468f56', e:'#9eff66', k:'#132418', a:'#22422b', c:'#366b43', d:'#70e866', b:'#b2ff78', x:'#9eff66', p:'#468f56', l:'#24472e', boot:'#182e1e' }
+    const zVariants = {
+      walker: mkZ('Z1','Z2','Z3','ZC','TE',false), walker_kevlar: mkZ('Z1','Z2','H3','H1','TE',false),
+      runner: mkZ('ZB','RN','RN','ZB','BG',false), runner_kevlar: mkZ('ZB','RN','H3','H2','BG',false),
+      spitter: mkZ('Z1','SP','SG','ZC','SG',false), phalanx: mkZ('H1','H2','H3','H1','TE',true),
+      breacher: mkZ('BR','BY','BG','BR','BY',false), commander: mkZ('P1','P2','P3','P1','P3',false),
+      leaper: mkZ('S1','RN','ZB','S2','TE',false), spawner: mkZ('Q1','Q2','Q3','Q1','SG',false)
     };
-    for (const [zk, th] of Object.entries(zThemes)) {
-      const f = bakeGrid(zk === 'phalanx' ? zPhalanxFront : zUpperFront, th);
-      const b = bakeGrid(zUpperBack, th);
-      SPR.zombie[zk] = {
-        front: f, back: b, flashFront: bakeFlash(f), flashBack: bakeFlash(b),
-        legs: [mkSolLegs(0, th.l, th.boot, th.g), mkSolLegs(1, th.l, th.boot, th.g), mkSolLegs(2, th.l, th.boot, th.g)]
-      };
-    }
 
-    // ===== 4. BOSSES & MINI-BOSSES (36-angle stacked with #0f131a outline) =====
+    const tL = bv([['..........','..KKK.....','..KKK.....','..........','..........','..........','..KKK.....','..KKK.....','..........','..........'],['..........','..TTT.....','..TTT.....','..........','..........','..........','..TTT.....','..TTT.....','..........','..........'],['..........','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..TTTT....','..........','..........'],['..........','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..TTTTT...','..........','..........']], { K:'T1',T:'T2' });
+    const tU = bv([['..............','..............','...TTTTTTTT...','...TBBTTTTT...','...TTTTTTTT...','...TTTBBTTT...','...TTTTTTTT...','...TTTTTTTT...','..............','..............'],['..............','..TTTTTTTTTT..','..T22222222T..','..T22BB2222T..','..T22222222T..','..T2222BB22T..','..T22222222T..','..TTTTTTTTTT..','..............','..............'],['..............','..T2222222222.','..T22222222222','..T2222BB222..','..T222222222..','..T222222222..','..T22222222222','..T2222222222.','..............','..............'],['..............','..T2222222222.','..T223322222BB','..T2233BB222..','..T222222222..','..T222222222..','..T223322222BB','..T2222222222.','..............','..............'],['..............','...T2222222...','...T2333222...','...T2333222...','...T2333222...','...T2333222...','...T2222222...','..............','..............','..............'],['..............','....TTTTTT....','....T22222....','....T2332EE...','....T2332EE...','....T22222....','....TTTTTT....','..............','..............','..............'],['..............','.....T2222....','....T23332....','....T23BB2....','....T23BB2....','....T23332....','.....T2222....','..............','..............','..............'],['..............','..............','.....T333.....','.....T3B3.....','.....T3B3.....','.....T333.....','..............','..............','..............','..............']], { T:'T1','2':'T2','3':'T3',B:'TB',E:'TE' });
+
     const bL = bv([['............','..KKKK......','..KKKK......','............','............','............','............','..KKKK......','..KKKK......','............','............','............'],['............','..BBBB......','..BBBB......','............','............','............','............','..BBBB......','..BBBB......','............','............','............'],['............','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','..BBBBB.....','............','............','............'],['............','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','..BBBBBB....','............','............','............']], { K:'B1',B:'B2' });
     const mkB = (c1,c2,c3,g,e) => bv([
       ['................','................','...BBBBBBBBBB...','...BGGGBBBBBB...','...BBBBBBBBBB...','...BBBBBBGGGB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','...BBBBBBBBBB...','................','................'],
@@ -670,12 +382,86 @@
       ['................','.....B22222.....','....B233332.....','....B23GG32.....','....B233332.....','....B233332.....','....B23GG32.....','....B233332.....','.....B22222.....','................','................','................'],
       ['................','......B333......','.....B3GG3B.....','.....B3333B.....','.....B3333B.....','.....B3333B.....','.....B3GG3B.....','......B333......','................','................','................','................']
     ], { B:c1,'2':c2,'3':c3,G:g,E:e });
+
     const bossVariants = {
-      mini_juggernaut:mkB('T1','T2','T3','TB','TE'), mini_weaver:mkB('Q1','Q2','Q3','SG','SG'),
-      boss_brute:mkB('B1','B2','B3','BG','TE'), boss_queen:mkB('Q1','Q2','Q3','SG','SG'),
-      boss_stalker:mkB('S1','S2','S3','TE','TE'), boss_overlord:mkB('K','B2','Y','Y','TE'),
-      boss_goliath:mkB('H1','H2','H3','V','TE'), boss_archon:mkB('P1','P2','P3','Y','TE')
+      mini_juggernaut: mkB('T1','T2','T3','TB','TE'), mini_weaver: mkB('Q1','Q2','Q3','SG','SG'),
+      boss_brute: mkB('B1','B2','B3','BG','TE'), boss_queen: mkB('Q1','Q2','Q3','SG','SG'),
+      boss_stalker: mkB('S1','S2','S3','TE','TE'), boss_overlord: mkB('K','B2','Y','Y','TE'),
+      boss_goliath: mkB('H1','H2','H3','V','TE'), boss_archon: mkB('P1','P2','P3','Y','TE')
     };
+
+    // ===== TITAN SIEGE MECH: ARTICULATED 4-PART 1:1 PIXEL-ART VOXEL LAYERS =====
+    const mechMap = { '0':'M0', '1':'M1', '2':'M2', '3':'M3', '4':'M4', 'V':'MV', 'H':'MH', 'R':'MR', 'C':'MC', 'B':'MB', 'K':'MK' };
+    const mechUnshaded = new Set(['MV', 'MH', 'MR', 'MC']);
+    const mechOutline = [13, 16, 23, 255];
+
+    const mLegL = bv([
+      ['..........','.....1234.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....1234.','..........'],
+      ['..........','.....0123.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....0123.','..........'],
+      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
+      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
+      ['..........','..........','...01122..','..012334..','..012344..','..012334..','...01122..','..........','..........'],
+      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
+      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
+      ['..........','....011...','...01223..','...01233..','...01233..','...01223..','....011...','..........','..........']
+    ], mechMap);
+
+    const mPelvisL = bv([
+      ['..............','....01110.....','....12231.....','....01220.....','....01110.....','...0122321....','..012334321...','..012334321...','..012334321...','..012334321...','...0122321....','....01110.....','....01220.....','....12231.....','....01110.....','..............'],
+      ['..............','.....0110.....','....01231.....','....01221.....','...0122321....','..012334321...','..012344432...','..012344432...','..012344432...','..012344432...','..012334321...','...0122321....','....01221.....','....01231.....','.....0110.....','..............'],
+      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............'],
+      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............']
+    ], mechMap);
+
+    const mTorsoL = bv([
+      ['........................','........................','........................','.....001111100..........','....01122222110.........','....01222332210.........','...0122333332210........','...C1223344332210.......','...C1223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...C1223344332210.......','...C1223344332210.......','...0122333332210........','....01222332210.........','....01122222110.........','.....001111100..........','........................','........................','........................'],
+      ['........................','........................','....0011111100..........','...011222222110.........','...012223332210.........','..01223334332210........','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..01223334332210........','...012223332210.........','...011222222110.........','....0011111100..........','........................','........................'],
+      ['........................','...00112221100..........','..0112233322110.........','..01223344332210........','..012233444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..012233344332233210....','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..012233344332233210....','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012233444332210.......','..01223344332210........','..0112233322110.........','...00112221100..........','........................'],
+      ['........................','...00112221100..........','..0112233322110.........','..01223444433210........','..012234444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..0122333443322343210...','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..0122333443322343210...','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012234444332210.......','..01223444433210........','..0112233322110.........','...00112221100..........','........................'],
+      ['........................','....011222110...........','...01223332210..........','...012334433210.........','...0123344332210........','...0122333332210........','...01223333322210.......','...012233443322210......','...0122334433323210.....','...012233443333KVV0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVV0.....','...0122334433323210.....','...012233443322210......','...01223333322210.......','...0122333332210........','...0123344332210........','...012334433210.........','...01223332210..........','....011222110...........','........................'],
+      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
+      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
+      ['........................','........................','.....01122110...........','.....012332210..........','.....0123332210.........','.....0122332210.........','.....01223332210........','.....012233332210.......','.....0122334332232......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334332232......','.....012233332210.......','.....01223332210........','.....0122332210.........','.....0123332210.........','.....012332210..........','.....01122110...........','........................','........................'],
+      ['........................','........................','........................','.....011222110..........','.....0123332210.........','.....01223332210........','.....012233332210.......','.....0122344332210......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344332210......','.....012233332210.......','.....01223332210........','.....0123332210.........','.....011222110..........','........................','........................','........................'],
+      ['........................','........................','........................','........................','......01122210..........','......012333210.........','......0123443210........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123443210........','......012333210.........','......01122210..........','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','.......0112210..........','.......01233210.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01233210.........','.......0112210..........','........................','........................','........................','........................','........................','........................']
+    ], mechMap);
+
+    const mkMechArm = isRight => {
+      const topF = isRight ? '.BBBB...............' : '....................';
+      const botF = isRight ? '....................' : '.BBBB...............';
+      const topS = isRight ? '.123322V1...........' : '....................';
+      const botS = isRight ? '....................' : '.123322V1...........';
+      return bv([
+        [topF, '.0112221............', '..1233432.222222332.', '..0122222.000000000.', '..1233432.333333443.', '..1233432.333333443.', '..0122222.000000000.', '..1233432.222222332.', '.0112221............', botF],
+        [topF, '.01223321...........', '..12344432333333443.', '..01223222000000000.', '..12344432444444444.', '..12344432444444444.', '..01223222000000000.', '..12344432333333443.', '.01223321...........', botF],
+        [topS, '.012344321..........', '..12344442333333443.', '..01223322000000300.', '..12344442444444444.', '..12344442444444444.', '..01223322000000300.', '..12344442333333443.', '.012344321..........', botS],
+        ['....................', '.012344321..........', '..12334432222222332.', '..01223222000000000.', '..12334432333333443.', '..12334432333333443.', '..01223222000000000.', '..12334432222222332.', '.012344321..........', '....................'],
+        ['....................', '..0123321...........', '...123332.111111221.', '...012221...........', '...123332.222222332.', '...123332.222222332.', '...012221...........', '...123332.111111221.', '..0123321...........', '....................']
+      ], mechMap);
+    };
+
+    const mSiloClosedL = bv([
+      ['..0122210.........','..1233321.........','..0122210.........','..................','..011222222110....','..122333333221....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122333333221....','..011222222110....','..................','..0122210.........','..1233321.........','..0122210.........'],
+      ['..01233210........','..12344321........','..01233210........','..................','..011223332210....','..122344443321....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122344443321....','..011223332210....','..................','..01233210........','..12344321........','..01233210........'],
+      ['...123321.........','...234432.........','...123321.........','..................','...1122333221.....','...2234444332.....','...2344VV4432.....','...2344VV4432.....','...2333333332.....','...1122222211.....','...1122222211.....','...2333333332.....','...2344VV4432.....','...2344VV4432.....','...2234444332.....','...1122333221.....','..................','...123321.........','...234432.........','...123321.........'],
+      ['..................','..................','..................','..................','....122333221.....','....233444332.....','....234444432.....','....234444432.....','....233333332.....','..................','..................','....233333332.....','....234444432.....','....234444432.....','....233444332.....','....122333221.....','..................','..................','..................','..................']
+    ], mechMap);
+
+    const mSiloOpenL = bv([
+      ['..01222210........','..123RR321........','..01222210........','..................','..011222222110....','..12KKKKKKK221....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..12KKKKKKK221....','..011222222110....','..................','..01222210........','..123RR321........','..01222210........'],
+      ['..01233210........','..123RH321........','..01233210........','..................','..011222222110....','..12KKKKKKK221....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..12KKKKKKK221....','..011222222110....','..................','..01233210........','..123RH321........','..01233210........'],
+      ['...123321.........','...234R32.........','...123321.........','...344444443......','...233444432......','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','...233444432......','...344444443......','...123321.........','...234R32.........','...123321.........'],
+      ['..................','..................','...344444443......','...234444432......','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','...234444432......','...344444443......','..................','..................']
+    ], mechMap);
+
+    const mWreckL = bv([
+      ['........................','.....001100.............','....011KK110............','......0110....11223322..','..0011100....012334321..','.01122210...0112222210..','0122KK210..0122KKK2210..','.0112210..011222K2210...','..00110...0122KK2210....','..........0122VV2210....','...01110..01222R2210....','..0123321..01222210.....','..01234321..011110......','...01223210.............','....0011100..0112210....','............01223321....','......0011..01122210....','.....012210..001110.....','.....012321.............','......0110..............','........................','........................'],
+      ['........................','........................','........................','......0110....01223321..','.....01100...012233210..','..0112210...0112KK2210..','.0122K210..0122KKK2210..','..011210..01122KK2210...','..........01222V2210....','..........0122VV2210....','..........0122KR2210....','...012210..01222210.....','...012321...011110......','....012210..............','............0112210.....','............0122321.....','............0112210.....','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','.............01122210...','............012233210...','...........0122KKK221...','...........01122K2210...','...........01222V2210...','...........0122VH2210...','...........0122KR2210...','............01222210....','............0111110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','.............0112210....','............0122K2210...','............0112KK210...','............01222210....','............0122V210....','............01222210....','.............011110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','........................','.............0112210....','.............012K210....','.............0122210....','.............0122210....','..............01110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................']
+    ], mechMap);
 
     const tb = bv([['K........K','.K......K.','..K....K..','...KKKK...','...KKKK...','..K....K..','.K......K.','K........K'],['..........','..G....G..','..G....G..','...GGGG...','...GGGG...','..G....G..','..G....G..','..........'],['..........','..........','...KKKK...','...KLLK...','...KLLK...','...KKKK...','..........','..........']], { K:'K',G:'G',L:'L' });
     const th = bv([['............','............','...GGGGGG...','...GLLLLGGGG','...GLLLLGGGG','...GGGGGG...','............','............'],['............','............','...KKKKKK...','...KGGGGK...','...KGGEEK...','...KKKKKK...','............','............'],['............','............','....GGGG....','....GLLG....','....GEEG....','....GGGG....','............','............']], { K:'K',G:'G',L:'L',E:'E' });
@@ -689,12 +475,37 @@
     const cndL = bv([['..KKKK..','.KGGGGK.','KGWWWWGK','.KGGGGK.','..KKKK..'],['........','..WWWW..','.WWWWWW.','..WWWW..','........'],['........','...WW...','..WWWW..','...WW...','........']], { K:'K',G:'G',W:'W' });
     const coinL = bv([['.GGGG.','GGGGGG','GGYYGG','GGGGGG','.GGGG.'],['.YYYY.','YYGGYY','YYWWYY','YYGGYY','.YYYY.']], { G:'GL',Y:'BY',W:'W' });
 
+    const mArmLDef = mkMechArm(false), mArmRDef = mkMechArm(true);
+
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
+      SPR.lower.soldier.push([stackSprite(lIdle,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(lA,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(lB,a,{canvasSize:28,zStart:0,totalNormSteps:24})]);
+      SPR.lower.zombie.push([stackSprite(zlIdle,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlA,a,{canvasSize:28,zStart:0,totalNormSteps:24}), stackSprite(zlB,a,{canvasSize:28,zStart:0,totalNormSteps:24})]);
+      SPR.lower.tank.push([stackSprite(tL,a,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a+0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23}), stackSprite(tL,a-0.14,{canvasSize:32,zStart:0,totalNormSteps:24,baseY:23})]);
       SPR.lower.boss.push([stackSprite(bL,a,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a+0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27}), stackSprite(bL,a-0.14,{canvasSize:36,zStart:0,totalNormSteps:28,baseY:27})]);
+      for (const cid of ['assault','medic','heavy','recon']) { SPR.upper[cid].default.push(stackSprite(mkSol(cid),a,{canvasSize:28,zStart:8,totalNormSteps:24})); SPR.upper[cid].alt.push(stackSprite(mkSol(cid),a,{canvasSize:28,zStart:8,totalNormSteps:24})); }
+      for (const [zk, ul] of Object.entries(zVariants)) { SPR.upper[zk].normal.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24})); SPR.upper[zk].flash.push(stackSprite(ul,a,{canvasSize:28,zStart:8,totalNormSteps:24,whiteFlash:true})); }
+      SPR.upper.tank.normal.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23})); SPR.upper.tank.flash.push(stackSprite(tU,a,{canvasSize:32,zStart:8,totalNormSteps:26,baseY:23,whiteFlash:true}));
       for (const [bk, bl] of Object.entries(bossVariants)) { SPR.upper[bk].normal.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27})); SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true})); }
       SPR.turretHead.push(stackSprite(th,a,{canvasSize:24,zStart:6,totalNormSteps:14,baseY:17}));
       SPR.turretMk2Head.push(stackSprite(thMk2,a,{canvasSize:26,zStart:6,totalNormSteps:16,baseY:18}));
+
+      const mOpts = { outline:mechOutline, unshadedKeys:mechUnshaded, totalNormSteps:50 };
+      SPR.mech.leg.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20 }));
+      SPR.mech.legFlash.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20, whiteFlash:true }));
+      SPR.mech.pelvis.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25 }));
+      SPR.mech.pelvisFlash.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25, whiteFlash:true }));
+      SPR.mech.torso.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42 }));
+      SPR.mech.torsoFlash.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42, whiteFlash:true }));
+      SPR.mech.armL.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
+      SPR.mech.armLFlash.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
+      SPR.mech.armR.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
+      SPR.mech.armRFlash.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
+      SPR.mech.siloClosed.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
+      SPR.mech.siloClosedFlash.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
+      SPR.mech.siloOpen.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
+      SPR.mech.siloOpenFlash.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
+      SPR.mech.wreck.push(stackSprite(mWreckL, a, { ...mOpts, canvasSize:40, zStart:0, baseY:28, totalNormSteps:14 }));
     }
     SPR.turretBase = stackSprite(tb,0,{canvasSize:24,zStart:0,totalNormSteps:14,baseY:17});
     SPR.medStation = stackSprite(medL,0,{canvasSize:24,zStart:0,totalNormSteps:10,baseY:16});
@@ -709,107 +520,65 @@
 
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
-  const worldToZoomedScreen = (wx, wy, wz) => {
-    const [sx, sy] = worldToScreen(wx, wy, wz);
-    return [C.VIEW_W * 0.5 + (sx - C.VIEW_W * 0.5) * CAM_ZOOM, C.VIEW_H * 0.5 + (sy - C.VIEW_H * 0.5) * CAM_ZOOM];
-  };
 
-  // ===== TALL HEROIC ~54px TITAN SIEGE MECH RENDERER (360° Aiming, Upright Stride, Hazard Stripes) =====
-  function drawHeroicMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
+  // ===== ARTICULATED 4-PART 2.5D SPRITE-STACKED TITAN SIEGE MECH RENDERER =====
+  function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
     c2.save();
     c2.imageSmoothingEnabled = false;
     c2.translate(Math.round(cx), Math.round(cy + dropOffsetPx));
     if (scale !== 1.0) c2.scale(scale, scale);
 
-    const facingNorth = Math.sin(visualAngle) < -0.25;
-    const faceLeft = Math.cos(visualAngle) < 0;
-    const legFlip = Math.cos(moveAngle) < 0;
-    const strideSin = Math.sin(walkPhase);
-    const swingX = moving ? strideSin * 4.5 : 0;
-    const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 3.0 : 0;
-    const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 3.0 : 0;
-    const torsoBob = moving ? Math.abs(strideSin) * 1.6 : 0;
+    const legIdx = angleToIdx(moveAngle), torsoIdx = angleToIdx(visualAngle);
+    const legFwdX = Math.cos(moveAngle), legFwdY = Math.sin(moveAngle), legPerpX = -legFwdY, legPerpY = legFwdX;
+    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.2 : 0.4;
+    const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 2.6 : 0;
+    const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 2.6 : 0;
+    const torsoBob = moving ? Math.abs(strideSin) * 1.4 : 0;
 
-    // 1. Tall Upright Hydraulic Walker Legs (18-20px tall, forward 3-toed boots, NO squat frog legs)
-    const legSpr = facingNorth ? (hitFlash ? SPR.mech.legBackFlash : SPR.mech.legBack) : (hitFlash ? SPR.mech.legFrontFlash : SPR.mech.legFront);
-    const drawLeg = (ox, oy) => {
-      c2.save();
-      c2.translate(Math.round(ox), Math.round(oy));
-      if (legFlip) c2.scale(-1, 1);
-      c2.drawImage(legSpr, -7, -21);
-      c2.restore();
+    // 1. Independent Striding Walker Legs + Wide 3-Toed Steel Feet & Pelvis (Z-sorted)
+    const legLOffX = -legPerpX * 6.5 + legFwdX * (strideSin * strideAmp);
+    const legLOffY = (-legPerpY * 6.5 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const legROffX = legPerpX * 6.5 - legFwdX * (strideSin * strideAmp);
+    const legROffY = (legPerpY * 6.5 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const legSpr = (hitFlash ? SPR.mech.legFlash : SPR.mech.leg)[legIdx];
+    const pelSpr = (hitFlash ? SPR.mech.pelvisFlash : SPR.mech.pelvis)[legIdx];
+    const lowerParts = [
+      { sy: legLOffY, draw: () => c2.drawImage(legSpr, Math.round(legLOffX - 14), Math.round(legLOffY - 20 - liftL)) },
+      { sy: 0,        draw: () => c2.drawImage(pelSpr, -16, Math.round(-25 - torsoBob * 0.5)) },
+      { sy: legROffY, draw: () => c2.drawImage(legSpr, Math.round(legROffX - 14), Math.round(legROffY - 20 - liftR)) }
+    ];
+    lowerParts.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < lowerParts.length; i++) lowerParts[i].draw();
+
+    // 2. Smooth 360° Gunmetal Torso + 3. Independent Recoiling Forearm Rotary Gatlings (Z-sorted)
+    const tFwdX = Math.cos(visualAngle), tFwdY = Math.sin(visualAngle), tPerpX = -tFwdY, tPerpY = tFwdX;
+    const armLOffX = -tPerpX * 13.5 + tFwdX * (2.0 - recoilL);
+    const armLOffY = (-tPerpY * 13.5 + tFwdY * (2.0 - recoilL)) * C.Y_SQUASH;
+    const armROffX = tPerpX * 13.5 + tFwdX * (2.0 - recoilR);
+    const armROffY = (tPerpY * 13.5 + tFwdY * (2.0 - recoilR)) * C.Y_SQUASH;
+    const torsoSpr = (hitFlash ? SPR.mech.torsoFlash : SPR.mech.torso)[torsoIdx];
+    const armLSpr = (hitFlash ? SPR.mech.armLFlash : SPR.mech.armL)[torsoIdx];
+    const armRSpr = (hitFlash ? SPR.mech.armRFlash : SPR.mech.armR)[torsoIdx];
+
+    const drawMuzzleBurst = (ax, ay, flashTimer) => {
+      if (flashTimer <= 0) return;
+      const mx = Math.round(ax + tFwdX * 11), my = Math.round(ay + tFwdY * 11 * C.Y_SQUASH - 16 - torsoBob);
+      c2.fillStyle = '#ff9a22'; c2.fillRect(mx - 3, my - 2, 6, 4);
+      c2.fillStyle = '#fff5a8'; c2.fillRect(mx - 2, my - 1, 4, 2);
+      c2.fillStyle = '#ffffff'; c2.fillRect(mx - 1, my - 1, 2, 2);
     };
-    drawLeg(-7 + swingX, -liftL);
-    drawLeg(7 - swingX, -liftR);
 
-    // 2. Underslung 360° Rotating Multi-Barrel Rotary Gatling Cannons (15px barrels + recoil + flash)
-    const gatSpr = hitFlash ? SPR.mech.gatlingFlash : SPR.mech.gatling;
-    const drawGatling = (pivotX, pivotY, recoil, flashT) => {
-      c2.save();
-      c2.translate(Math.round(pivotX), Math.round(pivotY));
-      c2.rotate(visualAngle);
-      c2.drawImage(gatSpr, Math.round(-4 - recoil), -4);
-      if (flashT > 0) {
-        const mx = Math.round(18 - recoil);
-        c2.fillStyle = '#ff9900'; c2.fillRect(mx - 2, -3, 7, 6);
-        c2.fillStyle = '#ffe066'; c2.fillRect(mx - 1, -2, 5, 4);
-        c2.fillStyle = '#ffffff'; c2.fillRect(mx, -1, 3, 2);
-      }
-      c2.restore();
-    };
+    const upperParts = [
+      { sy: armLOffY, draw: () => { c2.drawImage(armLSpr, Math.round(armLOffX - 18), Math.round(armLOffY - 31 - torsoBob)); drawMuzzleBurst(armLOffX, armLOffY, flashL); } },
+      { sy: 0,        draw: () => { c2.drawImage(torsoSpr, -24, Math.round(-42 - torsoBob)); } },
+      { sy: armROffY, draw: () => { c2.drawImage(armRSpr, Math.round(armROffX - 18), Math.round(armROffY - 31 - torsoBob)); drawMuzzleBurst(armROffX, armROffY, flashR); } }
+    ];
+    upperParts.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < upperParts.length; i++) upperParts[i].draw();
 
-    const shoulderY = Math.round(-33 - torsoBob);
-    const torsoSpr = facingNorth ? (hitFlash ? SPR.mech.torsoBackFlash : SPR.mech.torsoBack) : (hitFlash ? SPR.mech.torsoFrontFlash : SPR.mech.torsoFront);
-    const podsSpr = siloOpen ? (hitFlash ? SPR.mech.podsOpenFlash : SPR.mech.podsOpen) : (hitFlash ? SPR.mech.podsClosedFlash : SPR.mech.podsClosed);
-
-    // Rear-side gatlings draw behind torso when aiming north
-    if (facingNorth) {
-      drawGatling(-15, shoulderY, recoilL, flashL);
-      drawGatling(15, shoulderY, recoilR, flashR);
-    }
-
-    // 3. Broad-Shouldered V-Tapered Armored Torso & Twin Separated Dorsal Missile Pods
-    c2.save();
-    c2.translate(0, Math.round(-torsoBob));
-    if (faceLeft) c2.scale(-1, 1);
-    c2.drawImage(torsoSpr, -17, -46);
-    c2.drawImage(podsSpr, -16, siloOpen ? -55 : -53);
-    c2.restore();
-
-    // Front-side gatlings draw in front of torso when aiming south/side
-    if (!facingNorth) {
-      drawGatling(-15, shoulderY, recoilL, flashL);
-      drawGatling(15, shoulderY, recoilR, flashR);
-    }
-    c2.restore();
-  }
-
-  // ===== 24x28 SURVIVOR & ZOMBIE RENDERERS =====
-  function drawSurvivorSprite(c2, classId, ix, iy, legsAngle, upperAngle, stridePhase, moving, bob, leanX, leanY, sqX, sqY) {
-    const sp = SPR.survivor[classId] || SPR.survivor.assault;
-    const facingNorth = Math.sin(upperAngle) < -0.25;
-    const faceLeft = Math.cos(upperAngle) < 0;
-    const legLeft = Math.cos(legsAngle) < 0;
-    const pose = !moving ? 0 : (Math.sin(stridePhase) >= 0 ? 1 : 2);
-    c2.save();
-    c2.translate(ix, iy);
-    c2.scale(sqX || 1, sqY || 1);
-    c2.save(); if (legLeft) c2.scale(-1, 1); c2.drawImage(sp.legs[pose], -12, Math.round(-10 + bob * 0.4)); c2.restore();
-    c2.save(); c2.translate(Math.round(leanX || 0), Math.round(-23 + bob + (leanY || 0))); if (faceLeft) c2.scale(-1, 1); c2.drawImage(facingNorth ? sp.back : sp.front, -12, 0); c2.restore();
-    c2.restore();
-  }
-
-  function drawZombieSprite(c2, zType, ix, iy, angle, stridePhase, moving, bob, sc, hitFlash, sqX, sqY) {
-    const sp = SPR.zombie[zType] || SPR.zombie.walker;
-    const facingNorth = Math.sin(angle) < -0.25;
-    const faceLeft = Math.cos(angle) < 0;
-    const pose = !moving ? 0 : (Math.sin(stridePhase) >= 0 ? 1 : 2);
-    c2.save();
-    c2.translate(ix, iy);
-    c2.scale((sqX || 1) * sc, (sqY || 1) * sc);
-    if (faceLeft) c2.scale(-1, 1);
-    c2.drawImage(sp.legs[pose], -12, Math.round(-10 + bob * 0.4));
-    c2.drawImage(hitFlash ? (facingNorth ? sp.flashBack : sp.flashFront) : (facingNorth ? sp.back : sp.front), -12, Math.round(-23 + bob));
+    // 4. Dorsal Wasp Missile Silo & Close-Defense Grenade Pods
+    const siloArr = siloOpen ? (hitFlash ? SPR.mech.siloOpenFlash : SPR.mech.siloOpen) : (hitFlash ? SPR.mech.siloClosedFlash : SPR.mech.siloClosed);
+    c2.drawImage(siloArr[torsoIdx], -23, Math.round(-43 - torsoBob - (siloOpen ? 1 : 0)));
     c2.restore();
   }
 
@@ -823,6 +592,7 @@
       if (zType !== 'boss_archon') c2.drawImage(SPR.lower.boss[idx][pose], dx, dy, dw, dh);
       c2.drawImage(((hitFlash || silhouette) ? uo.flash : uo.normal)[idx], dx, dy, dw, dh);
     };
+
     if (zType === 'boss_brute') {
       drawBase(0, 1.0);
       const armA = angle + 0.55 + (state === 'brute_charge_windup' ? -1.0 : Math.sin(t * 4.5) * 0.22);
@@ -830,19 +600,21 @@
       c2.strokeStyle = hitFlash ? '#fff' : '#a84452'; c2.lineWidth = Math.max(2, Math.round(3 * sc * 0.5));
       c2.beginPath(); c2.moveTo(Math.round(sx), Math.round(sy)); c2.lineTo(Math.round(ex), Math.round(ey)); c2.stroke();
       c2.fillStyle = hitFlash ? '#fff' : '#d9ccb2'; c2.fillRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
-      c2.strokeStyle = '#0f131a'; c2.lineWidth = 1; c2.strokeRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
+      c2.strokeStyle = '#0d1017'; c2.lineWidth = 1; c2.strokeRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
     } else if (zType === 'boss_queen') {
       drawBase(0, 1.0);
       const sacPulse = 1 + Math.sin(t * 6) * 0.14 + (state === 'queen_spit_windup' ? 0.24 * stateFrac : 0);
+      const bx = Math.round(ix - cos * 6 * sc), by = Math.round(iy - 10 * sc - sin * 3 * sc);
       c2.fillStyle = hitFlash ? '#fff' : '#6de858';
-      c2.beginPath(); c2.ellipse(Math.round(ix - cos * 6 * sc), Math.round(iy - 10 * sc - sin * 3 * sc), Math.round(5.5 * sc * sacPulse), Math.round(4 * sc * sacPulse), 0, 0, Math.PI * 2); c2.fill();
-      c2.strokeStyle = '#0f131a'; c2.lineWidth = 1; c2.stroke();
+      c2.beginPath(); c2.ellipse(bx, by, Math.round(5.5 * sc * sacPulse), Math.round(4 * sc * sacPulse), 0, 0, Math.PI * 2); c2.fill();
+      c2.strokeStyle = '#183a14'; c2.lineWidth = 1; c2.stroke();
     } else if (zType === 'boss_stalker') {
       drawBase(0, 0.84);
       for (const side of [-1, 1]) {
         const bx = Math.round(ix + perpX * side * 7 * sc), by = Math.round(iy - 8 * sc);
+        const tx = Math.round(bx + cos * 11 * sc + perpX * side * 2 * sc), ty = Math.round(by + sin * 8 * sc);
         c2.strokeStyle = hitFlash ? '#fff' : '#d866ff'; c2.lineWidth = 2;
-        c2.beginPath(); c2.moveTo(bx, by); c2.lineTo(Math.round(bx + cos * 11 * sc + perpX * side * 2 * sc), Math.round(by + sin * 8 * sc)); c2.stroke();
+        c2.beginPath(); c2.moveTo(bx, by); c2.lineTo(tx, ty); c2.stroke();
       }
     } else if (zType === 'boss_overlord') {
       drawBase(0, 1.06);
@@ -854,21 +626,25 @@
       }
     } else if (zType === 'boss_goliath') {
       drawBase(0, 1.05);
-      const shX = Math.round(ix + cos * 9 * sc), shY = Math.round(iy - 10 * sc + sin * 6 * sc);
-      c2.save(); c2.strokeStyle = hitFlash ? '#ffffff' : '#38d2ff'; c2.lineWidth = 3;
-      c2.beginPath(); c2.arc(shX, shY, Math.round(11 * sc * 0.55), angle - 0.78, angle + 0.78); c2.stroke();
+      const shX = ix + cos * 9 * sc, shY = iy - 10 * sc + sin * 6 * sc;
+      c2.save();
+      c2.strokeStyle = hitFlash ? '#ffffff' : '#38d2ff'; c2.lineWidth = 3;
+      c2.beginPath(); c2.arc(Math.round(shX), Math.round(shY), Math.round(11 * sc * 0.55), angle - 0.78, angle + 0.78); c2.stroke();
       c2.strokeStyle = 'rgba(122,247,255,0.45)'; c2.lineWidth = 6;
-      c2.beginPath(); c2.arc(shX, shY, Math.round(10 * sc * 0.55), angle - 0.72, angle + 0.72); c2.stroke();
+      c2.beginPath(); c2.arc(Math.round(shX), Math.round(shY), Math.round(10 * sc * 0.55), angle - 0.72, angle + 0.72); c2.stroke();
       c2.restore();
     } else if (zType === 'boss_archon') {
       const hoverZ = 10 + Math.sin(t * 2.8) * 6;
       drawBase(hoverZ, 1.0);
       for (let k = 0; k < 3; k++) {
-        const oa = t * 2.8 + (k * Math.PI * 2) / 3, ox = Math.round(ix + Math.cos(oa) * 20), oy = Math.round(iy - hoverZ - 16 + Math.sin(oa) * 7);
+        const oa = t * 2.8 + (k * Math.PI * 2) / 3;
+        const ox = Math.round(ix + Math.cos(oa) * 20), oy = Math.round(iy - hoverZ - 16 + Math.sin(oa) * 7);
         c2.fillStyle = hitFlash ? '#fff' : '#d96bff'; c2.fillRect(ox - 3, oy - 3, 6, 6);
         c2.fillStyle = '#fff'; c2.fillRect(ox - 1, oy - 1, 2, 2);
       }
-    } else drawBase(0, 1.0);
+    } else {
+      drawBase(0, 1.0);
+    }
   }
 
   function drawPlayerWeapon(c2, cx, cy, angle, weaponKey, recoilKick = 0, reloading = false) {
@@ -878,7 +654,7 @@
     const facingLeft = Math.cos(angle) < 0;
     c2.rotate(angle + (reloading ? (facingLeft ? -0.58 : 0.58) : 0));
     if (facingLeft) c2.scale(1, -1);
-    c2.drawImage(spr, -5, -6, 24, 12); c2.restore();
+    c2.drawImage(spr, -4, -5, 22, 11); c2.restore();
   }
 
   function drawPortrait(cv, classId) {
@@ -887,9 +663,10 @@
     const g = c2.createRadialGradient(24, 24, 4, 24, 24, 24);
     g.addColorStop(0, classId === 'heavy' ? 'rgba(226,170,62,0.22)' : classId === 'recon' ? 'rgba(56,210,255,0.24)' : classId === 'medic' ? 'rgba(52,199,104,0.22)' : 'rgba(242,155,41,0.22)');
     g.addColorStop(1, 'rgba(10,14,20,0.95)'); c2.fillStyle = g; c2.fillRect(0, 0, 48, 48);
-    c2.save(); c2.translate(24, 40); c2.scale(1.4, 1.4);
-    c2.fillStyle = 'rgba(0,0,0,0.45)'; c2.beginPath(); c2.ellipse(0, 1, 7, 3, 0, 0, Math.PI * 2); c2.fill();
-    drawSurvivorSprite(c2, classId, 0, 0, 0.3, 0.3, 0, false, 0, 0, 0, 1, 1);
+    const idx = angleToIdx(Math.PI * 0.35);
+    c2.save(); c2.translate(24, 34); c2.scale(1.65, 1.65);
+    c2.fillStyle = 'rgba(0,0,0,0.45)'; c2.beginPath(); c2.ellipse(0, 1, 6, 3, 0, 0, Math.PI * 2); c2.fill();
+    c2.drawImage(SPR.lower.soldier[idx][0], -14, -20); c2.drawImage((SPR.upper[classId] || SPR.upper.assault).default[idx], -14, -20);
     c2.restore();
   }
 
@@ -903,25 +680,23 @@
     for (let y = 0; y < h; y += 16) { c2.beginPath(); c2.moveTo(0, y); c2.lineTo(w, y); c2.stroke(); }
     const ang = time * 1.15, idx = angleToIdx(ang), pulse = 0.6 + Math.sin(time * 3.5) * 0.2;
     const drawPad = (px, py, rx, color) => { c2.strokeStyle = color; c2.lineWidth = 1.5; c2.beginPath(); c2.ellipse(px, py, rx, rx * 0.42, 0, 0, Math.PI * 2); c2.stroke(); c2.fillStyle = 'rgba(0,0,0,0.5)'; c2.beginPath(); c2.ellipse(px, py, rx * 0.78, rx * 0.30, 0, 0, Math.PI * 2); c2.fill(); };
-
     drawPad(44, 128, 25, `rgba(56,210,255,${pulse})`);
-    c2.save(); c2.translate(44, 126); c2.scale(1.85, 1.85);
-    drawSurvivorSprite(c2, classId, 0, 0, ang, ang, time * 4, true, Math.sin(time * 4) * 0.4, 0, 0, 1, 1);
+    c2.save(); c2.translate(44, 124); c2.scale(2.2, 2.2);
+    c2.drawImage(SPR.lower.soldier[idx][0], -14, -20); c2.drawImage((SPR.upper[classId] || SPR.upper.assault).default[idx], -14, -20 + Math.sin(time * 4) * 0.5);
     c2.restore();
     const cls = DS.CLASSES[classId] || DS.CLASSES.assault;
-    if (DS.getWeaponSprite) c2.drawImage(DS.getWeaponSprite(cls.primaryKey), 26, Math.round(52 + Math.sin(time * 3) * 2), 36, 18);
-
+    if (DS.getWeaponSprite) c2.drawImage(DS.getWeaponSprite(cls.primaryKey), 26, Math.round(62 + Math.sin(time * 3) * 2), 36, 18);
     drawPad(118, 128, 24, `rgba(242,155,41,${pulse})`);
-    c2.save(); c2.translate(118, 124); c2.scale(2.1, 2.1); c2.drawImage(SPR.turretBase, -12, -17);
+    c2.save(); c2.translate(118, 124); c2.scale(2.2, 2.2); c2.drawImage(SPR.turretBase, -12, -17);
     const showMk2 = Math.floor(time * 0.4) % 2 === 1; c2.drawImage((showMk2 ? SPR.turretMk2Head : SPR.turretHead)[idx], -12, showMk2 ? -18 : -17); c2.restore();
 
-    drawPad(208, 134, 40, `rgba(241,196,15,${pulse})`);
+    drawPad(208, 134, 38, `rgba(255,212,71,${pulse})`);
     const mechCycle = (time * 0.55) % 4, isFiring = mechCycle >= 1.5 && mechCycle < 2.8, isSiloOpen = mechCycle >= 2.8, fWave = Math.sin(time * 24);
-    drawHeroicMech(
-      c2, 208, 132, ang, ang, time * 5.0, true,
-      isFiring && fWave > 0 ? fWave * 3.8 : 0, isFiring && fWave < 0 ? -fWave * 3.8 : 0,
+    drawArticulatedMech(
+      c2, 208, 134, ang, ang, time * 5.2, true,
+      isFiring && fWave > 0 ? fWave * 3.4 : 0, isFiring && fWave < 0 ? -fWave * 3.4 : 0,
       isFiring && fWave > 0.65 ? 0.05 : 0, isFiring && fWave < -0.65 ? 0.05 : 0,
-      isSiloOpen, 1.55, false, 0
+      isSiloOpen, 2.0, false, 0
     );
   }
 
@@ -947,10 +722,15 @@
   function drawZombieShowcase(cv, zType, time) {
     if (!cv || cv.style.display === 'none') return;
     const c2 = cv.getContext('2d'), w = cv.width, h = cv.height; c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, w, h);
-    const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_');
-    c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.84, 16, 7, 0, 0, Math.PI * 2); c2.fill();
-    if (isBoss) drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
-    else drawZombieSprite(c2, zType, Math.round(w * 0.5), Math.round(h * 0.84), time * 1.0, time * 4.5, true, Math.sin(time * 4.5) * 0.6, zType === 'tank' ? 1.75 : 1.65, false, 1, 1);
+    const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
+    c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.82, 16, 7, 0, 0, Math.PI * 2); c2.fill();
+    if (isBoss) {
+      drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
+    } else {
+      const idx = angleToIdx(time * 1.1), rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, sc = isT ? 1.75 : 1.95, pose = Math.sin(time * 4.5) >= 0 ? 1 : 2;
+      const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(w * 0.5 - (rawSz * 0.5) * sc), dy = Math.round(h * 0.80 - baseOff * sc + Math.sin(time * 4.5) * 0.6);
+      c2.drawImage((isT ? SPR.lower.tank : SPR.lower.zombie)[idx][pose], dx, dy, dw, dh); c2.drawImage((SPR.upper[zType] || SPR.upper.walker).normal[idx], dx, dy, dw, dh);
+    }
   }
 
   DS.art = { drawPortrait, drawTurntable, drawMapPreview, drawZombieShowcase, triggerHitmarker, triggerWaveFanfare };
@@ -1053,8 +833,8 @@
     for (const dt of DS.fx.dashTrails || []) {
       if (dt.floor !== f) continue;
       const [tx, ty] = worldToScreen(dt.x, dt.y, dt.z), fal = Math.max(0, dt.life / dt.maxLife);
-      ctx.save(); ctx.globalAlpha = ea * fal * 0.45;
-      drawSurvivorSprite(ctx, dt.classId, Math.round(tx), Math.round(ty), dt.angle, dt.angle, 0, false, 0, 0, 0, 1, 1);
+      ctx.save(); ctx.globalAlpha = ea * fal * 0.50;
+      ctx.drawImage((SPR.upper[dt.classId] || SPR.upper.assault).default[angleToIdx(dt.angle)], Math.round(tx) - 14, Math.round(ty) - 20);
       ctx.restore();
     }
 
@@ -1064,10 +844,10 @@
       if (wr.floor !== f) continue;
       dl.push({ sortY: wr.y, fn: () => {
         const [wx, wy] = worldToScreen(wr.x, wr.y, wr.z);
-        drawShadow(wr.x, wr.y, wr.z, 19, 8);
-        ctx.save(); ctx.globalAlpha *= wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
-        if (Math.cos(wr.angle) < 0) { ctx.translate(Math.round(wx), Math.round(wy)); ctx.scale(-1, 1); ctx.drawImage(SPR.mech.wreck, -18, -19); }
-        else ctx.drawImage(SPR.mech.wreck, Math.round(wx - 18), Math.round(wy - 19));
+        const fadeAlpha = wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
+        drawShadow(wr.x, wr.y, wr.z, 17, 8);
+        ctx.save(); ctx.globalAlpha *= fadeAlpha;
+        ctx.drawImage(SPR.mech.wreck[angleToIdx(wr.angle)], Math.round(wx - 20), Math.round(wy - 28));
         ctx.restore();
       } });
     }
@@ -1081,7 +861,7 @@
     for (const cd of S.candles) if (cd.floor === f) dl.push({ sortY:cd.y, fn:() => { const [cx, cy] = worldToScreen(cd.x, cd.y, 0), ix = Math.round(cx), iy = Math.round(cy); ctx.drawImage(SPR.candle, ix - 7, iy - 10); if (cd.lit) { ctx.fillStyle = '#ffaa33'; ctx.fillRect(ix - 1, iy - 11, 2, 3); } } });
     for (const cn of S.coins) if (cn.floor === f) dl.push({ sortY:cn.y, fn:() => { const [cx, cy] = worldToScreen(cn.x, cn.y, cn.z + 1 + Math.abs(Math.sin(cn.bob)) * 2); ctx.drawImage(SPR.coin, Math.round(cx) - 6, Math.round(cy) - 8); } });
     for (const br of S.barrels) if (!br.dead && !br.exploded && br.floor === f) dl.push({ sortY:br.y, fn:() => { drawShadow(br.x, br.y, br.z, 4.5, 2.6); const [bx, by] = worldToScreen(br.x, br.y, br.z); ctx.drawImage(SPR.barrel, Math.round(bx) - 11, Math.round(by) - 16); } });
-    for (const dc of S.decoys || []) if (dc.floor === f) dl.push({ sortY:dc.y, fn:() => { const [sx, sy] = worldToScreen(dc.x, dc.y, dc.z), ix = Math.round(sx), iy = Math.round(sy); ctx.save(); ctx.globalAlpha = 0.65 + Math.sin(S.time * 16) * 0.2; ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 10 + (S.time * 24) % 14, 6 + (S.time * 14) % 8, 0, 0, Math.PI * 2); ctx.stroke(); drawSurvivorSprite(ctx, 'recon', ix, iy, 0, 0, 0, false, 0, 0, 0, 1, 1); ctx.restore(); drawPixelText(ctx, `DECOY ${Math.ceil(dc.timer)}S`, ix, iy - 30, '#7af7ff'); } });
+    for (const dc of S.decoys || []) if (dc.floor === f) dl.push({ sortY:dc.y, fn:() => { const [sx, sy] = worldToScreen(dc.x, dc.y, dc.z), ix = Math.round(sx), iy = Math.round(sy); ctx.save(); ctx.globalAlpha = 0.65 + Math.sin(S.time * 16) * 0.2; ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 10 + (S.time * 24) % 14, 6 + (S.time * 14) % 8, 0, 0, Math.PI * 2); ctx.stroke(); ctx.drawImage(SPR.lower.soldier[0][0], ix - 14, iy - 20); ctx.drawImage(SPR.upper.recon.default[0], ix - 14, iy - 20); ctx.restore(); drawPixelText(ctx, `DECOY ${Math.ceil(dc.timer)}S`, ix, iy - 30, '#7af7ff'); } });
 
     for (const pk of S.pickups) if (pk.floor === f) dl.push({ sortY:pk.y, fn:() => {
       const bz = pk.z + 2 + Math.sin(pk.bob) * 1.6; drawShadow(pk.x, pk.y, pk.z, 5.5, 3);
@@ -1108,22 +888,26 @@
       const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy);
       if (t.kind === 'mech') {
         const sm = mechSummons.find(m => m.id === t.id);
-        const dropOffsetPx = sm ? -Math.max(0, (sm.timer / sm.maxTimer) - 0.15) * 34 : 0;
+        const dropOffsetPx = sm ? -Math.max(0, (sm.timer / sm.maxTimer) - 0.15) * 32 : 0;
         const tr = animTrack.get('mech_' + t.id);
         const visualAngle = tr ? tr.visualAngle : (t.angle || 0);
         const moveAngle = tr ? tr.moveAngle : visualAngle;
         const walkPhase = tr ? tr.walkPhase : (t.stridePhase || 0);
         const moving = Math.hypot(t.vx || 0, t.vy || 0) > 3;
+        const recoilL = tr ? tr.armRecoilL : (t.recoilL || 0);
+        const recoilR = tr ? tr.armRecoilR : (t.recoilR || 0);
+        const flashL = tr ? tr.flashL : 0;
+        const flashR = tr ? tr.flashR : 0;
         const siloOpen = (t.siloOpenTimer || 0) > 0 || (tr ? (tr.specialAnimTimer > 0 || tr.strikeAnimTimer > 0) : false);
 
-        drawShadow(t.x, t.y, t.z, 19, 8);
-        drawHeroicMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, tr ? tr.armRecoilL : (t.recoilL || 0), tr ? tr.armRecoilR : (t.recoilR || 0), tr ? tr.flashL : 0, tr ? tr.flashR : 0, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
+        drawShadow(t.x, t.y, t.z, 16, 8);
+        drawArticulatedMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
 
-        const bw = 36, barY = Math.round(iy - 60 + dropOffsetPx);
+        const bw = 34, barY = Math.round(iy - 44 + dropOffsetPx);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
         ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
         ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
-        drawPixelText(ctx, 'TITAN MECH', ix, barY - 7, '#f1c40f');
+        drawPixelText(ctx, 'TITAN MECH', ix, barY - 7, '#ffd447');
       } else if (t.kind === 'mk2') {
         drawShadow(t.x, t.y, t.z, 6, 3.2); ctx.drawImage(SPR.turretBase, ix - 12, iy - 17); ctx.drawImage(SPR.turretMk2Head[angleToIdx(t.angle)], ix - 13, iy - 18);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 19, 14, 2); ctx.fillStyle = '#5ce1ff'; ctx.fillRect(ix - 7, iy - 19, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * 14)), 2); drawPixelText(ctx, 'MK. II', ix, iy - 25, '#9ef5ff');
@@ -1139,7 +923,8 @@
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
       const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
       const sc = DS.ZOMBIE_SCALE[z.type] || 1.0;
-      drawShadow(z.x, z.y, z.z, 6.5 * sc, 3.2 * sc);
+
+      drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
       if (isBoss) {
         const pulse = 1 + Math.sin(S.time * 6) * 0.10;
         ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = isTrueBoss ? 2 : 1;
@@ -1147,41 +932,50 @@
         const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
         drawCustomBossParts(ctx, z.type, ix, iy, z.upperAngle, sc, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0);
       } else {
-        const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), bc = mv ? -Math.abs(ss) * 1.4 : Math.sin(S.time * 3 + z.id) * 0.4;
-        const sq = z.hitSquash || 0;
-        drawZombieSprite(ctx, z.type, ix, iy, z.upperAngle, z.stridePhase, mv, bc, isT ? 1.25 : sc, z.hitFlash > 0, 1 + sq * 0.22, 1 - sq * 0.18);
+        const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
+        const bc = mv ? -Math.abs(ss) * Math.min(1.8, sc * 1.2) : Math.sin(S.time * 3 + z.id) * 0.5;
+        const sq = z.hitSquash || 0, sxScale = 1 + sq * 0.22, syScale = 1 - sq * 0.18;
+        const rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, la = isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
+        ctx.save(); ctx.translate(ix, iy); ctx.scale(sxScale, syScale);
+        const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(-(rawSz * 0.5) * sc), dy = Math.round(-baseOff * sc + bc);
+        ctx.drawImage(la[angleToIdx(z.angle)][pose], dx, dy, dw, dh);
+        ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], dx, dy, dw, dh);
+        ctx.restore();
       }
-      if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(18 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
-      if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(6 * sc), iy - Math.round(20 * sc), Math.round(12 * sc), Math.round(16 * sc)); }
+      if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(14 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
+      if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
       if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
-        const bw = Math.round(16 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(26 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(26 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
+        const bw = Math.round(14 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
       }
     } });
 
     for (const pl of S.players) if (!pl.dead && pl.floor === f) dl.push({ sortY:pl.y, fn:() => {
       const [sx, sy] = worldToScreen(pl.x, pl.y, pl.z), ix = Math.round(sx), iy = Math.round(sy);
-      drawShadow(pl.x, pl.y, pl.z, 6.5, 3.4);
-      if (pl.reconnecting) { ctx.save(); ctx.globalAlpha = 0.48; drawSurvivorSprite(ctx, pl.classId, ix, iy, pl.legsAngle, pl.upperAngle, 0, false, 0, 0, 0, 1, 1); ctx.restore(); drawPixelText(ctx, `${pl.name} [RECON]`, ix, iy - 30, '#ffe09e'); return; }
+      drawShadow(pl.x, pl.y, pl.z, 5.5, 3);
+      if (pl.reconnecting) { ctx.save(); ctx.globalAlpha = 0.48; ctx.drawImage(SPR.lower.soldier[angleToIdx(pl.legsAngle)][0], ix - 14, iy - 20); ctx.drawImage((SPR.upper[pl.classId] || SPR.upper.assault).default[angleToIdx(pl.upperAngle)], ix - 14, iy - 20); ctx.restore(); drawPixelText(ctx, `${pl.name} [RECON]`, ix, iy - 26, '#ffe09e'); return; }
       if (pl.downed) {
         ctx.strokeStyle = pl.isBeingRevived ? 'rgba(52,199,104,0.95)' : 'rgba(235,70,70,0.85)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9, 5, 0, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = pl.isBeingRevived ? '#2b8a4e' : '#c43b3b'; ctx.fillRect(ix - 5, iy - 5, 10, 5);
         if (pl.reviveProgress > 0) { ctx.fillStyle = '#111'; ctx.fillRect(ix - 8, iy - 13, 16, 2); ctx.fillStyle = '#34c768'; ctx.fillRect(ix - 8, iy - 13, Math.round(pl.reviveProgress * 16), 2); }
         drawPixelText(ctx, pl.isBeingRevived ? 'REVIVING' : `REV ${Math.ceil(pl.bleedTimer)}S`, ix, iy - 22, pl.isBeingRevived ? '#6fff9d' : '#ff7878'); return;
       }
-      const mv = Math.hypot(pl.vx, pl.vy) > 10, ss = Math.sin(pl.stridePhase);
-      const bc = mv ? -Math.abs(ss) * 1.6 : 0, br = !mv ? Math.sin(S.time * 4.2) * 0.45 : 0;
+      const mv = Math.hypot(pl.vx, pl.vy) > 10, ss = Math.sin(pl.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
+      const bc = mv ? -Math.abs(ss) * 1.6 : 0, br = !mv ? Math.sin(S.time * 4.2) * 0.55 : 0;
       const cls = DS.CLASSES[pl.classId] || DS.CLASSES.assault;
       const scA = Math.atan2(-(pl.vy || 0) - 1, -(pl.vx || 0) - Math.cos(pl.upperAngle) * 18);
       const sway = Math.sin((pl.scarfPhase || 0) * 6.5) * 2.2;
       ctx.strokeStyle = cls.scarf || '#f29b29'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(ix, Math.round(iy - 16 + bc)); ctx.lineTo(Math.round(ix + Math.cos(scA) * 7 + sway * 0.5), Math.round(iy - 14 + Math.sin(scA) * 3 + bc + sway * 0.3)); ctx.stroke();
-      drawSurvivorSprite(ctx, pl.classId, ix, iy, pl.legsAngle, pl.upperAngle, pl.stridePhase, mv, bc + br, pl.leanX, pl.leanY, pl.squashX || 1, pl.squashY || 1);
+      ctx.beginPath(); ctx.moveTo(ix, Math.round(iy - 11 + bc)); ctx.lineTo(Math.round(ix + Math.cos(scA) * 6 + sway * 0.5), Math.round(iy - 9 + Math.sin(scA) * 3 + bc + sway * 0.3)); ctx.stroke();
+      ctx.save(); ctx.translate(ix, iy); ctx.scale(pl.squashX || 1, pl.squashY || 1);
+      ctx.drawImage(SPR.lower.soldier[angleToIdx(pl.legsAngle)][pose], -14, Math.round(-20 + bc));
+      ctx.drawImage((SPR.upper[pl.classId] || SPR.upper.assault)[pl.activeSlot === 1 ? 'alt' : 'default'][angleToIdx(pl.upperAngle)], Math.round(-14 + pl.leanX), Math.round(-20 + bc + br + pl.leanY));
+      ctx.restore();
       const sl = DS.sim.getActiveSlot(pl);
-      if (sl && sl.key) drawPlayerWeapon(ctx, ix + Math.cos(pl.upperAngle) * 4 + pl.leanX, iy - 11 + bc + br + pl.leanY, pl.upperAngle, sl.key, pl.recoilKick || 0, !!pl.reloading);
-      if (pl.overdriveTimer > 0) { ctx.strokeStyle = '#d96bff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 10, 5.5, 0, 0, Math.PI * 2); ctx.stroke(); }
-      else if (pl.buffTimer > 0) { ctx.strokeStyle = 'rgba(72,201,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 8, 4.5, 0, 0, Math.PI * 2); ctx.stroke(); }
-      if (pl.hitFlash > 0) { ctx.fillStyle = 'rgba(255,70,70,0.52)'; ctx.fillRect(ix - 5, iy - 20, 10, 17); }
-      drawPixelText(ctx, pl.name, ix, iy - 31, pl.id === DS.net.localPlayerId ? '#ffe07d' : '#9dd4ff');
+      if (sl && sl.key) drawPlayerWeapon(ctx, ix + Math.cos(pl.upperAngle) * 3 + pl.leanX, iy - 9 + bc + br + pl.leanY, pl.upperAngle, sl.key, pl.recoilKick || 0, !!pl.reloading);
+      if (pl.overdriveTimer > 0) { ctx.strokeStyle = '#d96bff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
+      else if (pl.buffTimer > 0) { ctx.strokeStyle = 'rgba(72,201,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 7, 4, 0, 0, Math.PI * 2); ctx.stroke(); }
+      if (pl.hitFlash > 0) { ctx.fillStyle = 'rgba(255,70,70,0.55)'; ctx.fillRect(ix - 4, iy - 15, 8, 12); }
+      drawPixelText(ctx, pl.name, ix, iy - 27, pl.id === DS.net.localPlayerId ? '#ffe07d' : '#9dd4ff');
     } });
 
     dl.sort((a, b) => a.sortY - b.sortY);
@@ -1261,7 +1055,7 @@
     if (!localP) return;
     const badges = [];
     const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio) => {
-      const [mx, my] = worldToZoomedScreen(wx, wy, wz);
+      const [mx, my] = worldToScreen(wx, wy, wz);
       if (mx >= 10 && mx <= C.VIEW_W - 10 && my >= 14 && my <= C.VIEW_H - 14) return;
       const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5), dx = Math.cos(ang), dy = Math.sin(ang);
       const tX = Math.abs(dx) > 0.001 ? ((dx > 0 ? EDGE_MAX_X : EDGE_MIN_X) - C.VIEW_W * 0.5) / dx : 99999;
@@ -1335,7 +1129,7 @@
     radarCtx.fillStyle = '#38d2ff'; for (const st of DS.map.stairs) if (st.floorLow === p.floor || st.floorHigh === p.floor) radarCtx.fillRect(c + (st.x + st.w * 0.5 - p.x) * scale - 2, c + (st.y + st.h * 0.5 - p.y) * scale - 2, 4, 4);
     for (const pk of DS.state.pickups) if (pk.type === 'supply_chest') { radarCtx.fillStyle = '#ffd447'; radarCtx.fillRect(c + (pk.x - p.x) * scale - 2, c + (pk.y - p.y) * scale - 2, 4, 4); }
     for (const z of DS.state.zombies) { const isB = z.type.startsWith('boss_') || z.type.startsWith('mini_'); radarCtx.fillStyle = isB ? '#ffd447' : z.floor !== p.floor ? 'rgba(255,70,70,0.45)' : '#ff4444'; radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, isB ? 3.2 : 1.7, 0, Math.PI * 2); radarCtx.fill(); }
-    for (const t of DS.state.turrets) if (t.kind === 'mech') { radarCtx.fillStyle = '#f1c40f'; radarCtx.fillRect(c + (t.x - p.x) * scale - 2.5, c + (t.y - p.y) * scale - 2.5, 5, 5); }
+    for (const t of DS.state.turrets) if (t.kind === 'mech') { radarCtx.fillStyle = '#ffaa22'; radarCtx.fillRect(c + (t.x - p.x) * scale - 2.5, c + (t.y - p.y) * scale - 2.5, 5, 5); }
     for (const m of DS.state.players) { if (m.dead || m.id === p.id) continue; radarCtx.fillStyle = m.downed ? '#ff4444' : '#48e5ff'; radarCtx.fillRect(c + (m.x - p.x) * scale - 1.5, c + (m.y - p.y) * scale - 1.5, 3, 3); }
     radarCtx.fillStyle = '#34c768'; radarCtx.beginPath(); radarCtx.arc(c, c, 2.5, 0, Math.PI * 2); radarCtx.fill(); radarCtx.restore();
   }
@@ -1348,32 +1142,20 @@
   }
 
   function renderGame() {
-    ctx.fillStyle = DS.state.mapId === 'bunker' ? '#13161c' : DS.state.mapId === 'outpost' ? '#2b3d24' : '#181c23';
-    ctx.fillRect(0, 0, C.VIEW_W, C.VIEW_H);
-
-    // Closer Tactical Camera Zoom (+18%) around viewport center
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    ctx.translate(C.VIEW_W * 0.5, C.VIEW_H * 0.5);
-    ctx.scale(CAM_ZOOM, CAM_ZOOM);
-    ctx.translate(-C.VIEW_W * 0.5, -C.VIEW_H * 0.5);
     if (DS.fx.shake > 0.1) ctx.translate(Math.round((Math.random() - 0.5) * DS.fx.shake * 2), Math.round((Math.random() - 0.5) * DS.fx.shake * 2));
     for (let f = 0; f < 3; f++) renderFloor(f);
     for (const bm of DS.fx.beams) { const [x1, y1] = worldToScreen(bm.x1, bm.y1, bm.z1), [x2, y2] = worldToScreen(bm.x2, bm.y2, bm.z2); ctx.save(); ctx.globalAlpha = bm.life / bm.maxLife; ctx.strokeStyle = bm.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
     for (const pt of DS.fx.particles) { if (!pt.active) continue; const [px, py] = worldToScreen(pt.x, pt.y, pt.z); ctx.fillStyle = pt.color; ctx.fillRect(Math.round(px), Math.round(py), pt.size, pt.size); }
     renderLighting();
     for (const dn of DS.fx.dmgNums) { if (!dn.active) continue; const [dx, dy] = worldToScreen(dn.x, dn.y, dn.z); drawPixelText(ctx, dn.text, dx, dy, dn.color, null); }
-    for (const pg of DS.state.pings) { const [px, py] = worldToScreen(pg.x, pg.y, pg.z + 4), pulse = 1 + Math.sin(DS.state.time * 10) * 0.25; ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(Math.round(px), Math.round(py), 8 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke(); drawPixelText(ctx, `PING:${pg.loc}`, px, py - 14, '#9ef5ff'); }
-    ctx.restore();
-
-    // Unscaled HUD-layer overlays pinned cleanly to 320x180 viewport bounds
+    for (const pg of DS.state.pings) { const [px, py] = worldToScreen(pg.x, pg.y, pg.z + 4), pulse = 1 + Math.sin(DS.state.time * 10) * 0.25; if (px >= 6 && px <= C.VIEW_W - 6 && py >= 6 && py <= C.VIEW_H - 6) { ctx.strokeStyle = '#38d2ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(Math.round(px), Math.round(py), 8 * pulse, 5 * pulse, 0, 0, Math.PI * 2); ctx.stroke(); drawPixelText(ctx, `PING:${pg.loc}`, px, py - 14, '#9ef5ff'); } }
     renderAllEdgePointers();
     if (DS.fx.spectatingName) drawPixelText(ctx, `SPECTATING ${DS.fx.spectatingName} - RESPAWN NEXT WAVE`, C.VIEW_W * 0.5, C.VIEW_H - 36, '#ffd447', 'rgba(10,13,18,0.85)');
     const useMouseCross = DS.fx.running && !DS.fx.paused && !DS.fx.isTouch && !DS.settings.autoAim && DS.fx.mouseActive;
     const cx = useMouseCross ? Math.round(DS.ui.input.mouseScreenX) : C.VIEW_W * 0.5, cy = useMouseCross ? Math.round(DS.ui.input.mouseScreenY) : C.VIEW_H * 0.5;
     if (useMouseCross) { ctx.fillStyle = 'rgba(242,155,41,0.92)'; ctx.fillRect(cx - 4, cy, 3, 1); ctx.fillRect(cx + 2, cy, 3, 1); ctx.fillRect(cx, cy - 4, 1, 3); ctx.fillRect(cx, cy + 2, 1, 3); }
-    renderHitmarker(cx, cy);
-    renderRadar();
+    renderHitmarker(cx, cy); ctx.restore(); renderRadar();
   }
 
   function renderMenuBackdrop(ts) {
@@ -1403,18 +1185,19 @@
     ctx.fillStyle = '#212b3a'; ctx.fillRect(apcX + 24, apcY + 2, 18, 7); ctx.fillStyle = redOn ? '#ff3c46' : '#4a181c'; ctx.fillRect(apcX + 26, apcY, 6, 3); ctx.fillStyle = !redOn ? '#3ca4ff' : '#182b44'; ctx.fillRect(apcX + 33, apcY, 6, 3);
     ctx.fillStyle = '#0c0e12'; for (const wx of [apcX + 6, apcX + 26, apcX + 48]) { ctx.beginPath(); ctx.arc(wx + 5, apcY + 30, 6, 0, Math.PI * 2); ctx.fill(); }
 
-    for (const za of [{ type:'walker', spd:9, y:140, off:0, sc:1.0 }, { type:'runner', spd:17, y:148, off:120, sc:1.0 }, { type:'tank', spd:7, y:155, off:65, sc:1.2 }]) {
-      const zx = ((t * za.spd + za.off) % (w + 48)) - 24;
-      drawZombieSprite(ctx, za.type, Math.round(zx), za.y, 0, t * (za.type === 'tank' ? 4 : 7) + za.off, true, 0, za.sc, false, 1, 1);
+    for (const za of [{ type:'walker', spd:9, y:134, off:0, sc:1.15 }, { type:'runner', spd:17, y:141, off:120, sc:1.15 }, { type:'tank', spd:7, y:146, off:65, sc:1.28 }]) {
+      const zx = ((t * za.spd + za.off) % (w + 48)) - 24, isT = za.type === 'tank', idx = angleToIdx(0), pose = Math.sin(t * (isT ? 4 : 7) + za.off) >= 0 ? 1 : 2, rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20;
+      ctx.drawImage((isT ? SPR.lower.tank : SPR.lower.zombie)[idx][pose], Math.round(zx - rawSz * 0.5 * za.sc), Math.round(za.y - baseOff * za.sc), Math.round(rawSz * za.sc), Math.round(rawSz * za.sc));
+      ctx.drawImage(SPR.upper[za.type].normal[idx], Math.round(zx - rawSz * 0.5 * za.sc), Math.round(za.y - baseOff * za.sc), Math.round(rawSz * za.sc), Math.round(rawSz * za.sc));
     }
     for (const bx of [180, 216]) { ctx.fillStyle = '#4a525e'; ctx.fillRect(bx, 152, 32, 7); ctx.fillStyle = '#737d8c'; ctx.fillRect(bx + 2, 148, 28, 4); ctx.fillStyle = '#f29b29'; ctx.fillRect(bx + 4, 150, 5, 2); ctx.fillRect(bx + 14, 150, 5, 2); }
 
-    const sx = 266, sy = 166, sweep = Math.PI + Math.sin(t * 0.9) * 0.24;
-    ctx.save(); ctx.translate(sx, sy); ctx.scale(1.85, 1.85);
-    ctx.save(); ctx.translate(-5, -13); ctx.rotate(sweep - Math.PI);
-    const fb = ctx.createLinearGradient(0, 0, -110, 0); fb.addColorStop(0, 'rgba(205,242,255,0.34)'); fb.addColorStop(1, 'rgba(180,230,255,0)');
-    ctx.fillStyle = fb; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-112, -32); ctx.lineTo(-112, 24); ctx.closePath(); ctx.fill(); ctx.restore();
-    drawSurvivorSprite(ctx, DS.ui.selectedClass || 'assault', 0, 0, sweep, sweep, 0, false, Math.round(Math.sin(t * 3.5) * 0.4), 0, 0, 1, 1);
+    const sx = 266, sy = 158, sweep = Math.PI + Math.sin(t * 0.9) * 0.24, sIdx = angleToIdx(sweep);
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(2.2, 2.2);
+    ctx.save(); ctx.translate(-4, -9); ctx.rotate(sweep - Math.PI);
+    const fb = ctx.createLinearGradient(0, 0, -96, 0); fb.addColorStop(0, 'rgba(205,242,255,0.34)'); fb.addColorStop(1, 'rgba(180,230,255,0)');
+    ctx.fillStyle = fb; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-98, -28); ctx.lineTo(-98, 22); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.drawImage(SPR.lower.soldier[sIdx][0], -14, -20); ctx.drawImage((SPR.upper[DS.ui.selectedClass || 'assault'] || SPR.upper.assault).default[sIdx], -14, -20 + Math.round(Math.sin(t * 3.5) * 0.5));
     ctx.restore();
 
     for (let i = 0; i < 30; i++) { const ax = ((i * 53 - t * (10 + (i % 5) * 3)) % w + w) % w, ay = ((i * 29 + t * (5 + (i % 4) * 2)) % h), isE = i % 4 === 0; ctx.fillStyle = isE ? `rgba(255,${120 + (i % 60)},40,0.72)` : 'rgba(200,215,230,0.34)'; ctx.fillRect(Math.round(ax), Math.round(ay), isE ? 2 : 1, 1); }
