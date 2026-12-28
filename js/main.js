@@ -16,16 +16,8 @@
   const radarCtx = radarCanvas.getContext('2d');
 
   // Compatibility stub preserving DS.Sprites API contract with zero external PNG loading
-  DS.Sprites = {
-    imgs: Object.create(null),
-    paths: Object.create(null),
-    map: Object.create(null),
-    get: () => null,
-    isSheet: () => false,
-    isReady: () => false
-  };
+  DS.Sprites = { imgs:Object.create(null), paths:Object.create(null), map:Object.create(null), get:() => null, isSheet:() => false, isReady:() => false };
 
-  // Visual animation state maps (kept purely client-side inside main.js)
   const animTrack = new Map();
   const seenMechs = new Map();
   const mechSummons = [];
@@ -108,8 +100,7 @@
   }
 
   function updateVisualFXLists(dt) {
-    const S = DS.state;
-    const activeMechIds = new Set();
+    const S = DS.state, activeMechIds = new Set();
 
     for (const t of S.turrets) {
       if (t.kind !== 'mech') continue;
@@ -132,21 +123,18 @@
       const spd = Math.hypot(vx, vy);
 
       if (spd > 3 || dStep > 0.04) {
-        const moveVecAngle = Math.atan2(spd > 3 ? vy : dy, spd > 3 ? vx : dx);
-        const fwdDot = Math.cos(tr.visualAngle) * Math.cos(moveVecAngle) + Math.sin(tr.visualAngle) * Math.sin(moveVecAngle);
+        const mvA = Math.atan2(spd > 3 ? vy : dy, spd > 3 ? vx : dx);
+        const fwdDot = Math.cos(tr.visualAngle) * Math.cos(mvA) + Math.sin(tr.visualAngle) * Math.sin(mvA);
         const backpedaling = fwdDot < -0.25;
-        const targetLegAngle = backpedaling ? (moveVecAngle + Math.PI) : moveVecAngle;
-        tr.moveAngle += wrapAngleDiff(tr.moveAngle, targetLegAngle) * Math.min(1, dt * 9.5);
-
-        const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.24;
+        tr.moveAngle += wrapAngleDiff(tr.moveAngle, backpedaling ? (mvA + Math.PI) : mvA) * Math.min(1, dt * 9.5);
+        const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.22;
         tr.walkPhase += backpedaling ? -stepDelta : stepDelta;
 
         const stepIdx = Math.floor(tr.walkPhase / Math.PI);
         if (stepIdx !== tr.lastStepIdx) {
           tr.lastStepIdx = stepIdx;
           const side = (stepIdx % 2 === 0) ? -1 : 1;
-          const px = -Math.sin(tr.moveAngle) * 6.5 * side, py = Math.cos(tr.moveAngle) * 6.5 * side;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x + px, t.y + py, t.z, '#95a0af', 3, 24);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x - Math.sin(tr.moveAngle) * 7.5 * side, t.y + Math.cos(tr.moveAngle) * 7.5 * side, t.z, '#95a0af', 3, 25);
         }
       } else {
         tr.moveAngle += wrapAngleDiff(tr.moveAngle, tr.visualAngle) * Math.min(1, dt * 2.2);
@@ -157,8 +145,7 @@
       }
 
       const curRL = t.recoilL || 0, curRR = t.recoilR || 0;
-      let firedLeft = curRL > tr.prevRecoilL + 0.45;
-      let firedRight = curRR > tr.prevRecoilR + 0.45;
+      let firedLeft = curRL > tr.prevRecoilL + 0.45, firedRight = curRR > tr.prevRecoilR + 0.45;
       if (!firedLeft && !firedRight && (t.fireTimer || 0) > tr.prevFireTimer + 0.04) {
         tr.fireAlt = 1 - tr.fireAlt;
         if (tr.fireAlt === 0) firedLeft = true; else firedRight = true;
@@ -167,22 +154,20 @@
       const spawnMechCasing = sideSign => {
         if (S.time - tr.lastCasing < 0.08 || DS.fx.casings.length >= 54 || DS.settings.gfxMode === 'phone') return;
         tr.lastCasing = S.time;
-        const perpX = -Math.sin(tr.visualAngle), perpY = Math.cos(tr.visualAngle);
         const ejAng = tr.visualAngle + sideSign * Math.PI * 0.56;
         DS.fx.casings.push({
-          x: t.x + perpX * (13 * sideSign), y: t.y + perpY * (13 * sideSign), z: t.z + 18,
+          x: t.x - Math.sin(tr.visualAngle) * (15 * sideSign), y: t.y + Math.cos(tr.visualAngle) * (15 * sideSign), z: t.z + 24,
           floorZ: t.floor * C.FLOOR_HEIGHT,
-          vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 42,
-          rot: 0, vrot: 18, color: '#ffd447', kind: 'brass', life: 1.25
+          vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 44,
+          rot: 0, vrot: 18, color: '#f1c40f', kind: 'brass', life: 1.25
         });
       };
 
-      if (firedLeft) { tr.armRecoilL = 3.8; tr.flashL = 0.075; spawnMechCasing(-1); }
-      if (firedRight) { tr.armRecoilR = 3.8; tr.flashR = 0.075; spawnMechCasing(1); }
-      tr.armRecoilL = Math.max(curRL * 0.85, Math.max(0, tr.armRecoilL - dt * 22));
-      tr.armRecoilR = Math.max(curRR * 0.85, Math.max(0, tr.armRecoilR - dt * 22));
-      tr.flashL = Math.max(0, tr.flashL - dt);
-      tr.flashR = Math.max(0, tr.flashR - dt);
+      if (firedLeft) { tr.armRecoilL = 4.2; tr.flashL = 0.075; spawnMechCasing(-1); }
+      if (firedRight) { tr.armRecoilR = 4.2; tr.flashR = 0.075; spawnMechCasing(1); }
+      tr.armRecoilL = Math.max(curRL * 0.9, Math.max(0, tr.armRecoilL - dt * 24));
+      tr.armRecoilR = Math.max(curRR * 0.9, Math.max(0, tr.armRecoilR - dt * 24));
+      tr.flashL = Math.max(0, tr.flashL - dt); tr.flashR = Math.max(0, tr.flashR - dt);
       tr.prevRecoilL = curRL; tr.prevRecoilR = curRR; tr.prevFireTimer = t.fireTimer || 0;
 
       if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.65;
@@ -196,8 +181,7 @@
 
     for (const [id, info] of seenMechs.entries()) {
       if (!activeMechIds.has(id)) {
-        seenMechs.delete(id);
-        animTrack.delete('mech_' + id);
+        seenMechs.delete(id); animTrack.delete('mech_' + id);
         DS.fx.shake = Math.max(DS.fx.shake, 5.2);
         if (DS.audio) DS.audio.play('explosion', false);
         if (DS.sim && DS.sim.handleFx) DS.sim.handleFx({ k:'explosion', x:info.x, y:info.y, z:info.z + 8, f:info.floor, maxR:76, shk:5.0 });
@@ -205,14 +189,10 @@
       }
     }
 
-    for (let i = mechSummons.length - 1; i >= 0; i--) {
-      mechSummons[i].timer -= dt;
-      if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1);
-    }
+    for (let i = mechSummons.length - 1; i >= 0; i--) { mechSummons[i].timer -= dt; if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1); }
 
     for (let i = mechWrecks.length - 1; i >= 0; i--) {
-      const wr = mechWrecks[i];
-      wr.timer -= dt; wr.nextSmoke -= dt;
+      const wr = mechWrecks[i]; wr.timer -= dt; wr.nextSmoke -= dt;
       if (wr.nextSmoke <= 0) {
         wr.nextSmoke = 0.13;
         if (DS.fx.smokeTrails.length < 100) {
@@ -226,7 +206,7 @@
         wr.nextBurst -= dt;
         if (wr.nextBurst <= 0) {
           wr.nextBurst = 0.36;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9838' : '#38d2ff', 8, 50);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9900' : '#38d2ff', 8, 50);
           if (DS.audio) DS.audio.play('Bang 2', false);
         }
       }
@@ -244,18 +224,18 @@
       ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 22), 0, 44, Math.round(iy + 4));
     }
     for (let k = 0; k < 5; k++) {
-      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 34 + 7;
-      const ox = ix + Math.cos(a) * rad, oy = iy - 18 + Math.sin(a) * rad * 0.65;
-      const tx = ix + (Math.random() - 0.5) * 16, ty = iy - 10 - Math.random() * 20;
-      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#ffd447'; ctx.lineWidth = 1.5;
+      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 36 + 8;
+      const ox = ix + Math.cos(a) * rad, oy = iy - 22 + Math.sin(a) * rad * 0.65;
+      const tx = ix + (Math.random() - 0.5) * 16, ty = iy - 12 - Math.random() * 24;
+      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#f1c40f'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo((ox + tx) * 0.5 + (Math.random() - 0.5) * 8, (oy + ty) * 0.5 + (Math.random() - 0.5) * 8); ctx.lineTo(tx, ty); ctx.stroke();
     }
-    const rr = 10 + fr * 48;
-    ctx.strokeStyle = `rgba(255,212,71,${(1 - fr) * 0.9})`; ctx.lineWidth = 1.5;
+    const rr = 10 + fr * 50;
+    ctx.strokeStyle = `rgba(241,196,15,${(1 - fr) * 0.9})`; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER (36 cached angles, 1:1 pixel density) =====
+  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER (Players/Zombies/Bosses/Props UNTOUCHED) =====
   const SPR = {
     lower:{ soldier:[], zombie:[], tank:[], boss:[] },
     upper:{
@@ -271,9 +251,9 @@
       boss_goliath:{ normal:[], flash:[] }, boss_archon:{ normal:[], flash:[] }
     },
     mech:{
-      leg:[], legFlash:[], pelvis:[], pelvisFlash:[], torso:[], torsoFlash:[],
-      armL:[], armLFlash:[], armR:[], armRFlash:[],
-      siloClosed:[], siloClosedFlash:[], siloOpen:[], siloOpenFlash:[], wreck:[]
+      leg:[], legFlash:[], pelvis:[], pelvisFlash:[],
+      upperClosed:[], upperClosedFlash:[], upperOpen:[], upperOpenFlash:[],
+      gatling:null, gatlingFlash:null, wreck:null
     },
     turretBase:null, turretHead:[], turretMk2Head:[],
     medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
@@ -294,13 +274,28 @@
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
     E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
     MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255],
-    M0:[27,34,44], M1:[42,52,66], M2:[59,71,86], M3:[100,118,140], M4:[142,161,184],
-    MV:[255,170,34], MH:[255,240,153], MR:[224,56,56], MC:[56,210,255], MB:[217,164,56], MK:[13,16,23]
+    // Titan Siege Mech Reference Image Palette (Slate-Steel + Hazard Yellow/Black + Amber T-Visor + Red Pods)
+    MS0:[43,53,66],    // #2b3542 shadow steel
+    MS1:[74,88,104],   // #4a5868 dark slate steel
+    MS2:[108,126,147], // #6c7e93 mid slate steel
+    MS3:[149,168,189], // #95a8bd light slate steel
+    MS4:[184,203,224], // #b8cbe0 crisp bevel highlight
+    MDK:[28,40,51],    // #1c2833 hazard black / recess seam
+    MHY:[241,196,15],  // #f1c40f tactical hazard yellow
+    MVO:[255,153,0],   // #ff9900 amber T-visor outer
+    MVH:[255,224,102], // #ffe066 amber T-visor bright core
+    MR0:[168,42,36],   // #a82a24 deep red pod shade
+    MR1:[201,56,50],   // #c93832 mid red pod armor
+    MR2:[232,76,68],   // #e84c44 bright red pod bevel
+    MRW:[255,59,48],   // #ff3b30 glowing red missile warhead
+    MRP:[255,159,154], // #ff9f9a warhead specular tip
+    MBC:[56,210,255],  // #38d2ff reactor vent cyan
+    MBD:[217,164,56]   // #d9a438 brass ammo feed
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
   function stackSprite(layers, ang, opts = {}) {
-    const sz = opts.canvasSize || 28, zs = opts.zStart || 0, sh = 0.6, sub = 2, wf = !!opts.whiteFlash;
+    const sz = opts.canvasSize || 28, zs = opts.zStart || 0, sh = opts.sliceH || 0.6, sub = opts.subSteps || 2, wf = !!opts.whiteFlash;
     const c = document.createElement('canvas'); c.width = sz; c.height = sz;
     const c2 = c.getContext('2d'), img = c2.createImageData(sz, sz), data = img.data;
     const cos = Math.cos(ang), sin = Math.sin(ang), cx = sz * 0.5, by = opts.baseY !== undefined ? opts.baseY : sz * 0.72;
@@ -308,11 +303,16 @@
     const ol = opts.outline || [16, 19, 26, 225], noShade = opts.unshadedKeys || null;
     for (let li = 0; li < layers.length; li++) {
       const L = layers[li], hw = L.w * 0.5, hh = L.h * 0.5;
+      const rMax = opts.tightBounds ? Math.ceil(Math.hypot(L.w, L.h) * 0.5) + 1 : sz;
+      const x0 = Math.max(0, Math.floor(cx - rMax)), x1 = Math.min(sz, Math.ceil(cx + rMax));
+      const rY = opts.tightBounds ? Math.ceil(rMax * 0.72) + 1 : sz;
       for (let s = 0; s < sub; s++) {
-        const si = li * sub + s, zOff = (zs + si) * sh, shade = 0.78 + ((zs + si) / Math.max(1, norm)) * 0.30;
-        for (let py = 0; py < sz; py++) {
+        const si = li * sub + s, zOff = (zs + si) * sh, shade = opts.flatShade ? (0.86 + ((zs + si) / Math.max(1, norm)) * 0.22) : (0.78 + ((zs + si) / Math.max(1, norm)) * 0.30);
+        const y0 = opts.tightBounds ? Math.max(0, Math.floor(by - zOff - rY)) : 0;
+        const y1 = opts.tightBounds ? Math.min(sz, Math.ceil(by - zOff + rY)) : sz;
+        for (let py = y0; py < y1; py++) {
           const dy = (py - (by - zOff)) / 0.72;
-          for (let px = 0; px < sz; px++) {
+          for (let px = x0; px < x1; px++) {
             const dx = px - cx, ix = Math.floor(dx * cos + dy * sin + hw), iy = Math.floor(-dx * sin + dy * cos + hh);
             if (ix < 0 || ix >= L.w || iy < 0 || iy >= L.h) continue;
             const pk = L.grid[iy][ix]; if (!pk) continue; const rgb = PAL[pk]; if (!rgb) continue;
@@ -333,6 +333,246 @@
       }
     }
     c2.putImageData(img, 0, 0); return c;
+  }
+
+  // Programmatic voxel canvas helper for razor-sharp 2.5D Z-stacked Titan Siege Mech layers
+  function mkVox(w, h) {
+    const g = Array.from({ length:h }, () => new Array(w).fill(null));
+    const cx = (w - 1) * 0.5, cy = (h - 1) * 0.5;
+    const set = (x, y, c) => { const ix = Math.round(cx + x), iy = Math.round(cy + y); if (ix >= 0 && ix < w && iy >= 0 && iy < h) g[iy][ix] = c; };
+    const box = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c); };
+    return { w, h, grid:g, set, box };
+  }
+
+  // Crisp 1:1 pixel string-grid baker for the 15px rotary gatling cannon & collapsed Mech wreck
+  function bakeGrid(rows, pm, ol = '#0f131a') {
+    const h = rows.length, w = Math.max(...rows.map(r => r.length));
+    const c = document.createElement('canvas'); c.width = w + 2; c.height = h + 2;
+    const c2 = c.getContext('2d'); c2.imageSmoothingEnabled = false;
+    const solid = Array.from({ length:h }, (_, y) => Uint8Array.from({ length:w }, (_, x) => (rows[y][x] && rows[y][x] !== '.' && pm[rows[y][x]]) ? 1 : 0));
+    if (ol) {
+      c2.fillStyle = ol;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (solid[y][x]) {
+        if (!x || !solid[y][x-1]) c2.fillRect(x, y+1, 1, 1);
+        if (x===w-1 || !solid[y][x+1]) c2.fillRect(x+2, y+1, 1, 1);
+        if (!y || !solid[y-1][x]) c2.fillRect(x+1, y, 1, 1);
+        if (y===h-1 || !solid[y+1][x]) c2.fillRect(x+1, y+2, 1, 1);
+      }
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (solid[y][x]) { c2.fillStyle = pm[rows[y][x]]; c2.fillRect(x+1, y+1, 1, 1); }
+    return c;
+  }
+
+  function buildMechCaches() {
+    // Forward is +X, Left/Right shoulders are -Y/+Y. Exact #0f131a 1px crisp dark outline.
+    const mechOl = [15, 19, 26, 255];
+    const mechUnshaded = new Set(['MHY', 'MVO', 'MVH', 'MRW', 'MRP', 'MBC', 'MDK']);
+
+    // 1. Tall Upright Hydraulic Walker Leg (z = 0..19 -> ~19px tall, wide 3-toed boot!)
+    const legLayers = [];
+    for (let z = 0; z < 19; z++) {
+      const v = mkVox(12, 10);
+      if (z <= 1) {
+        // Wide 3-toed steel boot pointing +X with distinct heel & separated toes
+        v.box(-3, -2, -1, 2, 'MS0');
+        v.box(-1, -3, 1, 3, 'MS1');
+        v.box(2, -3, 4, -2, z === 0 ? 'MS2' : 'MS1'); // left toe
+        v.box(2, -1, 5, 1,  z === 0 ? 'MS3' : 'MS2'); // longer center toe
+        v.box(2, 2, 4, 3,   z === 0 ? 'MS2' : 'MS1'); // right toe
+        v.set(4, -2, 'MS3'); v.set(5, 0, 'MS4'); v.set(4, 2, 'MS3');
+      } else if (z <= 3) {
+        // Boot instep slope
+        v.box(-2, -2, 2, 2, 'MS1');
+        v.box(2, -1, 3, 1, 'MS2');
+        v.set(3, 0, 'MS3');
+      } else if (z <= 9) {
+        // Heavy vertical slate-steel shin armor + rear piston
+        v.box(-2, -2, 2, 2, 'MS1');
+        v.box(1, -2, 2, 2, 'MS2');
+        v.box(2, -1, 2, 1, z % 2 === 0 ? 'MS3' : 'MS4');
+        v.box(-3, -1, -3, 1, 'MDK');
+        v.set(-3, 0, 'MS0');
+      } else if (z <= 12) {
+        // Raised angular knee guard shield
+        v.box(-2, -2, 2, 2, 'MS1');
+        v.box(2, -2, 3, 2, 'MS2');
+        v.box(3, -1, 3, 1, 'MS4');
+        v.set(-2, -2, 'MDK'); v.set(-2, 2, 'MDK');
+      } else {
+        // Tall upright armored thigh + upper bevel
+        v.box(-2, -2, 2, 2, z >= 17 ? 'MS2' : 'MS1');
+        v.box(1, -2, 2, 2, 'MS2');
+        v.box(2, -1, 2, 1, 'MS3');
+        v.box(-3, -1, -3, 1, 'MDK');
+      }
+      legLayers.push(v);
+    }
+
+    // 2. Narrow Pelvis & Protruding Cylindrical Hip Joints (z = 16..22)
+    const pelvisLayers = [];
+    for (let z = 16; z < 23; z++) {
+      const v = mkVox(12, 20);
+      if (z <= 19) {
+        v.box(-2, -8, 2, 8, 'MDK');
+        v.box(-1, -7, 1, 7, 'MS0');
+        v.box(-1, -9, 1, -8, 'MS2'); v.box(-1, 8, 1, 9, 'MS2');
+        v.set(0, -9, 'MS3'); v.set(0, 9, 'MS3');
+      }
+      v.box(-3, -4, 3, 4, z >= 21 ? 'MS2' : 'MS1');
+      v.box(3, -3, 4, 3, 'MS2');
+      v.box(4, -2, 4, 2, z >= 20 ? 'MS3' : 'MS2');
+      v.set(-3, 0, 'MS0');
+      pelvisLayers.push(v);
+    }
+
+    // 3. Broad V-Tapered Torso + Hazard-Striped Square Pauldrons + Separated Boxy Head w/ Wide Amber T-Visor + Twin Separated Red Dorsal Pods
+    const mkUpperLayers = siloOpen => {
+      const arr = [];
+      for (let z = 22; z <= 50; z++) {
+        const v = mkVox(16, 36);
+        // Waist core (z=22..24)
+        if (z <= 24) {
+          v.box(-3, -5, 3, 5, 'MDK');
+          v.box(-2, -4, 2, 4, 'MS0');
+          v.box(2, -3, 3, 3, 'MS1');
+        }
+        // V-Tapered Broad Armored Chest (z=25..34)
+        if (z >= 25 && z <= 34) {
+          const halfW = Math.min(10, 5 + Math.floor((z - 25) * 0.65));
+          v.box(-5, -halfW, 5, halfW, z >= 32 ? 'MS2' : 'MS1');
+          v.box(4, -halfW + 1, 6, halfW - 1, z >= 31 ? 'MS3' : 'MS2');
+          v.box(6, -Math.max(2, halfW - 3), 6, Math.max(2, halfW - 3), 'MS4');
+          // Center chest dark seam
+          if (z >= 26 && z <= 33) v.set(6, 0, 'MDK');
+          // Rear thruster vents glowing warm amber/cyan
+          v.box(-6, -4, -6, 4, 'MS0');
+          if (z >= 28 && z <= 32) {
+            v.box(-6, -4, -6, -2, z === 30 ? 'MVH' : 'MVO');
+            v.box(-6, 2, -6, 4, z === 30 ? 'MVH' : 'MVO');
+          }
+          // Upper front reactor slits
+          if (z === 28 || z === 29) { v.set(6, -3, 'MBC'); v.set(6, 3, 'MBC'); }
+        }
+        // Wide Boxy Hazard-Striped Square Shoulder Pauldrons (z=29..39)
+        if (z >= 29 && z <= 39) {
+          for (const side of [-1, 1]) {
+            const y0 = side < 0 ? -17 : 10, y1 = side < 0 ? -10 : 17;
+            v.box(-5, y0, 5, y1, z >= 37 ? 'MS2' : 'MS1');
+            // Beveled top rim on pauldrons
+            if (z >= 38) v.box(-4, Math.min(y0, y1) + 1, 4, Math.max(y0, y1) - 1, 'MS3');
+            if (z === 39) v.box(-3, Math.min(y0, y1) + 2, 3, Math.max(y0, y1) - 2, 'MS4');
+            // Crisp diagonal yellow-and-black tactical hazard stripes on front (+X) & outer side (±Y)
+            if (z >= 30 && z <= 37) {
+              for (let yy = y0 + 1; yy <= y1 - 1; yy++) {
+                v.set(5, yy, ((z + Math.abs(yy)) % 4 < 2) ? 'MHY' : 'MDK');
+              }
+              const oy = side < 0 ? -17 : 17;
+              for (let xx = -3; xx <= 3; xx++) {
+                v.set(xx, oy, ((z + xx + 8) % 4 < 2) ? 'MHY' : 'MDK');
+              }
+            }
+          }
+        }
+        // Dark Recessed Neck Collar Seam (z=35..36)
+        if (z === 35 || z === 36) {
+          v.box(-3, -4, 3, 4, 'MDK');
+          v.box(-2, -3, 2, 3, 'MS0');
+        }
+        // Distinct Boxy Armored Cockpit Head & Wide Glowing Amber-Orange T-Visor (z=37..43)
+        if (z >= 37 && z <= 43) {
+          v.box(-4, -4, 4, 4, z >= 42 ? 'MS3' : 'MS2');
+          v.box(4, -3, 5, 3, 'MS1');
+          if (z === 43) v.box(-3, -3, 3, 3, 'MS4');
+          // Recessed dark faceplate
+          if (z >= 38 && z <= 42) v.box(5, -3, 5, 3, 'MDK');
+          // Wide glowing amber-orange T-visor!
+          if (z >= 38 && z <= 40) { v.set(5, 0, z === 39 ? 'MVH' : 'MVO'); }
+          if (z === 41 || z === 42) {
+            v.box(5, -3, 5, 3, 'MVO');
+            v.box(5, -2, 5, 2, 'MVH');
+          }
+        }
+        // Twin Separated Red Dorsal Missile Pods (z=40..49, open gap framing head!)
+        if (z >= 40 && z <= (siloOpen ? 50 : 48)) {
+          for (const side of [-1, 1]) {
+            const y0 = side < 0 ? -14 : 7, y1 = side < 0 ? -7 : 14;
+            if (z <= 47) {
+              v.box(-4, y0, 4, y1, z >= 46 ? 'MR2' : z >= 43 ? 'MR1' : 'MR0');
+              v.box(-5, y0 + 1, -4, y1 - 1, 'MS1'); // steel mount bracket
+              // Dark recessed launch cell front bay
+              if (z >= 42 && z <= 46) v.box(4, y0 + 1, 4, y1 - 1, 'MDK');
+              // 2x3 bright red missile warheads peeking out
+              if (z === 43 || z === 45) {
+                for (const wy of [y0 + 1, y0 + 3, y0 + 5]) {
+                  v.set(4, wy, siloOpen ? 'MVH' : 'MRW');
+                  if (siloOpen) v.set(5, wy, 'MRW');
+                }
+              }
+            } else {
+              // Popped-up open hatch lid on Wasp / Close-Defense launch
+              if (siloOpen) v.box(-4, y0, 0, y1, 'MR2');
+              else v.box(-3, y0 + 1, 3, y1 - 1, 'MR2');
+            }
+          }
+        }
+        arr.push(v);
+      }
+      return arr;
+    };
+
+    const upperClosed = mkUpperLayers(false);
+    const upperOpen = mkUpperLayers(true);
+
+    // 4. Crisp 15px Protruding Multi-Barrel Rotary Gatling Cannon w/ Perforated Cooling Shroud
+    const gatPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', '4':'#b8cbe0', 'k':'#0f131a', 'b':'#d9a438' };
+    const gatGrid = [
+      '.12232..................',
+      '01bb231.223322.23k3k3k3.',
+      '01bb22k3344333k3k3k3k3k.',
+      '012332k2233222.23k3k3k3.',
+      '01bb22k3344333k3k3k3k3k.',
+      '01bb231.223322.23k3k3k3.',
+      '.12232..................'
+    ];
+    const gatCv = bakeGrid(gatGrid, gatPM);
+    const gatFlash = document.createElement('canvas'); gatFlash.width = gatCv.width; gatFlash.height = gatCv.height;
+    const gfc = gatFlash.getContext('2d'); gfc.imageSmoothingEnabled = false;
+    gfc.drawImage(gatCv, 0, 0); gfc.globalCompositeOperation = 'source-in'; gfc.fillStyle = '#fff8eb'; gfc.fillRect(0, 0, gatFlash.width, gatFlash.height);
+
+    // 5. Collapsed Smoking Mech Wreck (matching hazard stripes, amber visor & red missile pod!)
+    const wPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', 'k':'#1c2833', 'y':'#f1c40f', 'o':'#ff9900', 'e':'#ffe066', 'r':'#c93832', 'w':'#ff3b30' };
+    SPR.mech.wreck = bakeGrid([
+      '.............011223310..............',
+      '............012kkoeek10.............',
+      '.....yyyy..012kkoeee210...01rr20....',
+      '....ykyk10.0122kkwwk210..01rwrr20...',
+      '...01223210.0112kkkk110..01rwwr10...',
+      '..012332210..012233210...001rr100...',
+      '.012kk22110..01ykykyk0..0kk23k2k2k..',
+      '.0122332110.01222kk210.01kk23k2k2k..',
+      '..00112200..012233210...001221000...',
+      '0122210.....01122210...01223210.....',
+      '0123210.012210.000....01233210......',
+      '012k10..0123210......012kk210.......',
+      '.0110...012210.......0112210........',
+      '..00.....0000.........00000.........'
+    ], wPM);
+
+    SPR.mech.gatling = gatCv;
+    SPR.mech.gatlingFlash = gatFlash;
+
+    const baseOpts = { outline:mechOl, unshadedKeys:mechUnshaded, sliceH:0.5, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:100 };
+    for (let i = 0; i < C.ANGLE_STEPS; i++) {
+      const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
+      SPR.mech.leg.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:28, zStart:0, baseY:24 }));
+      SPR.mech.legFlash.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:28, zStart:0, baseY:24, whiteFlash:true }));
+      SPR.mech.pelvis.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:34, zStart:32, baseY:32 }));
+      SPR.mech.pelvisFlash.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:34, zStart:32, baseY:32, whiteFlash:true }));
+      SPR.mech.upperClosed.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59 }));
+      SPR.mech.upperClosedFlash.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59, whiteFlash:true }));
+      SPR.mech.upperOpen.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59 }));
+      SPR.mech.upperOpenFlash.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59, whiteFlash:true }));
+    }
   }
 
   function buildCaches() {
@@ -390,79 +630,6 @@
       boss_goliath: mkB('H1','H2','H3','V','TE'), boss_archon: mkB('P1','P2','P3','Y','TE')
     };
 
-    // ===== TITAN SIEGE MECH: ARTICULATED 4-PART 1:1 PIXEL-ART VOXEL LAYERS =====
-    const mechMap = { '0':'M0', '1':'M1', '2':'M2', '3':'M3', '4':'M4', 'V':'MV', 'H':'MH', 'R':'MR', 'C':'MC', 'B':'MB', 'K':'MK' };
-    const mechUnshaded = new Set(['MV', 'MH', 'MR', 'MC']);
-    const mechOutline = [13, 16, 23, 255];
-
-    const mLegL = bv([
-      ['..........','.....1234.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....1234.','..........'],
-      ['..........','.....0123.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....0123.','..........'],
-      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
-      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
-      ['..........','..........','...01122..','..012334..','..012344..','..012334..','...01122..','..........','..........'],
-      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
-      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
-      ['..........','....011...','...01223..','...01233..','...01233..','...01223..','....011...','..........','..........']
-    ], mechMap);
-
-    const mPelvisL = bv([
-      ['..............','....01110.....','....12231.....','....01220.....','....01110.....','...0122321....','..012334321...','..012334321...','..012334321...','..012334321...','...0122321....','....01110.....','....01220.....','....12231.....','....01110.....','..............'],
-      ['..............','.....0110.....','....01231.....','....01221.....','...0122321....','..012334321...','..012344432...','..012344432...','..012344432...','..012344432...','..012334321...','...0122321....','....01221.....','....01231.....','.....0110.....','..............'],
-      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............'],
-      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............']
-    ], mechMap);
-
-    const mTorsoL = bv([
-      ['........................','........................','........................','.....001111100..........','....01122222110.........','....01222332210.........','...0122333332210........','...C1223344332210.......','...C1223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...C1223344332210.......','...C1223344332210.......','...0122333332210........','....01222332210.........','....01122222110.........','.....001111100..........','........................','........................','........................'],
-      ['........................','........................','....0011111100..........','...011222222110.........','...012223332210.........','..01223334332210........','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..01223334332210........','...012223332210.........','...011222222110.........','....0011111100..........','........................','........................'],
-      ['........................','...00112221100..........','..0112233322110.........','..01223344332210........','..012233444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..012233344332233210....','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..012233344332233210....','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012233444332210.......','..01223344332210........','..0112233322110.........','...00112221100..........','........................'],
-      ['........................','...00112221100..........','..0112233322110.........','..01223444433210........','..012234444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..0122333443322343210...','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..0122333443322343210...','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012234444332210.......','..01223444433210........','..0112233322110.........','...00112221100..........','........................'],
-      ['........................','....011222110...........','...01223332210..........','...012334433210.........','...0123344332210........','...0122333332210........','...01223333322210.......','...012233443322210......','...0122334433323210.....','...012233443333KVV0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVV0.....','...0122334433323210.....','...012233443322210......','...01223333322210.......','...0122333332210........','...0123344332210........','...012334433210.........','...01223332210..........','....011222110...........','........................'],
-      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
-      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
-      ['........................','........................','.....01122110...........','.....012332210..........','.....0123332210.........','.....0122332210.........','.....01223332210........','.....012233332210.......','.....0122334332232......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334332232......','.....012233332210.......','.....01223332210........','.....0122332210.........','.....0123332210.........','.....012332210..........','.....01122110...........','........................','........................'],
-      ['........................','........................','........................','.....011222110..........','.....0123332210.........','.....01223332210........','.....012233332210.......','.....0122344332210......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344332210......','.....012233332210.......','.....01223332210........','.....0123332210.........','.....011222110..........','........................','........................','........................'],
-      ['........................','........................','........................','........................','......01122210..........','......012333210.........','......0123443210........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123443210........','......012333210.........','......01122210..........','........................','........................','........................','........................','........................'],
-      ['........................','........................','........................','........................','........................','.......0112210..........','.......01233210.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01233210.........','.......0112210..........','........................','........................','........................','........................','........................','........................']
-    ], mechMap);
-
-    const mkMechArm = isRight => {
-      const topF = isRight ? '.BBBB...............' : '....................';
-      const botF = isRight ? '....................' : '.BBBB...............';
-      const topS = isRight ? '.123322V1...........' : '....................';
-      const botS = isRight ? '....................' : '.123322V1...........';
-      return bv([
-        [topF, '.0112221............', '..1233432.222222332.', '..0122222.000000000.', '..1233432.333333443.', '..1233432.333333443.', '..0122222.000000000.', '..1233432.222222332.', '.0112221............', botF],
-        [topF, '.01223321...........', '..12344432333333443.', '..01223222000000000.', '..12344432444444444.', '..12344432444444444.', '..01223222000000000.', '..12344432333333443.', '.01223321...........', botF],
-        [topS, '.012344321..........', '..12344442333333443.', '..01223322000000300.', '..12344442444444444.', '..12344442444444444.', '..01223322000000300.', '..12344442333333443.', '.012344321..........', botS],
-        ['....................', '.012344321..........', '..12334432222222332.', '..01223222000000000.', '..12334432333333443.', '..12334432333333443.', '..01223222000000000.', '..12334432222222332.', '.012344321..........', '....................'],
-        ['....................', '..0123321...........', '...123332.111111221.', '...012221...........', '...123332.222222332.', '...123332.222222332.', '...012221...........', '...123332.111111221.', '..0123321...........', '....................']
-      ], mechMap);
-    };
-
-    const mSiloClosedL = bv([
-      ['..0122210.........','..1233321.........','..0122210.........','..................','..011222222110....','..122333333221....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122333333221....','..011222222110....','..................','..0122210.........','..1233321.........','..0122210.........'],
-      ['..01233210........','..12344321........','..01233210........','..................','..011223332210....','..122344443321....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122344443321....','..011223332210....','..................','..01233210........','..12344321........','..01233210........'],
-      ['...123321.........','...234432.........','...123321.........','..................','...1122333221.....','...2234444332.....','...2344VV4432.....','...2344VV4432.....','...2333333332.....','...1122222211.....','...1122222211.....','...2333333332.....','...2344VV4432.....','...2344VV4432.....','...2234444332.....','...1122333221.....','..................','...123321.........','...234432.........','...123321.........'],
-      ['..................','..................','..................','..................','....122333221.....','....233444332.....','....234444432.....','....234444432.....','....233333332.....','..................','..................','....233333332.....','....234444432.....','....234444432.....','....233444332.....','....122333221.....','..................','..................','..................','..................']
-    ], mechMap);
-
-    const mSiloOpenL = bv([
-      ['..01222210........','..123RR321........','..01222210........','..................','..011222222110....','..12KKKKKKK221....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..12KKKKKKK221....','..011222222110....','..................','..01222210........','..123RR321........','..01222210........'],
-      ['..01233210........','..123RH321........','..01233210........','..................','..011222222110....','..12KKKKKKK221....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..12KKKKKKK221....','..011222222110....','..................','..01233210........','..123RH321........','..01233210........'],
-      ['...123321.........','...234R32.........','...123321.........','...344444443......','...233444432......','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','...233444432......','...344444443......','...123321.........','...234R32.........','...123321.........'],
-      ['..................','..................','...344444443......','...234444432......','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','...234444432......','...344444443......','..................','..................']
-    ], mechMap);
-
-    const mWreckL = bv([
-      ['........................','.....001100.............','....011KK110............','......0110....11223322..','..0011100....012334321..','.01122210...0112222210..','0122KK210..0122KKK2210..','.0112210..011222K2210...','..00110...0122KK2210....','..........0122VV2210....','...01110..01222R2210....','..0123321..01222210.....','..01234321..011110......','...01223210.............','....0011100..0112210....','............01223321....','......0011..01122210....','.....012210..001110.....','.....012321.............','......0110..............','........................','........................'],
-      ['........................','........................','........................','......0110....01223321..','.....01100...012233210..','..0112210...0112KK2210..','.0122K210..0122KKK2210..','..011210..01122KK2210...','..........01222V2210....','..........0122VV2210....','..........0122KR2210....','...012210..01222210.....','...012321...011110......','....012210..............','............0112210.....','............0122321.....','............0112210.....','........................','........................','........................','........................','........................'],
-      ['........................','........................','........................','........................','.............01122210...','............012233210...','...........0122KKK221...','...........01122K2210...','...........01222V2210...','...........0122VH2210...','...........0122KR2210...','............01222210....','............0111110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
-      ['........................','........................','........................','........................','........................','.............0112210....','............0122K2210...','............0112KK210...','............01222210....','............0122V210....','............01222210....','.............011110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
-      ['........................','........................','........................','........................','........................','........................','.............0112210....','.............012K210....','.............0122210....','.............0122210....','..............01110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................']
-    ], mechMap);
-
     const tb = bv([['K........K','.K......K.','..K....K..','...KKKK...','...KKKK...','..K....K..','.K......K.','K........K'],['..........','..G....G..','..G....G..','...GGGG...','...GGGG...','..G....G..','..G....G..','..........'],['..........','..........','...KKKK...','...KLLK...','...KLLK...','...KKKK...','..........','..........']], { K:'K',G:'G',L:'L' });
     const th = bv([['............','............','...GGGGGG...','...GLLLLGGGG','...GLLLLGGGG','...GGGGGG...','............','............'],['............','............','...KKKKKK...','...KGGGGK...','...KGGEEK...','...KKKKKK...','............','............'],['............','............','....GGGG....','....GLLG....','....GEEG....','....GGGG....','............','............']], { K:'K',G:'G',L:'L',E:'E' });
     const thMk2 = bv([['............','..MMMMMMMM..','..MAAMMAAMGG','..MKKMMAAMGG','..MKKMMAAMGG','..MAAMMAAMGG','..MMMMMMMM..','............'],['............','..KKKKKKKK..','..KLLKKLLKGG','..KLGKKGLKGG','..KLGKKGLKGG','..KLLKKLLKGG','..KKKKKKKK..','............'],['............','...KKKKKK...','...KGGGGK...','...KGVVGK...','...KGVVGK...','...KGGGGK...','...KKKKKK...','............']], { K:'K', M:'MK1', A:'MK2', G:'MKG', L:'L', V:'V' });
@@ -474,8 +641,6 @@
     const brzL = bv([['..KKKKKK..','.KGGGGGGK.','KGGGGGGGGK','KGGGGGGGGK','.KGGGGGGK.','..KKKKKK..'],['..KKKKKK..','.KGGGGGGK.','KGGKKKKGGK','KGGKKKKGGK','.KGGGGGGK.','..KKKKKK..'],['...KKKK...','..KLLLLK..','.KLKKKKLK.','.KLKKKKLK.','..KLLLLK..','...KKKK...']], { K:'K',G:'G',L:'L' });
     const cndL = bv([['..KKKK..','.KGGGGK.','KGWWWWGK','.KGGGGK.','..KKKK..'],['........','..WWWW..','.WWWWWW.','..WWWW..','........'],['........','...WW...','..WWWW..','...WW...','........']], { K:'K',G:'G',W:'W' });
     const coinL = bv([['.GGGG.','GGGGGG','GGYYGG','GGGGGG','.GGGG.'],['.YYYY.','YYGGYY','YYWWYY','YYGGYY','.YYYY.']], { G:'GL',Y:'BY',W:'W' });
-
-    const mArmLDef = mkMechArm(false), mArmRDef = mkMechArm(true);
 
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
@@ -489,23 +654,6 @@
       for (const [bk, bl] of Object.entries(bossVariants)) { SPR.upper[bk].normal.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27})); SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true})); }
       SPR.turretHead.push(stackSprite(th,a,{canvasSize:24,zStart:6,totalNormSteps:14,baseY:17}));
       SPR.turretMk2Head.push(stackSprite(thMk2,a,{canvasSize:26,zStart:6,totalNormSteps:16,baseY:18}));
-
-      const mOpts = { outline:mechOutline, unshadedKeys:mechUnshaded, totalNormSteps:50 };
-      SPR.mech.leg.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20 }));
-      SPR.mech.legFlash.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20, whiteFlash:true }));
-      SPR.mech.pelvis.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25 }));
-      SPR.mech.pelvisFlash.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25, whiteFlash:true }));
-      SPR.mech.torso.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42 }));
-      SPR.mech.torsoFlash.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42, whiteFlash:true }));
-      SPR.mech.armL.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
-      SPR.mech.armLFlash.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
-      SPR.mech.armR.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
-      SPR.mech.armRFlash.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
-      SPR.mech.siloClosed.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
-      SPR.mech.siloClosedFlash.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
-      SPR.mech.siloOpen.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
-      SPR.mech.siloOpenFlash.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
-      SPR.mech.wreck.push(stackSprite(mWreckL, a, { ...mOpts, canvasSize:40, zStart:0, baseY:28, totalNormSteps:14 }));
     }
     SPR.turretBase = stackSprite(tb,0,{canvasSize:24,zStart:0,totalNormSteps:14,baseY:17});
     SPR.medStation = stackSprite(medL,0,{canvasSize:24,zStart:0,totalNormSteps:10,baseY:16});
@@ -516,12 +664,14 @@
     SPR.brazier = stackSprite(brzL,0,{canvasSize:20,zStart:0,totalNormSteps:8,baseY:14});
     SPR.candle = stackSprite(cndL,0,{canvasSize:14,zStart:0,totalNormSteps:6,baseY:10});
     SPR.coin = stackSprite(coinL,0,{canvasSize:12,zStart:0,totalNormSteps:4,baseY:8});
+
+    buildMechCaches();
   }
 
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // ===== ARTICULATED 4-PART 2.5D SPRITE-STACKED TITAN SIEGE MECH RENDERER =====
+  // ===== TALL HEROIC ~48-52px 2.5D Z-STACKED TITAN SIEGE MECH RENDERER =====
   function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
     c2.save();
     c2.imageSmoothingEnabled = false;
@@ -530,59 +680,64 @@
 
     const legIdx = angleToIdx(moveAngle), torsoIdx = angleToIdx(visualAngle);
     const legFwdX = Math.cos(moveAngle), legFwdY = Math.sin(moveAngle), legPerpX = -legFwdY, legPerpY = legFwdX;
-    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.2 : 0.4;
-    const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 2.6 : 0;
-    const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 2.6 : 0;
+    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.6 : 0.0;
+    const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 3.0 : 0;
+    const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 3.0 : 0;
     const torsoBob = moving ? Math.abs(strideSin) * 1.4 : 0;
 
-    // 1. Independent Striding Walker Legs + Wide 3-Toed Steel Feet & Pelvis (Z-sorted)
-    const legLOffX = -legPerpX * 6.5 + legFwdX * (strideSin * strideAmp);
-    const legLOffY = (-legPerpY * 6.5 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
-    const legROffX = legPerpX * 6.5 - legFwdX * (strideSin * strideAmp);
-    const legROffY = (legPerpY * 6.5 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    // 1. Tall Upright Hydraulic Walker Legs + 3-Toed Steel Boots & Narrow Pelvis (Z-sorted)
+    const lX = -legPerpX * 7.0 + legFwdX * (strideSin * strideAmp);
+    const lY = (-legPerpY * 7.0 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const rX = legPerpX * 7.0 - legFwdX * (strideSin * strideAmp);
+    const rY = (legPerpY * 7.0 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
     const legSpr = (hitFlash ? SPR.mech.legFlash : SPR.mech.leg)[legIdx];
     const pelSpr = (hitFlash ? SPR.mech.pelvisFlash : SPR.mech.pelvis)[legIdx];
     const lowerParts = [
-      { sy: legLOffY, draw: () => c2.drawImage(legSpr, Math.round(legLOffX - 14), Math.round(legLOffY - 20 - liftL)) },
-      { sy: 0,        draw: () => c2.drawImage(pelSpr, -16, Math.round(-25 - torsoBob * 0.5)) },
-      { sy: legROffY, draw: () => c2.drawImage(legSpr, Math.round(legROffX - 14), Math.round(legROffY - 20 - liftR)) }
+      { sy: lY, draw: () => c2.drawImage(legSpr, Math.round(lX - 14), Math.round(lY - 24 - liftL)) },
+      { sy: 0,  draw: () => c2.drawImage(pelSpr, -17, Math.round(-32 - torsoBob * 0.5)) },
+      { sy: rY, draw: () => c2.drawImage(legSpr, Math.round(rX - 14), Math.round(rY - 24 - liftR)) }
     ];
     lowerParts.sort((a, b) => a.sy - b.sy);
     for (let i = 0; i < lowerParts.length; i++) lowerParts[i].draw();
 
-    // 2. Smooth 360° Gunmetal Torso + 3. Independent Recoiling Forearm Rotary Gatlings (Z-sorted)
-    const tFwdX = Math.cos(visualAngle), tFwdY = Math.sin(visualAngle), tPerpX = -tFwdY, tPerpY = tFwdX;
-    const armLOffX = -tPerpX * 13.5 + tFwdX * (2.0 - recoilL);
-    const armLOffY = (-tPerpY * 13.5 + tFwdY * (2.0 - recoilL)) * C.Y_SQUASH;
-    const armROffX = tPerpX * 13.5 + tFwdX * (2.0 - recoilR);
-    const armROffY = (tPerpY * 13.5 + tFwdY * (2.0 - recoilR)) * C.Y_SQUASH;
-    const torsoSpr = (hitFlash ? SPR.mech.torsoFlash : SPR.mech.torso)[torsoIdx];
-    const armLSpr = (hitFlash ? SPR.mech.armLFlash : SPR.mech.armL)[torsoIdx];
-    const armRSpr = (hitFlash ? SPR.mech.armRFlash : SPR.mech.armR)[torsoIdx];
+    // 2. Smooth 360° Broad V-Torso, Hazard Pauldrons, Amber T-Visor & Red Dorsal Missile Pods
+    const upperArr = siloOpen
+      ? (hitFlash ? SPR.mech.upperOpenFlash : SPR.mech.upperOpen)
+      : (hitFlash ? SPR.mech.upperClosedFlash : SPR.mech.upperClosed);
+    const gatSpr = hitFlash ? SPR.mech.gatlingFlash : SPR.mech.gatling;
 
-    const drawMuzzleBurst = (ax, ay, flashTimer) => {
-      if (flashTimer <= 0) return;
-      const mx = Math.round(ax + tFwdX * 11), my = Math.round(ay + tFwdY * 11 * C.Y_SQUASH - 16 - torsoBob);
-      c2.fillStyle = '#ff9a22'; c2.fillRect(mx - 3, my - 2, 6, 4);
-      c2.fillStyle = '#fff5a8'; c2.fillRect(mx - 2, my - 1, 4, 2);
-      c2.fillStyle = '#ffffff'; c2.fillRect(mx - 1, my - 1, 2, 2);
+    // 3. Long 15px Protruding Multi-Barrel Rotary Gatling Cannons w/ Perforated Cooling Shrouds
+    const tPerpX = -Math.sin(visualAngle), tPerpY = Math.cos(visualAngle);
+    const drawGat = (sideSign, recoil, flashT) => {
+      const px = Math.round(tPerpX * 15.5 * sideSign);
+      const py = Math.round(tPerpY * 15.5 * sideSign * C.Y_SQUASH - 24 - torsoBob);
+      c2.save();
+      c2.translate(px, py);
+      c2.rotate(visualAngle);
+      if (Math.cos(visualAngle) < 0) c2.scale(1, -1);
+      c2.drawImage(gatSpr, Math.round(-5 - recoil), -4);
+      if (flashT > 0) {
+        const mx = Math.round(20 - recoil);
+        c2.fillStyle = '#ff9900'; c2.fillRect(mx - 2, -3, 7, 6);
+        c2.fillStyle = '#ffe066'; c2.fillRect(mx - 1, -2, 5, 4);
+        c2.fillStyle = '#ffffff'; c2.fillRect(mx, -1, 3, 2);
+      }
+      c2.restore();
     };
 
+    const gLOrder = -tPerpY * 15.5, gROrder = tPerpY * 15.5;
     const upperParts = [
-      { sy: armLOffY, draw: () => { c2.drawImage(armLSpr, Math.round(armLOffX - 18), Math.round(armLOffY - 31 - torsoBob)); drawMuzzleBurst(armLOffX, armLOffY, flashL); } },
-      { sy: 0,        draw: () => { c2.drawImage(torsoSpr, -24, Math.round(-42 - torsoBob)); } },
-      { sy: armROffY, draw: () => { c2.drawImage(armRSpr, Math.round(armROffX - 18), Math.round(armROffY - 31 - torsoBob)); drawMuzzleBurst(armROffX, armROffY, flashR); } }
+      { sy: gLOrder, draw: () => drawGat(-1, recoilL, flashL) },
+      { sy: 0,       draw: () => c2.drawImage(upperArr[torsoIdx], -34, Math.round(-59 - torsoBob)) },
+      { sy: gROrder, draw: () => drawGat(1, recoilR, flashR) }
     ];
     upperParts.sort((a, b) => a.sy - b.sy);
     for (let i = 0; i < upperParts.length; i++) upperParts[i].draw();
 
-    // 4. Dorsal Wasp Missile Silo & Close-Defense Grenade Pods
-    const siloArr = siloOpen ? (hitFlash ? SPR.mech.siloOpenFlash : SPR.mech.siloOpen) : (hitFlash ? SPR.mech.siloClosedFlash : SPR.mech.siloClosed);
-    c2.drawImage(siloArr[torsoIdx], -23, Math.round(-43 - torsoBob - (siloOpen ? 1 : 0)));
     c2.restore();
   }
 
-  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER =====
+  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER (UNTOUCHED) =====
   function drawCustomBossParts(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash, silhouette = false) {
     const sin = Math.sin(angle), cos = Math.cos(angle), perpX = -sin, perpY = cos;
     const drawBase = (hoverZ = 0, crouch = 1.0) => {
@@ -690,13 +845,13 @@
     c2.save(); c2.translate(118, 124); c2.scale(2.2, 2.2); c2.drawImage(SPR.turretBase, -12, -17);
     const showMk2 = Math.floor(time * 0.4) % 2 === 1; c2.drawImage((showMk2 ? SPR.turretMk2Head : SPR.turretHead)[idx], -12, showMk2 ? -18 : -17); c2.restore();
 
-    drawPad(208, 134, 38, `rgba(255,212,71,${pulse})`);
+    drawPad(208, 134, 40, `rgba(241,196,15,${pulse})`);
     const mechCycle = (time * 0.55) % 4, isFiring = mechCycle >= 1.5 && mechCycle < 2.8, isSiloOpen = mechCycle >= 2.8, fWave = Math.sin(time * 24);
     drawArticulatedMech(
-      c2, 208, 134, ang, ang, time * 5.2, true,
-      isFiring && fWave > 0 ? fWave * 3.4 : 0, isFiring && fWave < 0 ? -fWave * 3.4 : 0,
+      c2, 208, 133, ang, ang, time * 5.2, true,
+      isFiring && fWave > 0 ? fWave * 3.8 : 0, isFiring && fWave < 0 ? -fWave * 3.8 : 0,
       isFiring && fWave > 0.65 ? 0.05 : 0, isFiring && fWave < -0.65 ? 0.05 : 0,
-      isSiloOpen, 2.0, false, 0
+      isSiloOpen, 1.5, false, 0
     );
   }
 
@@ -711,7 +866,7 @@
       c2.fillStyle = '#475062'; c2.fillRect(mb.x * sx, mb.y * sy, mb.w * sx, mb.h * sy); c2.fillStyle = '#2d333d'; c2.fillRect(ah.x * sx, ah.y * sy, ah.w * sx, ah.h * sy);
       c2.fillStyle = '#404b5e'; c2.fillRect(ob.x * sx, ob.y * sy, ob.w * sx, ob.h * sy); c2.fillStyle = '#627084'; c2.fillRect(sb.x * sx, sb.y * sy, sb.w * sx, sb.h * sy);
       c2.fillStyle = '#f29b29'; c2.fillRect(390 * sx, 410 * sy, 150 * sx, 240 * sy); c2.fillRect(1110 * sx, 840 * sy, 150 * sx, 240 * sy); c2.fillRect(1510 * sx, 810 * sy, 150 * sx, 165 * sy);
-      c2.strokeStyle = '#ffd447'; c2.lineWidth = 1; c2.beginPath(); c2.ellipse(830 * sx, 760 * sy, 130 * sx, 130 * sy, 0, 0, Math.PI * 2); c2.stroke();
+      c2.strokeStyle = '#ffd447'; c2.lineWidth = 1; c2.beginPath(); c2.ellipse(830 * sx, 760 * sy, 130 * sx, 130 * sx, 0, 0, Math.PI * 2); c2.stroke();
       c2.fillStyle = '#ff9838'; for (const d of DS.map.getBlastDoorDefs('city')) c2.fillRect(d.x * sx, d.y * sy, Math.max(2, d.w * sx), Math.max(2, d.h * sy));
       c2.fillStyle = '#38d2ff'; for (const e of DS.map.getEmpDefs('city')) c2.fillRect(e.x * sx - 1.5, e.y * sy - 1.5, 3, 3);
     } else if (mapId === 'bunker') { c2.fillStyle = '#2c3340'; c2.fillRect(40 * sx, 40 * sy, 720 * sx, 460 * sy); c2.fillStyle = '#384152'; c2.fillRect(300 * sx, 175 * sy, 200 * sx, 190 * sy); }
@@ -844,10 +999,10 @@
       if (wr.floor !== f) continue;
       dl.push({ sortY: wr.y, fn: () => {
         const [wx, wy] = worldToScreen(wr.x, wr.y, wr.z);
-        const fadeAlpha = wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
-        drawShadow(wr.x, wr.y, wr.z, 17, 8);
-        ctx.save(); ctx.globalAlpha *= fadeAlpha;
-        ctx.drawImage(SPR.mech.wreck[angleToIdx(wr.angle)], Math.round(wx - 20), Math.round(wy - 28));
+        drawShadow(wr.x, wr.y, wr.z, 19, 8.5);
+        ctx.save(); ctx.globalAlpha *= wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
+        if (Math.cos(wr.angle) < 0) { ctx.translate(Math.round(wx), Math.round(wy)); ctx.scale(-1, 1); ctx.drawImage(SPR.mech.wreck, -19, -14); }
+        else ctx.drawImage(SPR.mech.wreck, Math.round(wx - 19), Math.round(wy - 14));
         ctx.restore();
       } });
     }
@@ -894,20 +1049,16 @@
         const moveAngle = tr ? tr.moveAngle : visualAngle;
         const walkPhase = tr ? tr.walkPhase : (t.stridePhase || 0);
         const moving = Math.hypot(t.vx || 0, t.vy || 0) > 3;
-        const recoilL = tr ? tr.armRecoilL : (t.recoilL || 0);
-        const recoilR = tr ? tr.armRecoilR : (t.recoilR || 0);
-        const flashL = tr ? tr.flashL : 0;
-        const flashR = tr ? tr.flashR : 0;
         const siloOpen = (t.siloOpenTimer || 0) > 0 || (tr ? (tr.specialAnimTimer > 0 || tr.strikeAnimTimer > 0) : false);
 
-        drawShadow(t.x, t.y, t.z, 16, 8);
-        drawArticulatedMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
+        drawShadow(t.x, t.y, t.z, 19, 8.5);
+        drawArticulatedMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, tr ? tr.armRecoilL : (t.recoilL || 0), tr ? tr.armRecoilR : (t.recoilR || 0), tr ? tr.flashL : 0, tr ? tr.flashR : 0, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
 
-        const bw = 34, barY = Math.round(iy - 44 + dropOffsetPx);
+        const bw = 36, barY = Math.round(iy - 59 + dropOffsetPx);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
         ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
         ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
-        drawPixelText(ctx, 'TITAN MECH', ix, barY - 7, '#ffd447');
+        drawPixelText(ctx, 'TITAN MECH', ix, barY - 7, '#f1c40f');
       } else if (t.kind === 'mk2') {
         drawShadow(t.x, t.y, t.z, 6, 3.2); ctx.drawImage(SPR.turretBase, ix - 12, iy - 17); ctx.drawImage(SPR.turretMk2Head[angleToIdx(t.angle)], ix - 13, iy - 18);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - 7, iy - 19, 14, 2); ctx.fillStyle = '#5ce1ff'; ctx.fillRect(ix - 7, iy - 19, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * 14)), 2); drawPixelText(ctx, 'MK. II', ix, iy - 25, '#9ef5ff');
@@ -1129,7 +1280,7 @@
     radarCtx.fillStyle = '#38d2ff'; for (const st of DS.map.stairs) if (st.floorLow === p.floor || st.floorHigh === p.floor) radarCtx.fillRect(c + (st.x + st.w * 0.5 - p.x) * scale - 2, c + (st.y + st.h * 0.5 - p.y) * scale - 2, 4, 4);
     for (const pk of DS.state.pickups) if (pk.type === 'supply_chest') { radarCtx.fillStyle = '#ffd447'; radarCtx.fillRect(c + (pk.x - p.x) * scale - 2, c + (pk.y - p.y) * scale - 2, 4, 4); }
     for (const z of DS.state.zombies) { const isB = z.type.startsWith('boss_') || z.type.startsWith('mini_'); radarCtx.fillStyle = isB ? '#ffd447' : z.floor !== p.floor ? 'rgba(255,70,70,0.45)' : '#ff4444'; radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, isB ? 3.2 : 1.7, 0, Math.PI * 2); radarCtx.fill(); }
-    for (const t of DS.state.turrets) if (t.kind === 'mech') { radarCtx.fillStyle = '#ffaa22'; radarCtx.fillRect(c + (t.x - p.x) * scale - 2.5, c + (t.y - p.y) * scale - 2.5, 5, 5); }
+    for (const t of DS.state.turrets) if (t.kind === 'mech') { radarCtx.fillStyle = '#f1c40f'; radarCtx.fillRect(c + (t.x - p.x) * scale - 2.5, c + (t.y - p.y) * scale - 2.5, 5, 5); }
     for (const m of DS.state.players) { if (m.dead || m.id === p.id) continue; radarCtx.fillStyle = m.downed ? '#ff4444' : '#48e5ff'; radarCtx.fillRect(c + (m.x - p.x) * scale - 1.5, c + (m.y - p.y) * scale - 1.5, 3, 3); }
     radarCtx.fillStyle = '#34c768'; radarCtx.beginPath(); radarCtx.arc(c, c, 2.5, 0, Math.PI * 2); radarCtx.fill(); radarCtx.restore();
   }
