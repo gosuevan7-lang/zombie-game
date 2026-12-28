@@ -15,13 +15,13 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
-  // Offscreen silhouette tint buffer for crisp white/red PNG hit flashes
+  // Dynamic offscreen silhouette tint buffer for crisp hit flashes (resizes automatically to cell size)
   const flashCanvas = document.createElement('canvas');
   flashCanvas.width = 128; flashCanvas.height = 128;
   const flashCtx = flashCanvas.getContext('2d');
   flashCtx.imageSmoothingEnabled = false;
 
-  // ===== CUSTOM 128x128 TRANSPARENT PNG SPRITE LOADER (DS.Sprites) =====
+  // ===== CUSTOM PNG SPRITE LOADER (Auto-detects 896x256 2x7 sheets & 128x128 single PNGs) =====
   const SPRITE_PATHS = {
     mech:          'assets/sprites/mech.png',
     cyber_goliath: 'assets/sprites/cyber_goliath.png',
@@ -57,16 +57,23 @@
     const im = spriteImgs[k];
     return (im && im.complete && im.naturalWidth > 0) ? im : null;
   };
+  const isSheet2x7 = img => !!(img && img.naturalWidth >= img.naturalHeight * 3);
+
   DS.Sprites = {
     imgs: spriteImgs,
     paths: SPRITE_PATHS,
     map: SPRITE_MAP,
     get: getLoadedSprite,
+    isSheet: isSheet2x7,
     isReady: keyOrType => !!getLoadedSprite(keyOrType)
   };
 
-  // Throttled dust timers per PNG entity ID
-  const lastDustAt = new Map();
+  // Visual animation state maps (kept purely client-side inside main.js)
+  const animTrack = new Map();     // entityKey -> { visualAngle, prevSide, turnCompress, turnLean, walkDist, fireAnimTimer, strikeAnimTimer, specialAnimTimer, prevMicroCd, prevMissileCd, prevFireTimer, lastX, lastY, lastDust, lastPivotDust, lastCasing }
+  const seenMechs = new Map();     // turretId -> last known snapshot
+  const seenBosses = new Map();    // zombieId -> last known snapshot
+  const mechSummons = [];          // { x, y, z, floor, timer, maxTimer, angle, id }
+  const mechWrecks = [];           // { x, y, z, floor, angle, timer, maxTimer, nextSmoke, nextBurst, spriteKey, size }
 
   const wrap = document.getElementById('game-wrap');
   const blockCombatTouch = e => {
@@ -127,15 +134,204 @@
     if (DS.audio) { DS.audio.play('perk_buy', false); setTimeout(() => DS.audio.play('overclock', false), 140); }
   }
 
-  // ===== DRAW 128x128 PNG WITH 2.5D ANCHOR, FLIP, BOUNCE, TILT, LUNGE, RECOIL & HIT FLASH =====
-  function drawSpritePNG(c2, img, ix, iy, opts) {
+  const wrapAngleDiff = (a, b) => ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  const lerpAngle = (a, b, t) => a + wrapAngleDiff(a, b) * t;
+
+  function getAnimTracker(key, initX, initY, initAngle) {
+    let tr = animTrack.get(key);
+    if (!tr) {
+      tr = {
+        visualAngle: initAngle,
+        prevSide: Math.cos(initAngle) < 0 ? -1 : 1,
+        turnCompress: 0,
+        turnLean: 0,
+        walkDist: 0,
+        fireAnimTimer: 0,
+        strikeAnimTimer: 0,
+        specialAnimTimer: 0,
+        prevMicroCd: 0,
+        prevMissileCd: 0,
+        prevFireTimer: 0,
+        lastX: initX,
+        lastY: initY,
+        lastDust: 0,
+        lastPivotDust: 0,
+        lastCasing: 0
+      };
+      animTrack.set(key, tr);
+    }
+    return tr;
+  }
+
+  function updateVisualFXLists(dt) {
+    const S = DS.state;
+    const activeMechIds = new Set();
+    const activeBossIds = new Set();
+
+    // Detect newly spawned Mechs (0.85s electric welding summon FX) & destroyed Mechs (2.5s Col 6 wreck!)
+    for (const t of S.turrets) {
+      if (t.kind !== 'mech') continue;
+      activeMechIds.add(t.id);
+      if (!seenMechs.has(t.id)) {
+        mechSummons.push({ id:t.id, x:t.x, y:t.y, z:t.z, floor:t.floor, timer:0.85, maxTimer:0.85, angle:t.angle || 0 });
+        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z + 10, '#38d2ff', 14, 65);
+        DS.fx.shake = Math.max(DS.fx.shake, 3.8);
+      }
+      seenMechs.set(t.id, { x:t.x, y:t.y, z:t.z, floor:t.floor, angle:t.angle || 0 });
+
+      // Update Mech smooth 360° turn interpolation & action column timers
+      const tr = getAnimTracker('mech_' + t.id, t.x, t.y, t.angle || 0);
+      const diff = wrapAngleDiff(tr.visualAngle, t.angle || 0);
+      tr.visualAngle += diff * Math.min(1, dt * 10);
+      const angVel = Math.max(-10, Math.min(10, diff / Math.max(0.001, dt)));
+      tr.turnLean += (Math.max(-0.105, Math.min(0.105, angVel * 0.024)) - tr.turnLean) * Math.min(1, dt * 10);
+
+      const newSide = Math.cos(tr.visualAngle) < 0 ? -1 : 1;
+      if (newSide !== tr.prevSide) { tr.prevSide = newSide; tr.turnCompress = 1.0; }
+      tr.turnCompress = Math.max(0, tr.turnCompress - dt * 5.2);
+
+      const dStep = Math.hypot(t.x - tr.lastX, t.y - tr.lastY);
+      tr.lastX = t.x; tr.lastY = t.y;
+      if (dStep > 0.05) tr.walkDist += dStep;
+
+      // Pivot dust puff when rotating sharply while stationary
+      if (Math.abs(angVel) > 2.8 && dStep < 0.2 && S.time - tr.lastPivotDust > 0.20) {
+        tr.lastPivotDust = S.time;
+        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z, '#9aa6b5', 2, 22);
+      }
+
+      // Trigger Col 3 (Gatling fire), Col 4 (Close-defense micro-rockets), Col 5 (Dorsal Wasp salvo)
+      if ((t.recoilL || 0) > 2.2 || (t.recoilR || 0) > 2.2 || (t.fireTimer > tr.prevFireTimer + 0.04)) {
+        tr.fireAnimTimer = 0.22;
+        if (S.time - tr.lastCasing > 0.14 && DS.fx.casings.length < 48 && DS.settings.gfxMode !== 'phone') {
+          tr.lastCasing = S.time;
+          const ea = tr.visualAngle + Math.PI * 0.55;
+          DS.fx.casings.push({
+            x: t.x + Math.cos(ea) * 14, y: t.y + Math.sin(ea) * 10, z: t.z + 24,
+            floorZ: t.floor * C.FLOOR_HEIGHT,
+            vx: Math.cos(ea) * (36 + Math.random() * 18), vy: Math.sin(ea) * (26 + Math.random() * 14), vz: 44,
+            rot: 0, vrot: 16, color: '#ffd447', kind: 'brass', life: 1.3
+          });
+        }
+      }
+      if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.45;
+      if ((t.siloOpenTimer || 0) > 0.85 || (t.missileCd || 0) > tr.prevMissileCd + 1.0) tr.specialAnimTimer = 0.55;
+
+      tr.prevFireTimer = t.fireTimer || 0;
+      tr.prevMicroCd = t.microCd || 0;
+      tr.prevMissileCd = t.missileCd || 0;
+      if (tr.fireAnimTimer > 0) tr.fireAnimTimer = Math.max(0, tr.fireAnimTimer - dt);
+      if (tr.strikeAnimTimer > 0) tr.strikeAnimTimer = Math.max(0, tr.strikeAnimTimer - dt);
+      if (tr.specialAnimTimer > 0) tr.specialAnimTimer = Math.max(0, tr.specialAnimTimer - dt);
+    }
+
+    // Check for destroyed Mechs -> 2.5s Col 6 Wreck Sequence + multi-burst explosions
+    for (const [id, info] of seenMechs.entries()) {
+      if (!activeMechIds.has(id)) {
+        seenMechs.delete(id);
+        animTrack.delete('mech_' + id);
+        DS.fx.shake = Math.max(DS.fx.shake, 5.2);
+        if (DS.audio) DS.audio.play('explosion', false);
+        if (DS.sim && DS.sim.handleFx) {
+          DS.sim.handleFx({ k:'explosion', x:info.x, y:info.y, z:info.z + 8, f:info.floor, maxR:76, shk:5.0 });
+        }
+        mechWrecks.push({
+          x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle,
+          timer:2.5, maxTimer:2.5, nextSmoke:0.08, nextBurst:0.22,
+          spriteKey:'mech', size:92
+        });
+      }
+    }
+
+    // Smooth 360° turn interpolation & timers for Bosses & Mini-Bosses
+    for (const z of S.zombies) {
+      if (!z.type.startsWith('boss_') && !z.type.startsWith('mini_')) continue;
+      activeBossIds.add(z.id);
+      const isTrueBoss = z.type.startsWith('boss_');
+      const tr = getAnimTracker('z_' + z.id, z.x, z.y, z.upperAngle || 0);
+      const diff = wrapAngleDiff(tr.visualAngle, z.upperAngle || 0);
+      tr.visualAngle += diff * Math.min(1, dt * 10);
+      const angVel = Math.max(-10, Math.min(10, diff / Math.max(0.001, dt)));
+      tr.turnLean += (Math.max(-0.105, Math.min(0.105, angVel * 0.024)) - tr.turnLean) * Math.min(1, dt * 10);
+      const newSide = Math.cos(tr.visualAngle) < 0 ? -1 : 1;
+      if (newSide !== tr.prevSide) { tr.prevSide = newSide; tr.turnCompress = 1.0; }
+      tr.turnCompress = Math.max(0, tr.turnCompress - dt * 5.2);
+      const dStep = Math.hypot(z.x - tr.lastX, z.y - tr.lastY);
+      tr.lastX = z.x; tr.lastY = z.y;
+      if (dStep > 0.05) tr.walkDist += dStep;
+      if (Math.abs(angVel) > 2.8 && dStep < 0.2 && S.time - tr.lastPivotDust > 0.24) {
+        tr.lastPivotDust = S.time;
+        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(z.x, z.y, z.z, '#8b93a0', 2, 20);
+      }
+      if (z.state === 'brute_charge_windup' || z.state === 'brute_charge' || z.state === 'overlord_slam_windup' || z.state === 'stalker_dash_windup' || z.state === 'stalker_dash' || z.state === 'lunge') {
+        tr.strikeAnimTimer = 0.20;
+      } else if (z.state === 'queen_spit_windup' || z.state === 'goliath_barrage_windup' || z.state === 'archon_laser_windup') {
+        tr.specialAnimTimer = 0.24;
+      }
+      if (tr.strikeAnimTimer > 0) tr.strikeAnimTimer = Math.max(0, tr.strikeAnimTimer - dt);
+      if (tr.specialAnimTimer > 0) tr.specialAnimTimer = Math.max(0, tr.specialAnimTimer - dt);
+      seenBosses.set(z.id, { x:z.x, y:z.y, z:z.z, floor:z.floor, angle:tr.visualAngle, type:z.type, size:isTrueBoss ? 112 : 68 });
+    }
+
+    // Destroyed Boss Wrecks (Col 6 linger for 2.5s if 2x7 sprite sheet is loaded)
+    for (const [id, info] of seenBosses.entries()) {
+      if (!activeBossIds.has(id)) {
+        seenBosses.delete(id);
+        animTrack.delete('z_' + id);
+        const im = getLoadedSprite(info.type);
+        if (im && isSheet2x7(im)) {
+          mechWrecks.push({
+            x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle,
+            timer:2.5, maxTimer:2.5, nextSmoke:0.12, nextBurst:0.35,
+            spriteKey:info.type, size:info.size
+          });
+        }
+      }
+    }
+
+    // Tick Summon FX
+    for (let i = mechSummons.length - 1; i >= 0; i--) {
+      mechSummons[i].timer -= dt;
+      if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1);
+    }
+
+    // Tick Destroyed Wreck linger (smoke, sparks, secondary blasts)
+    for (let i = mechWrecks.length - 1; i >= 0; i--) {
+      const wr = mechWrecks[i];
+      wr.timer -= dt;
+      wr.nextSmoke -= dt;
+      if (wr.nextSmoke <= 0) {
+        wr.nextSmoke = 0.14;
+        if (DS.fx.smokeTrails.length < 100) {
+          DS.fx.smokeTrails.push({
+            x: wr.x + (Math.random() - 0.5) * 20, y: wr.y + (Math.random() - 0.5) * 10, z: wr.z + 18 + Math.random() * 14,
+            floor: wr.floor, col: Math.random() < 0.3 ? 'rgba(255,140,40,0.8)' : 'rgba(65,72,82,0.75)', life: 0.6, maxLife: 0.6
+          });
+        }
+      }
+      if (wr.timer > 1.3) {
+        wr.nextBurst -= dt;
+        if (wr.nextBurst <= 0) {
+          wr.nextBurst = 0.38;
+          if (DS.sim && DS.sim.spawnBurst) {
+            DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 26, wr.y + (Math.random() - 0.5) * 12, wr.z + 12, Math.random() < 0.5 ? '#ff9838' : '#38d2ff', 8, 52);
+          }
+          if (DS.audio) DS.audio.play('Bang 2', false);
+        }
+      }
+      if (wr.timer <= 0) mechWrecks.splice(i, 1);
+    }
+  }
+
+  // ===== UNIVERSAL AUTO-DETECTING SPRITE DRAWER (2x7 896x256 Sheets + 128x128 Single PNGs) =====
+  function drawUniversalSprite(c2, img, ix, iy, opts) {
     const drawH = opts.size || 112;
     const drawW = drawH;
-    const angle = opts.angle || 0;
+    const visualAngle = opts.visualAngle !== undefined ? opts.visualAngle : (opts.angle || 0);
     const vx = opts.vx || 0;
     const vy = opts.vy || 0;
-    const moving = Math.hypot(vx, vy) > 4;
-    const walkPhase = opts.walkPhase || 0;
+    const speed = Math.hypot(vx, vy);
+    const moving = speed > 4;
     const t = opts.time || 0;
     const state = opts.state || 'chase';
     const stateFrac = opts.stateFrac || 0;
@@ -143,74 +339,147 @@
     const isArchon = !!opts.isArchon;
     const recoil = opts.recoil || 0;
     const silhouette = !!opts.silhouette;
+    const sheet = isSheet2x7(img);
 
-    // All 9 custom PNGs face RIGHT by default; flip horizontally when moving/aiming LEFT
-    const faceLeft = Math.abs(vx) > 6 ? (vx < 0) : (Math.cos(angle) < 0);
+    // Facing & flip rules (all sprites face right by default)
+    const faceLeft = Math.cos(visualAngle) < 0;
     const facingDir = faceLeft ? -1 : 1;
 
-    let bounceY = moving ? -Math.abs(Math.sin(walkPhase)) * 4 : -Math.sin(t * 2.5) * 0.8;
-    let tilt = moving ? Math.sin(walkPhase) * (5 * Math.PI / 180) : 0;
-    let scX = 1, scY = 1;
+    // 2x7 Frame slicing coordinates
+    let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+    let col = 0, row = 0;
+
+    if (sheet) {
+      sw = Math.floor(img.naturalWidth / 7);
+      sh = Math.floor(img.naturalHeight / 2);
+      // Row 0 = Front-3/4 view (south/front), Row 1 = Back-3/4 view (north/away)
+      row = Math.sin(visualAngle) < -0.15 ? 1 : 0;
+
+      if (opts.forceCol !== undefined) {
+        col = opts.forceCol;
+      } else if (opts.isWreck) {
+        col = 6; // Destroyed wreck / defeated pose
+      } else if (opts.specialActive) {
+        col = 5; // Dorsal Wasp Missile Salvo / Boss ranged special
+      } else if (opts.strikeActive) {
+        col = 4; // Close-Defense Micro-Rockets / Heavy boss slam
+      } else if (moving) {
+        // Walk cycle alternates Col 1 <-> Col 2 based on distance (~7 FPS), reversing when backpedaling!
+        const forwardDot = vx * Math.cos(visualAngle) + vy * Math.sin(visualAngle);
+        const backpedaling = forwardDot < -4;
+        const walkStep = Math.floor((opts.walkDist !== undefined ? opts.walkDist : (t * 48)) / 10);
+        const walkCol = (walkStep % 2 === 0) ? (backpedaling ? 2 : 1) : (backpedaling ? 1 : 2);
+        // If moving while firing, alternate cleanly with Col 3
+        col = (opts.fireActive && Math.floor(t * 14) % 2 === 0) ? 3 : walkCol;
+      } else if (opts.fireActive) {
+        col = 3; // Primary attack / Twin Gatling fire
+      } else {
+        col = 0; // Idle / Guard stance
+      }
+
+      sx = col * sw;
+      sy = row * sh;
+    }
+
+    // Smooth bounce, tilt, lunge stretch, turn compression & levitation
+    let bounceY = (!opts.isWreck && moving && !isArchon) ? -Math.abs(Math.sin(opts.walkPhase || t * 7)) * (sheet ? 2.5 : 4) : (!opts.isWreck ? -Math.sin(t * 2.5) * 0.6 : 0);
+    let tilt = (!opts.isWreck && moving) ? Math.sin(opts.walkPhase || t * 7) * (sheet ? 0.045 : (5 * Math.PI / 180)) : 0;
+    tilt += (opts.turnLean || 0);
+    let scX = 1 - (opts.turnCompress || 0) * 0.14; // Smooth 1.0 <-> 0.86 flip boundary compression!
+    let scY = 1;
     const kickX = -facingDir * recoil;
     let hoverY = 0;
 
-    if (isArchon) {
+    if (isArchon && !opts.isWreck) {
       bounceY = 0;
       hoverY = -10 - Math.sin(t * 2.8) * 6;
       tilt = moving ? 0.08 : Math.sin(t * 1.8) * 0.04;
     }
 
-    if (state && state.endsWith('_windup')) {
-      tilt -= 0.22 * (0.4 + stateFrac * 0.6);
-      scX = 0.94; scY = 1.06;
-    } else if (state === 'brute_charge' || state === 'stalker_dash' || state === 'lunge') {
-      scX = 1.15; scY = 0.90;
-      tilt += 0.14;
-    } else if (hitFlash) {
-      scX = 1.05; scY = 0.96;
+    if (!opts.isWreck) {
+      if (state && state.endsWith('_windup')) {
+        tilt -= 0.18 * (0.4 + stateFrac * 0.6);
+        scX *= 0.94; scY = 1.06;
+      } else if (state === 'brute_charge' || state === 'stalker_dash' || state === 'lunge') {
+        scX *= 1.15; scY = 0.90; tilt += 0.12;
+      } else if (hitFlash) {
+        scX *= 1.05; scY = 0.96;
+      }
     }
 
-    if (opts.entityId && moving && !isArchon && DS.fx.running) {
-      const prev = lastDustAt.get(opts.entityId) || 0;
-      if (t - prev > 0.28) {
-        lastDustAt.set(opts.entityId, t);
-        if (DS.sim && DS.sim.spawnBurst) {
-          DS.sim.spawnBurst(opts.wx, opts.wy, opts.wz, '#8c96a4', 2, 20);
-        }
+    if (opts.entityId && moving && !isArchon && !opts.isWreck && DS.fx.running) {
+      const tr = animTrack.get(opts.entityId);
+      if (tr && t - tr.lastDust > 0.28) {
+        tr.lastDust = t;
+        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(opts.wx, opts.wy, opts.wz, '#8c96a4', 2, 20);
       }
     }
 
     const footPad = Math.round(drawH * 0.05);
     c2.save();
     c2.imageSmoothingEnabled = false;
-    c2.translate(Math.round(ix + kickX), Math.round(iy + bounceY + hoverY));
+    c2.translate(Math.round(ix + kickX), Math.round(iy + bounceY + hoverY + (opts.dropY || 0)));
+    if (opts.alpha !== undefined) c2.globalAlpha *= opts.alpha;
     if (faceLeft) c2.scale(-1, 1);
     c2.rotate(tilt);
     c2.scale(scX, scY);
 
-    if (silhouette) {
-      flashCtx.clearRect(0, 0, 128, 128);
-      flashCtx.globalCompositeOperation = 'source-over';
-      flashCtx.drawImage(img, 0, 0, 128, 128);
-      flashCtx.globalCompositeOperation = 'source-atop';
-      flashCtx.fillStyle = opts.silColor || '#090d14';
-      flashCtx.fillRect(0, 0, 128, 128);
-      flashCtx.globalCompositeOperation = 'source-over';
-      c2.drawImage(flashCanvas, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
-    } else {
-      c2.drawImage(img, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
-      if (hitFlash) {
-        flashCtx.clearRect(0, 0, 128, 128);
-        flashCtx.globalCompositeOperation = 'source-over';
-        flashCtx.drawImage(img, 0, 0, 128, 128);
-        flashCtx.globalCompositeOperation = 'source-atop';
-        flashCtx.fillStyle = opts.flashColor || 'rgba(255,255,255,0.78)';
-        flashCtx.fillRect(0, 0, 128, 128);
-        flashCtx.globalCompositeOperation = 'source-over';
-        c2.drawImage(flashCanvas, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+    if (silhouette || hitFlash) {
+      if (flashCanvas.width !== sw || flashCanvas.height !== sh) {
+        flashCanvas.width = sw; flashCanvas.height = sh;
+        flashCtx.imageSmoothingEnabled = false;
       }
+      if (!silhouette) {
+        c2.drawImage(img, sx, sy, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+      }
+      flashCtx.clearRect(0, 0, sw, sh);
+      flashCtx.globalCompositeOperation = 'source-over';
+      flashCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+      flashCtx.globalCompositeOperation = 'source-atop';
+      flashCtx.fillStyle = silhouette ? (opts.silColor || '#090d14') : (opts.flashColor || 'rgba(255,255,255,0.78)');
+      flashCtx.fillRect(0, 0, sw, sh);
+      flashCtx.globalCompositeOperation = 'source-over';
+      c2.drawImage(flashCanvas, 0, 0, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
+    } else {
+      c2.drawImage(img, sx, sy, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
     }
     c2.restore();
+  }
+
+  // ===== TURRET-TO-MECH ELECTRIC WELDING SUMMON FX (0.85s) =====
+  function drawMechSummonFX(sm) {
+    const [ix, iy] = worldToScreen(sm.x, sm.y, sm.z);
+    const fr = 1 - sm.timer / sm.maxTimer; // 0 -> 1
+
+    // Vertical tactical drop-beam flash
+    if (fr < 0.65) {
+      const ba = (1 - fr / 0.65) * 0.65;
+      const bg = ctx.createLinearGradient(ix - 24, 0, ix + 24, 0);
+      bg.addColorStop(0, 'rgba(56,210,255,0)');
+      bg.addColorStop(0.5, `rgba(180,245,255,${ba})`);
+      bg.addColorStop(1, 'rgba(56,210,255,0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(Math.round(ix - 28), 0, 56, Math.round(iy + 4));
+    }
+
+    // Converging electric cyan/amber welding arcs
+    const arcCount = 5;
+    for (let k = 0; k < arcCount; k++) {
+      const a = DS.state.time * 16 + (k * Math.PI * 2) / arcCount;
+      const rad = (1 - fr) * 44 + 8;
+      const ox = ix + Math.cos(a) * rad, oy = iy - 28 + Math.sin(a) * rad * 0.65;
+      const tx = ix + (Math.random() - 0.5) * 18, ty = iy - 16 - Math.random() * 28;
+      const mx = (ox + tx) * 0.5 + (Math.random() - 0.5) * 10, my = (oy + ty) * 0.5 + (Math.random() - 0.5) * 10;
+      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#ffd447';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(mx, my); ctx.lineTo(tx, ty); ctx.stroke();
+    }
+
+    // Expanding ground dust shockwave ring
+    const rr = 12 + fr * 62;
+    ctx.strokeStyle = `rgba(255,212,71,${(1 - fr) * 0.9})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
   // 2.5D Solid Sprite Stacker (36 cached angles — used for Soldiers, normal Zombies, Turrets, Props & fallback)
@@ -403,7 +672,6 @@
     }
   }
 
-  // Fallback procedural Titan Mech renderer (ONLY used while assets/sprites/mech.png is loading or missing)
   function drawTitanMechFallback(c2, cx, cy, angle, stridePhase, recoilL, recoilR, siloOpen, scale = 1.0, hitFlash = false) {
     c2.save(); c2.translate(Math.round(cx), Math.round(cy)); c2.scale(scale, scale);
     const bob = -Math.abs(Math.sin(stridePhase)) * 1.8, ty = Math.round(-36 + bob);
@@ -460,7 +728,14 @@
     drawPad(208, 134, 38, `rgba(255,212,71,${pulse})`);
     const mechImg = getLoadedSprite('mech');
     if (mechImg) {
-      drawSpritePNG(c2, mechImg, 208, 134, { size:96, angle:ang, vx:Math.cos(ang) * 10, walkPhase:time * 3.8, time, recoil:Math.sin(time * 10) > 0.7 ? 2.5 : 0 });
+      // Cycles smoothly through Row 0/1 (360°) & Idle/Walk/Fire/Special showcase columns!
+      const cycle = Math.floor(time * 0.6) % 4;
+      const forceCol = cycle === 0 ? 0 : (cycle === 1 ? (Math.floor(time * 7) % 2 ? 1 : 2) : cycle === 2 ? 3 : 5);
+      drawUniversalSprite(c2, mechImg, 208, 134, {
+        size:96, visualAngle:ang, vx:cycle === 1 ? Math.cos(ang) * 16 : 0,
+        walkPhase:time * 4, time, forceCol, recoil:cycle === 2 && Math.sin(time * 18) > 0.6 ? 2.5 : 0,
+        turnCompress:Math.abs(Math.cos(ang)) < 0.14 ? 0.85 : 0
+      });
     } else {
       drawTitanMechFallback(c2, 208, 132, ang, time * 4, 0, 0, false, 1.85, false);
     }
@@ -491,7 +766,7 @@
     const pngImg = getLoadedSprite(zType);
     if (pngImg) {
       c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.84, 18, 7, 0, 0, Math.PI * 2); c2.fill();
-      drawSpritePNG(c2, pngImg, w * 0.5, h * 0.84, { size:54, angle:time * 0.9, walkPhase:time * 4.5, time, isArchon:zType === 'boss_archon' });
+      drawUniversalSprite(c2, pngImg, w * 0.5, h * 0.84, { size:54, visualAngle:0.2, forceCol:0, walkPhase:time * 4.5, time, isArchon:zType === 'boss_archon' });
       return;
     }
     const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
@@ -599,7 +874,7 @@
       const [ax, ay] = worldToScreen(af.x, af.y, af.z), fal = Math.max(0, af.life / af.maxLife);
       ctx.save(); ctx.globalAlpha = ea * fal * 0.45;
       const afImg = getLoadedSprite(af.type);
-      if (afImg) drawSpritePNG(ctx, afImg, ax, ay, { size:112, angle:af.angle, state:'stalker_dash', silhouette:true, silColor:'#ff3850' });
+      if (afImg) drawUniversalSprite(ctx, afImg, ax, ay, { size:112, visualAngle:af.angle, state:'stalker_dash', silhouette:true, silColor:'#ff3850' });
       else drawCustomBossPartsFallback(ctx, af.type, ax, ay, af.angle, 2.8, S.time, 'stalker_dash', 1, true);
       ctx.restore();
     }
@@ -612,6 +887,23 @@
     }
 
     const dl = [];
+
+    // 2.5s Destroyed Wreck Linger (Col 6 smoking wrecks fading smoothly!)
+    for (const wr of mechWrecks) {
+      if (wr.floor !== f) continue;
+      dl.push({ sortY: wr.y, fn: () => {
+        const [wx, wy] = worldToScreen(wr.x, wr.y, wr.z);
+        const im = getLoadedSprite(wr.spriteKey);
+        const fadeAlpha = wr.timer < 0.85 ? Math.max(0, wr.timer / 0.85) : 1.0;
+        drawShadow(wr.x, wr.y, wr.z, wr.size * 0.25, wr.size * 0.10);
+        if (im) {
+          drawUniversalSprite(ctx, im, Math.round(wx), Math.round(wy), {
+            size: wr.size, visualAngle: wr.angle, isWreck: true, alpha: fadeAlpha, time: S.time
+          });
+        }
+      } });
+    }
+
     for (const w of DS.map.walls[f] || []) dl.push({ sortY:w.y + w.h, fn:() => drawWallBlock(w, f < (lp ? lp.floor : 0) ? 0.8 : 1) });
     for (const d of S.blastDoors || []) { if (d.floor !== f) continue; dl.push({ sortY:d.y + d.h, fn:() => { if (d.hp > 0) { draw25DBox(d.x, d.y, d.w, d.h, 0, 24, d.hitFlash > 0 ? '#ffd4a8' : '#738091', d.hitFlash > 0 ? '#fff' : '#434d5b', '#2b323d'); const [dx, dy] = worldToScreen(d.x + d.w * 0.5, d.y + d.h * 0.5, 25); ctx.fillStyle = '#111'; ctx.fillRect(Math.round(dx) - 14, Math.round(dy) - 4, 28, 3); ctx.fillStyle = '#f29b29'; ctx.fillRect(Math.round(dx) - 14, Math.round(dy) - 4, Math.max(1, Math.round((d.hp / d.maxHp) * 28)), 3); } else { const [dx, dy] = worldToScreen(d.x + d.w * 0.5, d.y + d.h * 0.5, 0); ctx.strokeStyle = 'rgba(242,155,41,0.45)'; ctx.strokeRect(Math.round(dx - d.w * 0.45), Math.round(dy - d.h * 0.4), Math.round(d.w * 0.9), Math.max(3, Math.round(d.h * 0.6))); drawPixelText(ctx, `$${C.BLAST_DOOR_COST || 75} SEAL`, Math.round(dx), Math.round(dy) - 4, '#ffe09e'); } } }); }
     for (const e of S.empTransformers || []) { if (e.floor !== f) continue; dl.push({ sortY:e.y, fn:() => { drawShadow(e.x, e.y, 0, 9, 4.5); draw25DBox(e.x - 8, e.y - 8, 16, 16, 0, 22, e.cooldown <= 0 ? '#38d2ff' : '#3a424e', e.cooldown <= 0 ? '#1d5678' : '#232830', '#111822'); const [ex, ey] = worldToScreen(e.x, e.y, 24); if (e.cooldown <= 0 && Math.floor(S.time * 10) % 2 === 0) { ctx.fillStyle = '#a8f8ff'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 3, 4, 4); } drawPixelText(ctx, e.cooldown <= 0 ? 'EMP READY' : `EMP ${Math.ceil(e.cooldown)}S`, Math.round(ex), Math.round(ey) - 9, e.cooldown <= 0 ? '#7af7ff' : '#8696ab'); } }); }
@@ -644,24 +936,35 @@
 
     for (const ms of S.medStations) if (ms.floor === f) dl.push({ sortY:ms.y, fn:() => { const [mx, my] = worldToScreen(ms.x, ms.y, ms.z); ctx.drawImage(SPR.medStation, Math.round(mx) - 12, Math.round(my) - 16); } });
 
-    // Turrets, Mk. II & Custom 128x128 PNG Titan Siege Mech (~92px tall)
+    // Turrets, Mk. II & Universal 2x7 / 128x128 Titan Siege Mech
     for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => {
       const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy);
       if (t.kind === 'mech') {
+        const sm = mechSummons.find(m => m.id === t.id);
+        const dropY = sm ? -Math.max(0, (sm.timer / sm.maxTimer) - 0.15) * 34 : 0;
+        const tr = animTrack.get('mech_' + t.id);
+        const visualAngle = tr ? tr.visualAngle : (t.angle || 0);
         drawShadow(t.x, t.y, t.z, 26, 11);
         const mechImg = getLoadedSprite('mech');
         const recoilAmt = Math.max(t.recoilL || 0, t.recoilR || 0) * 0.7;
         if (mechImg) {
-          drawSpritePNG(ctx, mechImg, ix, iy, {
-            size:92, angle:t.angle, vx:t.vx || 0, vy:t.vy || 0,
-            walkPhase:t.stridePhase || 0, time:S.time,
-            recoil:recoilAmt, hitFlash:t.hitFlash > 0,
-            entityId:'mech_' + t.id, wx:t.x, wy:t.y, wz:t.z
+          drawUniversalSprite(ctx, mechImg, ix, iy, {
+            size:92, visualAngle, vx:t.vx || 0, vy:t.vy || 0,
+            walkDist: tr ? tr.walkDist : 0,
+            walkPhase: t.stridePhase || 0, time: S.time,
+            turnCompress: tr ? tr.turnCompress : 0,
+            turnLean: tr ? tr.turnLean : 0,
+            fireActive: tr ? tr.fireAnimTimer > 0 : false,
+            strikeActive: tr ? tr.strikeAnimTimer > 0 : false,
+            specialActive: tr ? tr.specialAnimTimer > 0 : false,
+            forceCol: sm && sm.timer > 0.25 ? 0 : undefined,
+            dropY, recoil: recoilAmt, hitFlash: t.hitFlash > 0,
+            entityId: 'mech_' + t.id, wx:t.x, wy:t.y, wz:t.z
           });
         } else {
-          drawTitanMechFallback(ctx, ix, iy, t.angle, t.stridePhase || 0, t.recoilL || 0, t.recoilR || 0, (t.siloOpenTimer || 0) > 0, 1.0, t.hitFlash > 0);
+          drawTitanMechFallback(ctx, ix, iy + dropY, visualAngle, t.stridePhase || 0, t.recoilL || 0, t.recoilR || 0, (t.siloOpenTimer || 0) > 0, 1.0, t.hitFlash > 0);
         }
-        const bw = 38, barY = mechImg ? iy - 90 : iy - 50;
+        const bw = 38, barY = mechImg ? iy - 90 + dropY : iy - 50;
         ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
         ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
         ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
@@ -677,7 +980,7 @@
 
     for (const g of S.grenades) if (g.floor === f) dl.push({ sortY:g.y, fn:() => { drawShadow(g.x, g.y, f * C.FLOOR_HEIGHT, 3, 2); const [gx, gy] = worldToScreen(g.x, g.y, g.z), ix = Math.round(gx), iy = Math.round(gy); ctx.fillStyle = '#4e5d43'; ctx.fillRect(ix - 2, iy - 3, 4, 4); ctx.fillStyle = Math.floor(g.fuse * 12) % 2 ? '#ff4444' : '#ffe066'; ctx.fillRect(ix - 1, iy - 4, 2, 1); } });
 
-    // Zombies, Custom 128x128 PNG Mini-Bosses (~68px tall) & Giant Bosses (~112px tall)
+    // Zombies, Universal 2x7 / 128x128 Mini-Bosses (~68px) & Giant Bosses (~112px)
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
       const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
@@ -686,6 +989,8 @@
 
       if (customImg) {
         const pngSize = isTrueBoss ? 112 : 68;
+        const tr = animTrack.get('z_' + z.id);
+        const visualAngle = tr ? tr.visualAngle : (z.upperAngle || 0);
         drawShadow(z.x, z.y, z.z, isTrueBoss ? 30 : 18, isTrueBoss ? 13 : 8);
         const pulse = 1 + Math.sin(S.time * 6) * 0.08;
         ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.75)';
@@ -694,9 +999,12 @@
 
         const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
         const goliathRecoil = (z.type === 'boss_goliath' && z.state === 'recover' && z.stateTimer > 0.25) ? 4 : 0;
-        drawSpritePNG(ctx, customImg, ix, iy, {
-          size: pngSize, angle: z.upperAngle, vx: z.vx, vy: z.vy,
-          walkPhase: z.stridePhase, time: S.time + z.id * 0.2,
+        drawUniversalSprite(ctx, customImg, ix, iy, {
+          size: pngSize, visualAngle, vx: z.vx, vy: z.vy,
+          walkDist: tr ? tr.walkDist : 0, walkPhase: z.stridePhase, time: S.time + z.id * 0.2,
+          turnCompress: tr ? tr.turnCompress : 0, turnLean: tr ? tr.turnLean : 0,
+          strikeActive: tr ? tr.strikeAnimTimer > 0 : false,
+          specialActive: tr ? tr.specialAnimTimer > 0 : false,
           state: z.state, stateFrac: fr, hitFlash: z.hitFlash > 0,
           flashColor: z.hitFlash > 0.045 ? 'rgba(255,255,255,0.82)' : 'rgba(255,80,80,0.65)',
           isArchon: z.type === 'boss_archon', recoil: goliathRecoil,
@@ -769,6 +1077,9 @@
     dl.sort((a, b) => a.sortY - b.sortY);
     for (let i = 0; i < dl.length; i++) dl[i].fn();
 
+    // Render active Turret-to-Mech Electric Welding Summon FX
+    for (const sm of mechSummons) if (sm.floor === f) drawMechSummonFX(sm);
+
     for (const sm of DS.fx.smokeTrails || []) { const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z); ctx.save(); ctx.globalAlpha = Math.max(0, sm.life / sm.maxLife) * 0.72; ctx.fillStyle = sm.col; ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 1, 3, 3); ctx.restore(); }
 
     for (const b of S.bullets) {
@@ -808,24 +1119,21 @@
       for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); carveCircle(cx, cy, 46, 0.92); }
       for (const pk of S.pickups) if (pk.type === 'supply_chest') { const [px, py] = worldToScreen(pk.x, pk.y, pk.z + 4); carveCircle(px, py, 36, 0.88); }
       for (const lp of lamps) { const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 0.58 : 0.16; const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16); carveCircle(lx, ly, lp.rad, isBunker ? fl * 0.65 : fl); }
+      for (const sm of mechSummons) { const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z + 12); carveCircle(sx, sy, 68, 0.96); }
       ctx.drawImage(lightCanvas, 0, 0);
     }
     if (DS.settings.gfxMode !== 'phone' && (isBunker || isOutpost || isRain)) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; for (const lp of lamps) { const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 1 : 0.25; const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16); ctx.globalAlpha = fl; ctx.fillStyle = lp.color; ctx.beginPath(); ctx.arc(lx, ly, lp.rad * 0.72, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); }
     if (isRain) { ctx.strokeStyle = 'rgba(155,195,255,0.42)'; ctx.lineWidth = 1; ctx.beginPath(); for (const rd of DS.fx.rainDrops) { ctx.moveTo(Math.round(rd.x), Math.round(rd.y)); ctx.lineTo(Math.round(rd.x - 2), Math.round(rd.y + 5)); } ctx.stroke(); }
   }
 
-  // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS & OFF-SCREEN TEAMMATES =====
+  // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS =====
   const EDGE_MIN_X = 24, EDGE_MAX_X = C.VIEW_W - 24;
   const EDGE_MIN_Y = 38, EDGE_MAX_Y = C.VIEW_H - 36;
-  const EDGE_W = EDGE_MAX_X - EDGE_MIN_X;
-  const EDGE_H = EDGE_MAX_Y - EDGE_MIN_Y;
-  const EDGE_PERIM = 2 * (EDGE_W + EDGE_H);
+  const EDGE_W = EDGE_MAX_X - EDGE_MIN_X, EDGE_H = EDGE_MAX_Y - EDGE_MIN_Y, EDGE_PERIM = 2 * (EDGE_W + EDGE_H);
 
   function pointToPerimeter(x, y) {
-    const cx = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, x));
-    const cy = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, y));
-    const dTop = Math.abs(cy - EDGE_MIN_Y), dBot = Math.abs(EDGE_MAX_Y - cy);
-    const dLeft = Math.abs(cx - EDGE_MIN_X), dRight = Math.abs(EDGE_MAX_X - cx);
+    const cx = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, x)), cy = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, y));
+    const dTop = Math.abs(cy - EDGE_MIN_Y), dBot = Math.abs(EDGE_MAX_Y - cy), dLeft = Math.abs(cx - EDGE_MIN_X), dRight = Math.abs(EDGE_MAX_X - cx);
     const m = Math.min(dTop, dBot, dLeft, dRight);
     if (m === dTop) return cx - EDGE_MIN_X;
     if (m === dRight) return EDGE_W + (cy - EDGE_MIN_Y);
@@ -835,12 +1143,9 @@
 
   function perimeterToPoint(s) {
     let p = ((s % EDGE_PERIM) + EDGE_PERIM) % EDGE_PERIM;
-    if (p <= EDGE_W) return [EDGE_MIN_X + p, EDGE_MIN_Y];
-    p -= EDGE_W;
-    if (p <= EDGE_H) return [EDGE_MAX_X, EDGE_MIN_Y + p];
-    p -= EDGE_H;
-    if (p <= EDGE_W) return [EDGE_MAX_X - p, EDGE_MAX_Y];
-    p -= EDGE_W;
+    if (p <= EDGE_W) return [EDGE_MIN_X + p, EDGE_MIN_Y]; p -= EDGE_W;
+    if (p <= EDGE_H) return [EDGE_MAX_X, EDGE_MIN_Y + p]; p -= EDGE_H;
+    if (p <= EDGE_W) return [EDGE_MAX_X - p, EDGE_MAX_Y]; p -= EDGE_W;
     return [EDGE_MIN_X, EDGE_MAX_Y - p];
   }
 
@@ -852,31 +1157,24 @@
     const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio) => {
       const [mx, my] = worldToScreen(wx, wy, wz);
       if (mx >= 10 && mx <= C.VIEW_W - 10 && my >= 14 && my <= C.VIEW_H - 14) return;
-      const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5);
-      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5), dx = Math.cos(ang), dy = Math.sin(ang);
       const tX = Math.abs(dx) > 0.001 ? ((dx > 0 ? EDGE_MAX_X : EDGE_MIN_X) - C.VIEW_W * 0.5) / dx : 99999;
       const tY = Math.abs(dy) > 0.001 ? ((dy > 0 ? EDGE_MAX_Y : EDGE_MIN_Y) - C.VIEW_H * 0.5) / dy : 99999;
       const t = Math.min(tX, tY);
       const ex = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, C.VIEW_W * 0.5 + dx * t));
       const ey = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, C.VIEW_H * 0.5 + dy * t));
       const distM = Math.max(1, Math.round(Math.hypot(wx - localP.x, wy - localP.y) / 14));
-      badges.push({
-        ex, ey, s: pointToPerimeter(ex, ey), ang, color,
-        badgeText, labelText: `${labelText}${distM}M`, prio
-      });
+      badges.push({ ex, ey, s: pointToPerimeter(ex, ey), ang, color, badgeText, labelText: `${labelText}${distM}M`, prio });
     };
 
     if (S.players.length > 1) {
       for (const m of S.players) {
         if (m.id === localP.id || m.dead) continue;
         const pulseDown = m.downed && (Math.floor(S.time * 6) % 2 === 0);
-        const col = m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#34c768';
-        pushBadge(m.x, m.y, m.z + 8, col, m.name.slice(0, 7), m.downed ? '+REV ' : '', m.downed ? 0 : 4);
+        pushBadge(m.x, m.y, m.z + 8, m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#34c768', m.name.slice(0, 7), m.downed ? '+REV ' : '', m.downed ? 0 : 4);
       }
     }
-    for (const pk of S.pickups) {
-      if (pk.type === 'supply_chest') pushBadge(pk.x, pk.y, pk.z, '#ffd447', 'CHEST', `${pk.floor + 1}F `, 1);
-    }
+    for (const pk of S.pickups) if (pk.type === 'supply_chest') pushBadge(pk.x, pk.y, pk.z, '#ffd447', 'CHEST', `${pk.floor + 1}F `, 1);
     if (S.waveState === 'active' && S.zombiesToSpawn === 0 && S.zombies.length > 0 && S.zombies.length <= 3) {
       for (const z of S.zombies) pushBadge(z.x, z.y, z.z, '#ff4d4d', 'ZOMBIE', `${z.floor + 1}F `, 2);
     }
@@ -889,28 +1187,21 @@
       }
     }
 
-    if (badges.length === 0) return;
-
-    // Sort & de-overlap any badges within 42px along the screen border perimeter
+    if (!badges.length) return;
     badges.sort((a, b) => (a.prio - b.prio) || (a.s - b.s));
     const MIN_SEP = 42;
     for (let iter = 0; iter < 8; iter++) {
       let moved = false;
       for (let i = 0; i < badges.length; i++) {
         for (let j = i + 1; j < badges.length; j++) {
-          const a = badges[i], b = badges[j];
-          const dist = Math.hypot(a.ex - b.ex, a.ey - b.ey);
+          const a = badges[i], b = badges[j], dist = Math.hypot(a.ex - b.ex, a.ey - b.ey);
           if (dist < MIN_SEP) {
-            let ds = b.s - a.s;
-            if (ds > EDGE_PERIM * 0.5) ds -= EDGE_PERIM;
-            if (ds < -EDGE_PERIM * 0.5) ds += EDGE_PERIM;
-            const dir = ds >= 0 ? 1 : -1;
-            const push = (MIN_SEP - dist) * 0.55 + 1.5;
+            let ds = b.s - a.s; if (ds > EDGE_PERIM * 0.5) ds -= EDGE_PERIM; if (ds < -EDGE_PERIM * 0.5) ds += EDGE_PERIM;
+            const dir = ds >= 0 ? 1 : -1, push = (MIN_SEP - dist) * 0.55 + 1.5;
             a.s = ((a.s - dir * push) % EDGE_PERIM + EDGE_PERIM) % EDGE_PERIM;
             b.s = ((b.s + dir * push) % EDGE_PERIM + EDGE_PERIM) % EDGE_PERIM;
             const pa = perimeterToPoint(a.s), pb = perimeterToPoint(b.s);
-            a.ex = pa[0]; a.ey = pa[1];
-            b.ex = pb[0]; b.ey = pb[1];
+            a.ex = pa[0]; a.ey = pa[1]; b.ex = pb[0]; b.ey = pb[1];
             moved = true;
           }
         }
@@ -920,10 +1211,8 @@
 
     for (const bg of badges) {
       const ix = Math.round(bg.ex), iy = Math.round(bg.ey);
-      ctx.save(); ctx.translate(ix, iy); ctx.rotate(bg.ang);
-      ctx.fillStyle = bg.color;
-      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.closePath(); ctx.fill();
-      ctx.restore();
+      ctx.save(); ctx.translate(ix, iy); ctx.rotate(bg.ang); ctx.fillStyle = bg.color;
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.closePath(); ctx.fill(); ctx.restore();
       drawPixelText(ctx, bg.badgeText, ix, iy - 8, bg.color, 'rgba(8,10,15,0.88)');
       drawPixelText(ctx, bg.labelText, ix, iy + 2, '#fff', 'rgba(8,10,15,0.82)');
     }
@@ -977,13 +1266,12 @@
     ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(255, 34, 46, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#0c1017'; for (let i = 0; i < 13; i++) { const bx = i * 26 - 4, bh = 36 + ((i * 41) % 44); ctx.fillRect(bx, 112 - bh, 24, bh + 8); if (i % 3 === 0) { ctx.fillStyle = 'rgba(242,155,41,0.22)'; ctx.fillRect(bx + 6, 112 - bh + 9, 3, 3); ctx.fillStyle = '#0c1017'; } }
 
-    // Giant Stalking Boss Silhouette in Distant Fog (uses crisp PNG silhouette when ready!)
     const bossCycle = (t * 0.08) % 1;
     if (bossCycle < 0.72) {
       const bx = -40 + (bossCycle / 0.72) * (w + 90), bType = ['boss_brute','boss_overlord','boss_goliath','boss_archon'][Math.floor(t / 12.5) % 4];
       const bImg = getLoadedSprite(bType);
       ctx.save(); ctx.globalAlpha = 0.28;
-      if (bImg) drawSpritePNG(ctx, bImg, bx, 122, { size:96, angle:0, vx:14, walkPhase:t * 3.2, time:t, silhouette:true, silColor:'#090d14', isArchon:bType === 'boss_archon' });
+      if (bImg) drawUniversalSprite(ctx, bImg, bx, 122, { size:96, visualAngle:0, vx:14, walkDist:t * 36, walkPhase:t * 3.2, time:t, silhouette:true, silColor:'#090d14', isArchon:bType === 'boss_archon' });
       else drawCustomBossPartsFallback(ctx, bType, bx, 122, 0, 1.8, t, 'chase', 0, false);
       ctx.restore();
       ctx.fillStyle = 'rgba(255,60,60,0.65)'; ctx.fillRect(Math.round(bx) + 6, 75, 2, 2); ctx.fillRect(Math.round(bx) + 10, 75, 2, 2);
@@ -1037,7 +1325,14 @@
     if (hitmarkerTimer > 0) { hitmarkerTimer = Math.max(0, hitmarkerTimer - dt); if (hitmarkerTimer <= 0) hitmarkerKill = false; }
 
     if (DS.fx.running) {
-      if (!lastWasRunning) { lastWasRunning = true; lastTrackedKills = (DS.state.stats && DS.state.stats.kills) || 0; lastTrackedDmg = (DS.state.stats && DS.state.stats.damageDealt) || 0; lastTrackedWave = DS.state.wave || 1; }
+      if (!lastWasRunning) {
+        lastWasRunning = true;
+        lastTrackedKills = (DS.state.stats && DS.state.stats.kills) || 0;
+        lastTrackedDmg = (DS.state.stats && DS.state.stats.damageDealt) || 0;
+        lastTrackedWave = DS.state.wave || 1;
+        seenMechs.clear(); seenBosses.clear(); animTrack.clear();
+        mechSummons.length = 0; mechWrecks.length = 0;
+      }
       if (!DS.fx.paused) {
         acc += dt; let steps = 0;
         while (acc >= C.DT && steps < 4) {
@@ -1053,6 +1348,7 @@
           if (DS.fx.godMode && lp && !lp.reconnecting) { lp.hp = lp.maxHp; lp.armor = lp.maxArmor; lp.downed = false; lp.dead = false; }
           DS.sim.updateFX(); acc -= C.DT; steps++;
         }
+        updateVisualFXLists(dt);
         const st = DS.state.stats || {};
         if ((st.kills || 0) > lastTrackedKills) { lastTrackedKills = st.kills; triggerHitmarker(true); }
         else if ((st.damageDealt || 0) > lastTrackedDmg) { lastTrackedDmg = st.damageDealt; triggerHitmarker(false); }
@@ -1060,7 +1356,10 @@
         if (steps > 0) DS.ui.updateHUD();
       }
       renderGame();
-    } else { lastWasRunning = false; renderMenuBackdrop(ts); }
+    } else {
+      lastWasRunning = false;
+      renderMenuBackdrop(ts);
+    }
     animateOpenShowcases(ts);
     requestAnimationFrame(loop);
   }
