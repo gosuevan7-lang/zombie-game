@@ -15,7 +15,6 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
-  // Compatibility stub preserving DS.Sprites API contract with zero external PNG loading
   DS.Sprites = { imgs:Object.create(null), paths:Object.create(null), map:Object.create(null), get:() => null, isSheet:() => false, isReady:() => false };
 
   const animTrack = new Map();
@@ -235,7 +234,7 @@
     ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER (Players/Zombies/Bosses/Props UNTOUCHED) =====
+  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER =====
   const SPR = {
     lower:{ soldier:[], zombie:[], tank:[], boss:[] },
     upper:{
@@ -254,6 +253,11 @@
       leg:[], legFlash:[], pelvis:[], pelvisFlash:[],
       upperClosed:[], upperClosedFlash:[], upperOpen:[], upperOpenFlash:[],
       gatling:null, gatlingFlash:null, wreck:null
+    },
+    arachnid:{
+      queenBody:[], queenBodyFlash:[],
+      guardianBody:[], guardianBodyFlash:[], guardianAmber:[],
+      spiderBody:[], spiderBodyFlash:[]
     },
     turretBase:null, turretHead:[], turretMk2Head:[],
     medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
@@ -274,23 +278,20 @@
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
     E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
     MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255],
-    // Titan Siege Mech Reference Image Palette
-    MS0:[43,53,66],    // #2b3542 shadow steel
-    MS1:[74,88,104],   // #4a5868 dark slate steel
-    MS2:[108,126,147], // #6c7e93 mid slate steel
-    MS3:[149,168,189], // #95a8bd light slate steel
-    MS4:[184,203,224], // #b8cbe0 crisp bevel highlight
-    MDK:[28,40,51],    // #1c2833 hazard black / recess seam
-    MHY:[241,196,15],  // #f1c40f tactical hazard yellow
-    MVO:[255,153,0],   // #ff9900 amber T-visor outer
-    MVH:[255,224,102], // #ffe066 amber T-visor bright core
-    MR0:[168,42,36],   // #a82a24 deep red pod shade
-    MR1:[201,56,50],   // #c93832 mid red pod armor
-    MR2:[232,76,68],   // #e84c44 bright red pod bevel
-    MRW:[255,59,48],   // #ff3b30 glowing red missile warhead
-    MRP:[255,159,154], // #ff9f9a warhead specular tip
-    MBC:[56,210,255],  // #38d2ff reactor vent cyan
-    MBD:[217,164,56]   // #d9a438 brass ammo feed
+    MS0:[43,53,66], MS1:[74,88,104], MS2:[108,126,147], MS3:[149,168,189], MS4:[184,203,224],
+    MDK:[28,40,51], MHY:[241,196,15], MVO:[255,153,0], MVH:[255,224,102],
+    MR0:[168,42,36], MR1:[201,56,50], MR2:[232,76,68], MRW:[255,59,48], MRP:[255,159,154],
+    MBC:[56,210,255], MBD:[217,164,56],
+    // Spitter Queen & Brood Arachnid Chitin + Toxic Venom Palette
+    AC0:[24,30,38],    // deep obsidian chitin
+    AC1:[42,52,64],    // dark chitin plate
+    AC2:[67,81,100],   // mid chitin bevel
+    AC3:[104,122,145], // pale chitin ridge highlight
+    AVG:[38,136,48],   // deep venom green sac
+    AVB:[57,255,20],   // #39ff14 bright toxic neon emerald
+    AVH:[184,255,158], // pale venom specular glow
+    AVA:[255,178,36],  // amber-orange venom core
+    AFG:[165,178,194]  // bone/fang tip
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
@@ -340,7 +341,14 @@
     const cx = (w - 1) * 0.5, cy = (h - 1) * 0.5;
     const set = (x, y, c) => { const ix = Math.round(cx + x), iy = Math.round(cy + y); if (ix >= 0 && ix < w && iy >= 0 && iy < h) g[iy][ix] = c; };
     const box = (x0, y0, x1, y1, c) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, c); };
-    return { w, h, grid:g, set, box };
+    const ell = (ex, ey, rx, ry, c) => {
+      for (let y = Math.floor(ey - ry); y <= Math.ceil(ey + ry); y++) {
+        for (let x = Math.floor(ex - rx); x <= Math.ceil(ex + rx); x++) {
+          if (((x - ex) * (x - ex)) / (rx * rx) + ((y - ey) * (y - ey)) / (ry * ry) <= 1.0) set(x, y, c);
+        }
+      }
+    };
+    return { w, h, grid:g, set, box, ell };
   }
 
   function bakeGrid(rows, pm, ol = '#0f131a') {
@@ -362,110 +370,65 @@
   }
 
   function buildMechCaches() {
-    // Heavy bulk rework: +45% front-to-back torso depth, bulky rear fusion backpack, +4px wider stance & thicker legs/pauldrons
     const mechOl = [15, 19, 26, 255];
     const mechUnshaded = new Set(['MHY', 'MVO', 'MVH', 'MRW', 'MRP', 'MBC', 'MDK']);
 
-    // 1. Thick Upright Hydraulic Walker Leg + Wider 3-Toed Steel Foot (z = 0..19)
     const legLayers = [];
     for (let z = 0; z < 19; z++) {
       const v = mkVox(16, 12);
       if (z <= 1) {
-        // Wide planted 3-toed steel boot
-        v.box(-4, -3, -1, 3, 'MS0');
-        v.box(-1, -4, 2, 4, 'MS1');
-        v.box(3, -4, 5, -3, z === 0 ? 'MS2' : 'MS1'); // left toe
-        v.box(3, -1, 6, 1,  z === 0 ? 'MS3' : 'MS2'); // longer center toe
-        v.box(3, 3, 5, 4,   z === 0 ? 'MS2' : 'MS1'); // right toe
+        v.box(-4, -3, -1, 3, 'MS0'); v.box(-1, -4, 2, 4, 'MS1');
+        v.box(3, -4, 5, -3, z === 0 ? 'MS2' : 'MS1'); v.box(3, -1, 6, 1, z === 0 ? 'MS3' : 'MS2'); v.box(3, 3, 5, 4, z === 0 ? 'MS2' : 'MS1');
         v.set(5, -3, 'MS3'); v.set(6, 0, 'MS4'); v.set(5, 3, 'MS3');
       } else if (z <= 3) {
-        v.box(-3, -3, 3, 3, 'MS1');
-        v.box(3, -2, 4, 2, 'MS2');
-        v.box(4, -1, 4, 1, 'MS3');
+        v.box(-3, -3, 3, 3, 'MS1'); v.box(3, -2, 4, 2, 'MS2'); v.box(4, -1, 4, 1, 'MS3');
       } else if (z <= 9) {
-        // Thick vertical armored shin plate + rear hydraulic rod
-        v.box(-3, -3, 3, 3, 'MS1');
-        v.box(1, -3, 3, 3, 'MS2');
-        v.box(3, -2, 3, 2, z % 2 === 0 ? 'MS3' : 'MS4');
-        v.box(-4, -2, -4, 2, 'MDK');
-        v.box(-4, -1, -4, 1, 'MS0');
+        v.box(-3, -3, 3, 3, 'MS1'); v.box(1, -3, 3, 3, 'MS2'); v.box(3, -2, 3, 2, z % 2 === 0 ? 'MS3' : 'MS4'); v.box(-4, -2, -4, 2, 'MDK'); v.box(-4, -1, -4, 1, 'MS0');
       } else if (z <= 12) {
-        // Heavy angular knee guard shield
-        v.box(-3, -3, 3, 3, 'MS1');
-        v.box(3, -3, 4, 3, 'MS2');
-        v.box(4, -2, 4, 2, 'MS4');
-        v.set(-3, -3, 'MDK'); v.set(-3, 3, 'MDK');
+        v.box(-3, -3, 3, 3, 'MS1'); v.box(3, -3, 4, 3, 'MS2'); v.box(4, -2, 4, 2, 'MS4'); v.set(-3, -3, 'MDK'); v.set(-3, 3, 'MDK');
       } else {
-        // Thick armored thigh plates (8x7 cross-section)
-        v.box(-4, -3, 3, 3, z >= 17 ? 'MS2' : 'MS1');
-        v.box(1, -3, 3, 3, 'MS2');
-        v.box(3, -2, 3, 2, 'MS3');
-        v.box(-4, -2, -4, 2, 'MDK');
-        v.box(-2, -3, 1, -3, 'MS0'); v.box(-2, 3, 1, 3, 'MS0');
+        v.box(-4, -3, 3, 3, z >= 17 ? 'MS2' : 'MS1'); v.box(1, -3, 3, 3, 'MS2'); v.box(3, -2, 3, 2, 'MS3'); v.box(-4, -2, -4, 2, 'MDK'); v.box(-2, -3, 1, -3, 'MS0'); v.box(-2, 3, 1, 3, 'MS0');
       }
       legLayers.push(v);
     }
 
-    // 2. Wider Heavy Powerhouse Pelvis & Hip Drums (z = 16..22)
     const pelvisLayers = [];
     for (let z = 16; z < 23; z++) {
       const v = mkVox(16, 26);
       if (z <= 19) {
-        v.box(-3, -11, 3, 11, 'MDK');
-        v.box(-2, -10, 2, 10, 'MS0');
-        v.box(-2, -12, 2, -10, 'MS2'); v.box(-2, 10, 2, 12, 'MS2');
-        v.box(-1, -12, 1, -12, 'MS3'); v.box(-1, 12, 1, 12, 'MS3');
+        v.box(-3, -11, 3, 11, 'MDK'); v.box(-2, -10, 2, 10, 'MS0');
+        v.box(-2, -12, 2, -10, 'MS2'); v.box(-2, 10, 2, 12, 'MS2'); v.box(-1, -12, 1, -12, 'MS3'); v.box(-1, 12, 1, 12, 'MS3');
       }
-      v.box(-5, -6, 5, 6, z >= 21 ? 'MS2' : 'MS1');
-      v.box(5, -4, 6, 4, 'MS2');
-      v.box(6, -3, 6, 3, z >= 20 ? 'MS3' : 'MS2');
-      v.box(-6, -4, -5, 4, 'MS0');
+      v.box(-5, -6, 5, 6, z >= 21 ? 'MS2' : 'MS1'); v.box(5, -4, 6, 4, 'MS2'); v.box(6, -3, 6, 3, z >= 20 ? 'MS3' : 'MS2'); v.box(-6, -4, -5, 4, 'MS0');
       pelvisLayers.push(v);
     }
 
-    // 3. Thick Boxy V-Torso (+45% depth), Bulky Rear Fusion Backpack, Chunky Hazard Pauldrons, Recessed Cockpit Hood & Twin Red Dorsal Pods
     const mkUpperLayers = siloOpen => {
       const arr = [];
       for (let z = 22; z <= 50; z++) {
         const v = mkVox(24, 42);
-        // Thick armored waist core (z=22..24)
-        if (z <= 24) {
-          v.box(-5, -7, 5, 7, 'MDK');
-          v.box(-4, -6, 4, 6, 'MS0');
-          v.box(4, -5, 5, 5, 'MS1');
-        }
-        // Thick Heroic V-Tapered Armored Chest + Protruding Front Plate (z=25..34)
+        if (z <= 24) { v.box(-5, -7, 5, 7, 'MDK'); v.box(-4, -6, 4, 6, 'MS0'); v.box(4, -5, 5, 5, 'MS1'); }
         if (z >= 25 && z <= 34) {
           const halfW = Math.min(11, 6 + Math.floor((z - 25) * 0.6));
           v.box(-7, -halfW, 7, halfW, z >= 32 ? 'MS2' : 'MS1');
-          // Protruding beveled armored chest plate in front (+7..+9)
           v.box(6, -halfW + 1, 8, halfW - 1, z >= 31 ? 'MS3' : 'MS2');
           v.box(9, -Math.max(3, halfW - 3), 9, Math.max(3, halfW - 3), 'MS4');
-          if (z >= 26 && z <= 33) v.set(9, 0, 'MDK'); // center armor seam
+          if (z >= 26 && z <= 33) v.set(9, 0, 'MDK');
           if (z === 28 || z === 29) { v.set(9, -4, 'MBC'); v.set(9, 4, 'MBC'); }
         }
-        // Bulky Rear Fusion Backpack + Twin Glowing Exhaust Vents (z=25..38)
         if (z >= 25 && z <= 38) {
           v.box(-10, -7, -6, 7, z >= 36 ? 'MS2' : z >= 29 ? 'MS1' : 'MS0');
           v.box(-10, -6, -9, 6, z >= 37 ? 'MS3' : 'MS0');
-          // Center backpack armor spine seam
           v.box(-10, -1, -10, 1, 'MDK');
-          // Top cooling slats
           if (z >= 36 && z <= 38) { v.box(-9, -5, -7, -3, 'MS3'); v.box(-9, 3, -7, 5, 'MS3'); }
-          // Twin glowing thruster exhaust vents on rear face
-          if (z >= 27 && z <= 33) {
-            v.box(-10, -5, -10, -3, z === 30 ? 'MVH' : 'MVO');
-            v.box(-10, 3, -10, 5, z === 30 ? 'MVH' : 'MVO');
-          }
+          if (z >= 27 && z <= 33) { v.box(-10, -5, -10, -3, z === 30 ? 'MVH' : 'MVO'); v.box(-10, 3, -10, 5, z === 30 ? 'MVH' : 'MVO'); }
         }
-        // Chunkier Hazard-Striped Square Shoulder Pauldrons (+2px depth -> x:-7..7, y:±11..±19)
         if (z >= 29 && z <= 40) {
           for (const side of [-1, 1]) {
             const y0 = side < 0 ? -19 : 11, y1 = side < 0 ? -11 : 19;
             v.box(-7, y0, 7, y1, z >= 38 ? 'MS2' : 'MS1');
             if (z >= 39) v.box(-6, y0 + 1, 6, y1 - 1, 'MS3');
             if (z === 40) v.box(-4, y0 + 2, 4, y1 - 2, 'MS4');
-            // Diagonal yellow-and-black tactical hazard stripes on front (+7) & outer side (±19)
             if (z >= 30 && z <= 38) {
               for (let yy = y0 + 1; yy <= y1 - 1; yy++) v.set(7, yy, ((z + Math.abs(yy)) % 4 < 2) ? 'MHY' : 'MDK');
               const oy = side < 0 ? -19 : 19;
@@ -473,34 +436,22 @@
             }
           }
         }
-        // Protective Recessed Cockpit Hood / Armor Collar framing the head (z=35..41)
-        if (z >= 35 && z <= 41) {
-          v.box(-6, -6, 3, 6, z >= 40 ? 'MS2' : 'MS1');
-          v.box(-5, -5, 4, 5, 'MDK');
-        }
-        // Recessed Boxy Cockpit Head & Wide Glowing Amber-Orange T-Visor (z=36..42)
+        if (z >= 35 && z <= 41) { v.box(-6, -6, 3, 6, z >= 40 ? 'MS2' : 'MS1'); v.box(-5, -5, 4, 5, 'MDK'); }
         if (z >= 36 && z <= 42) {
-          v.box(-4, -4, 5, 4, z >= 41 ? 'MS3' : 'MS2');
-          v.box(5, -3, 6, 3, 'MS1');
+          v.box(-4, -4, 5, 4, z >= 41 ? 'MS3' : 'MS2'); v.box(5, -3, 6, 3, 'MS1');
           if (z === 42) v.box(-3, -3, 4, 3, 'MS4');
           if (z >= 37 && z <= 41) v.box(6, -3, 6, 3, 'MDK');
           if (z >= 37 && z <= 39) v.set(6, 0, z === 38 ? 'MVH' : 'MVO');
           if (z === 40 || z === 41) { v.box(6, -3, 6, 3, 'MVO'); v.box(6, -2, 6, 2, 'MVH'); }
         }
-        // Twin Separated Red Dorsal Missile Pods atop thick shoulders (z=41..50)
         if (z >= 41 && z <= (siloOpen ? 50 : 48)) {
           for (const side of [-1, 1]) {
             const y0 = side < 0 ? -16 : 8, y1 = side < 0 ? -8 : 16;
             if (z <= 47) {
               v.box(-6, y0, 5, y1, z >= 46 ? 'MR2' : z >= 43 ? 'MR1' : 'MR0');
-              v.box(-7, y0 + 1, -5, y1 - 1, 'MS1'); // rear steel bracket
+              v.box(-7, y0 + 1, -5, y1 - 1, 'MS1');
               if (z >= 42 && z <= 46) v.box(5, y0 + 1, 5, y1 - 1, 'MDK');
-              if (z === 43 || z === 45) {
-                for (const wy of [y0 + 2, y0 + 4, y0 + 6]) {
-                  v.set(5, wy, siloOpen ? 'MVH' : 'MRW');
-                  if (siloOpen) v.set(6, wy, 'MRW');
-                }
-              }
+              if (z === 43 || z === 45) for (const wy of [y0 + 2, y0 + 4, y0 + 6]) { v.set(5, wy, siloOpen ? 'MVH' : 'MRW'); if (siloOpen) v.set(6, wy, 'MRW'); }
             } else {
               if (siloOpen) v.box(-6, y0, -1, y1, 'MR2');
               else v.box(-5, y0 + 1, 4, y1 - 1, 'MR2');
@@ -512,10 +463,7 @@
       return arr;
     };
 
-    const upperClosed = mkUpperLayers(false);
-    const upperOpen = mkUpperLayers(true);
-
-    // 4. Long 15px Protruding Multi-Barrel Rotary Gatling Cannon w/ Perforated Cooling Shroud
+    const upperClosed = mkUpperLayers(false), upperOpen = mkUpperLayers(true);
     const gatPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', '4':'#b8cbe0', 'k':'#0f131a', 'b':'#d9a438' };
     const gatCv = bakeGrid([
       '.12232..................',
@@ -530,7 +478,6 @@
     const gfc = gatFlash.getContext('2d'); gfc.imageSmoothingEnabled = false;
     gfc.drawImage(gatCv, 0, 0); gfc.globalCompositeOperation = 'source-in'; gfc.fillStyle = '#fff8eb'; gfc.fillRect(0, 0, gatFlash.width, gatFlash.height);
 
-    // 5. Heavy Collapsed Smoking Mech Wreck
     const wPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', 'k':'#1c2833', 'y':'#f1c40f', 'o':'#ff9900', 'e':'#ffe066', 'r':'#c93832', 'w':'#ff3b30' };
     SPR.mech.wreck = bakeGrid([
       '.............01122332210..............',
@@ -549,9 +496,7 @@
       '..00.....0000.........00000.........'
     ], wPM);
 
-    SPR.mech.gatling = gatCv;
-    SPR.mech.gatlingFlash = gatFlash;
-
+    SPR.mech.gatling = gatCv; SPR.mech.gatlingFlash = gatFlash;
     const baseOpts = { outline:mechOl, unshadedKeys:mechUnshaded, sliceH:0.5, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:100 };
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
@@ -563,6 +508,126 @@
       SPR.mech.upperClosedFlash.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70, whiteFlash:true }));
       SPR.mech.upperOpen.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70 }));
       SPR.mech.upperOpenFlash.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70, whiteFlash:true }));
+    }
+  }
+
+  // ===== SPITTER QUEEN, ACID SPIDERLING & GOLIATH BROOD GUARDIAN 2.5D Z-STACKED CACHES =====
+  function buildArachnidCaches() {
+    const arOl = [15, 19, 26, 255];
+    const arUnshaded = new Set(['AVB', 'AVH', 'AVA', 'AVG']);
+
+    // 1. Spitter Queen (2.8x Giant Boss): Dark-chitin cephalothorax + emerald eye cluster + fangs + massive bloated green-and-amber abdomen
+    const queenLayers = [];
+    for (let z = 0; z < 18; z++) {
+      const v = mkVox(32, 24);
+      // Bloated translucent venom abdomen (x: -14..+2, z: 2..17)
+      if (z >= 1 && z <= 16) {
+        const dz = (z - 8.5) / 8.0;
+        const f = Math.sqrt(Math.max(0.08, 1 - dz * dz));
+        const rx = 8.5 * f, ry = 8.0 * f;
+        v.ell(-6, 0, rx, ry, z >= 13 ? 'AVB' : z >= 5 ? 'AVG' : 'AC0');
+        // Glowing green-and-amber venom pustules bulging through abdomen sides
+        if (z >= 5 && z <= 14) {
+          v.ell(-4, -ry * 0.65, 2.2, 2.0, z >= 9 ? 'AVA' : 'AVB');
+          v.ell(-4,  ry * 0.65, 2.2, 2.0, z >= 9 ? 'AVA' : 'AVB');
+          v.ell(-9, -ry * 0.45, 2.0, 1.8, 'AVB');
+          v.ell(-9,  ry * 0.45, 2.0, 1.8, 'AVB');
+          if (z >= 11 && z <= 13) { v.set(-4, -Math.round(ry * 0.65), 'AVH'); v.set(-4, Math.round(ry * 0.65), 'AVH'); }
+        }
+        // Dark segmented chitin dorsal carapace plates along spine
+        if (z >= 10) {
+          const sw = Math.max(1, Math.round(4 * f));
+          v.ell(-5, 0, rx * 0.85, sw, z >= 15 ? 'AC3' : z >= 12 ? 'AC2' : 'AC1');
+          if (z === 15 || z === 16) { v.set(-12, 0, 'AVB'); v.set(-13, 0, 'AC3'); } // rear spinneret horn
+        }
+      }
+      // Armored dark-chitin cephalothorax (x: +2..+11, z: 2..11)
+      if (z >= 2 && z <= 11) {
+        const dz = (z - 6.0) / 5.5;
+        const f = Math.sqrt(Math.max(0.15, 1 - dz * dz));
+        v.ell(6, 0, 4.8 * f, 4.6 * f, z >= 9 ? 'AC3' : z >= 6 ? 'AC2' : 'AC1');
+        // Cluster of glowing emerald eyes (#39ff14) on front carapace
+        if (z === 7 || z === 8) {
+          v.set(10, -2, 'AVB'); v.set(10, 0, 'AVH'); v.set(10, 2, 'AVB');
+          v.set(9, -3, 'AVB');  v.set(9, 3, 'AVB');
+        }
+        if (z === 9) { v.set(9, -1, 'AVB'); v.set(9, 1, 'AVB'); }
+      }
+      // Curved venomous fangs / mandibles (z: 2..5)
+      if (z >= 2 && z <= 5) {
+        v.box(10, -3, 13, -2, z === 2 ? 'AVB' : 'AFG');
+        v.box(10, 2, 13, 3,   z === 2 ? 'AVB' : 'AFG');
+        v.set(14, -2, 'AVB'); v.set(14, 2, 'AVB');
+      }
+      queenLayers.push(v);
+    }
+
+    // 2. Goliath Brood Guardian (1.85x+ Tank Mini-Boss): Heavy obsidian-chitin brute, thick front pincers & glowing dorsal bio-sacs
+    const mkGuardianLayers = amberShift => {
+      const arr = [];
+      for (let z = 0; z < 14; z++) {
+        const v = mkVox(24, 20);
+        // Thick armored obsidian carapace body (x: -8..+6)
+        if (z >= 1 && z <= 11) {
+          const f = z >= 9 ? 0.72 : z <= 2 ? 0.78 : 1.0;
+          v.ell(-1, 0, 8.2 * f, 7.2 * f, z >= 9 ? 'AC2' : z >= 4 ? 'AC1' : 'AC0');
+          if (z >= 7) v.ell(0, 0, 6.2 * f, 5.2 * f, 'AC3');
+          // Jagged shoulder spikes
+          if (z >= 5 && z <= 9) { v.box(1, -8, 3, -7, 'AC2'); v.box(1, 7, 3, 8, 'AC2'); }
+        }
+        // Glowing dorsal toxic-green (or amber-green on respawn) bio-sacs erupting from back
+        if (z >= 7 && z <= 13) {
+          const coreCol = amberShift ? 'AVA' : 'AVH';
+          const midCol = amberShift ? 'AVB' : 'AVB';
+          v.ell(-3, -2, 2.5, 2.2, z >= 11 ? coreCol : midCol);
+          v.ell(-3,  2, 2.5, 2.2, z >= 11 ? coreCol : midCol);
+          v.ell(-6,  0, 2.4, 2.4, z >= 11 ? coreCol : 'AVG');
+        }
+        // Armored face & eyes
+        if (z >= 4 && z <= 8) {
+          v.box(5, -4, 7, 4, 'AC2');
+          if (z === 6 || z === 7) { v.set(7, -2, 'AVB'); v.set(7, 0, 'AVH'); v.set(7, 2, 'AVB'); }
+        }
+        // Massive thick front crushing pincers (x: +6..+11)
+        if (z >= 1 && z <= 6) {
+          for (const s of [-1, 1]) {
+            v.box(5, s < 0 ? -7 : 4, 8, s < 0 ? -4 : 7, z >= 5 ? 'AC3' : 'AC1');
+            v.box(8, s < 0 ? -6 : 3, 10, s < 0 ? -3 : 6, 'AC2');
+            v.set(11, s < 0 ? -4 : 4, 'AFG');
+            v.set(11, s < 0 ? -3 : 3, 'AVB');
+          }
+        }
+        arr.push(v);
+      }
+      return arr;
+    };
+
+    // 3. Acid Spiderling (0.45x Fast Minion): Neon-green 6-legged fast mite with glowing emerald eyes
+    const spiderLayers = [];
+    for (let z = 0; z < 6; z++) {
+      const v = mkVox(10, 8);
+      if (z >= 1 && z <= 5) {
+        v.ell(-2, 0, 2.6, 2.4, z >= 4 ? 'AVH' : z >= 2 ? 'AVB' : 'AVG');
+        v.box(1, -2, 3, 2, z >= 4 ? 'AC2' : 'AC1');
+        if (z === 3 || z === 4) { v.set(4, -1, 'AVB'); v.set(4, 1, 'AVB'); }
+      }
+      spiderLayers.push(v);
+    }
+
+    const gNorm = mkGuardianLayers(false), gAmb = mkGuardianLayers(true);
+    const qOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:36 };
+    const gOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:28 };
+    const sOpts = { outline:arOl, unshadedKeys:arUnshaded, sliceH:0.55, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:12 };
+
+    for (let i = 0; i < C.ANGLE_STEPS; i++) {
+      const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
+      SPR.arachnid.queenBody.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:70, zStart:2, baseY:48 }));
+      SPR.arachnid.queenBodyFlash.push(stackSprite(queenLayers, a, { ...qOpts, canvasSize:70, zStart:2, baseY:48, whiteFlash:true }));
+      SPR.arachnid.guardianBody.push(stackSprite(gNorm, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34 }));
+      SPR.arachnid.guardianBodyFlash.push(stackSprite(gNorm, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34, whiteFlash:true }));
+      SPR.arachnid.guardianAmber.push(stackSprite(gAmb, a, { ...gOpts, canvasSize:48, zStart:2, baseY:34 }));
+      SPR.arachnid.spiderBody.push(stackSprite(spiderLayers, a, { ...sOpts, canvasSize:22, zStart:1, baseY:15 }));
+      SPR.arachnid.spiderBodyFlash.push(stackSprite(spiderLayers, a, { ...sOpts, canvasSize:22, zStart:1, baseY:15, whiteFlash:true }));
     }
   }
 
@@ -657,12 +722,97 @@
     SPR.coin = stackSprite(coinL,0,{canvasSize:12,zStart:0,totalNormSteps:4,baseY:8});
 
     buildMechCaches();
+    buildArachnidCaches();
   }
 
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // ===== HEAVY BULK TITAN SIEGE MECH RENDERER (Thicker Torso, Wide Stance, Chunky Pauldrons) =====
+  // ===== 6-LEGGED JOINTED ARACHNID TRIPOD STRIDE RENDERER (Spitter Queen, Brood Guardian, Acid Spiderling) =====
+  function drawArachnidLegs(c2, ix, iy, angle, stridePhase, reach, hipSpread, kneeH, segW, chitinCol, hiCol, hitFlash, backHalf) {
+    const fwdX = Math.cos(angle), fwdY = Math.sin(angle), perpX = -fwdY, perpY = fwdX;
+    const legs = [];
+    for (const side of [-1, 1]) {
+      for (let li = 0; li < 3; li++) {
+        const tripodAlt = ((li + (side > 0 ? 1 : 0)) % 2 === 0) ? 1 : -1;
+        const swing = Math.sin(stridePhase) * tripodAlt;
+        const lift = Math.max(0, Math.cos(stridePhase) * tripodAlt) * (kneeH * 0.45);
+        const fan = (1 - li) * 0.48 + swing * 0.22; // front (+0.48), mid (0), rear (-0.48)
+        const legAng = angle + side * (Math.PI * 0.5) - fan * side;
+        const hx = ix + (fwdX * (1 - li) * hipSpread * 0.45 + perpX * side * hipSpread * 0.42);
+        const hy = iy - kneeH * 0.35 + (fwdY * (1 - li) * hipSpread * 0.45 + perpY * side * hipSpread * 0.42) * C.Y_SQUASH;
+        const kx = hx + Math.cos(legAng) * (reach * 0.52);
+        const ky = hy + Math.sin(legAng) * (reach * 0.52) * C.Y_SQUASH - kneeH * 0.65 - lift * 0.4;
+        const fx = hx + Math.cos(legAng) * reach;
+        const fy = hy + Math.sin(legAng) * reach * C.Y_SQUASH - lift;
+        const isBack = (hy + fy) * 0.5 < iy - 1;
+        if (isBack !== backHalf) continue;
+        legs.push({ sortY: fy, hx, hy, kx, ky, fx, fy });
+      }
+    }
+    legs.sort((a, b) => a.sortY - b.sortY);
+    c2.lineCap = 'round'; c2.lineJoin = 'round';
+    for (const lg of legs) {
+      // 1px #0f131a outer dark outline
+      c2.strokeStyle = '#0f131a'; c2.lineWidth = segW + 2;
+      c2.beginPath(); c2.moveTo(Math.round(lg.hx), Math.round(lg.hy)); c2.lineTo(Math.round(lg.kx), Math.round(lg.ky)); c2.lineTo(Math.round(lg.fx), Math.round(lg.fy)); c2.stroke();
+      // Main chitin limb
+      c2.strokeStyle = hitFlash ? '#fff8eb' : chitinCol; c2.lineWidth = segW;
+      c2.beginPath(); c2.moveTo(Math.round(lg.hx), Math.round(lg.hy)); c2.lineTo(Math.round(lg.kx), Math.round(lg.ky)); c2.lineTo(Math.round(lg.fx), Math.round(lg.fy)); c2.stroke();
+      // Crisp chitin knee bevel highlight
+      if (!hitFlash) {
+        c2.fillStyle = hiCol;
+        c2.fillRect(Math.round(lg.kx) - 1, Math.round(lg.ky) - 1, 2, 2);
+      }
+    }
+  }
+
+  function drawSpitterQueen(c2, ix, iy, angle, stridePhase, t, state, stateFrac, hitFlash, isPhase2, scale = 1.0) {
+    c2.save(); c2.imageSmoothingEnabled = false;
+    c2.translate(Math.round(ix), Math.round(iy));
+    if (scale !== 1.0) c2.scale(scale, scale);
+
+    const bob = -Math.abs(Math.sin(stridePhase)) * 1.4 + (state === 'queen_acid_windup' ? -stateFrac * 2.5 : 0);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#2d3744', '#687a91', hitFlash, true);
+    const qArr = hitFlash ? SPR.arachnid.queenBodyFlash : SPR.arachnid.queenBody;
+    c2.drawImage(qArr[angleToIdx(angle)], -35, Math.round(-48 + bob));
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 25, 11, 10, 3, '#384454', '#7c90a8', hitFlash, false);
+
+    // Animated dripping toxic venom under fangs + Phase 2 pulsing aura
+    const fx = Math.round(Math.cos(angle) * 16), fy = Math.round(Math.sin(angle) * 12 * C.Y_SQUASH - 8 + bob);
+    const drip = Math.floor((t * 14) % 6);
+    c2.fillStyle = '#39ff14';
+    c2.fillRect(fx, fy + drip, 2, 2);
+    if (isPhase2 && Math.floor(t * 8) % 2 === 0) {
+      c2.strokeStyle = 'rgba(57,255,20,0.45)'; c2.lineWidth = 1;
+      c2.beginPath(); c2.ellipse(0, 1, 22, 10, 0, 0, Math.PI * 2); c2.stroke();
+    }
+    c2.restore();
+  }
+
+  function drawBroodGuardian(c2, ix, iy, angle, stridePhase, sc, t, state, stateFrac, hitFlash, gen = 0) {
+    c2.save(); c2.imageSmoothingEnabled = false;
+    c2.translate(Math.round(ix), Math.round(iy));
+    if (sc !== 1.0) c2.scale(sc, sc);
+    const bob = -Math.abs(Math.sin(stridePhase)) * 1.1 + (state === 'guardian_slam_windup' ? -stateFrac * 4.5 : 0);
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#1d242e', '#526275', hitFlash, true);
+    const arr = hitFlash ? SPR.arachnid.guardianBodyFlash : (gen > 0 ? SPR.arachnid.guardianAmber : SPR.arachnid.guardianBody);
+    c2.drawImage(arr[angleToIdx(angle)], -24, Math.round(-34 + bob));
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 17, 8, 7, 2.5, '#2b3442', '#6c7e93', hitFlash, false);
+    c2.restore();
+  }
+
+  function drawSpiderling(c2, ix, iy, angle, stridePhase, moving, hitFlash) {
+    c2.save(); c2.imageSmoothingEnabled = false;
+    c2.translate(Math.round(ix), Math.round(iy));
+    const bob = moving ? -Math.abs(Math.sin(stridePhase)) * 1.0 : 0;
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#228b22', '#39ff14', hitFlash, true);
+    c2.drawImage((hitFlash ? SPR.arachnid.spiderBodyFlash : SPR.arachnid.spiderBody)[angleToIdx(angle)], -11, Math.round(-15 + bob));
+    drawArachnidLegs(c2, 0, 0, angle, stridePhase, 7.5, 4, 3.5, 1, '#2eb82e', '#b8ff9e', hitFlash, false);
+    c2.restore();
+  }
+
+  // ===== HEAVY BULK TITAN SIEGE MECH RENDERER (100% UNTOUCHED) =====
   function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
     c2.save();
     c2.imageSmoothingEnabled = false;
@@ -676,7 +826,6 @@
     const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 3.0 : 0;
     const torsoBob = moving ? Math.abs(strideSin) * 1.4 : 0;
 
-    // 1. Wider Heavy Powerhouse Stance (+4px wider: ±9.0px) & Pelvis
     const lX = -legPerpX * 9.0 + legFwdX * (strideSin * strideAmp);
     const lY = (-legPerpY * 9.0 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
     const rX = legPerpX * 9.0 - legFwdX * (strideSin * strideAmp);
@@ -691,20 +840,16 @@
     lowerParts.sort((a, b) => a.sy - b.sy);
     for (let i = 0; i < lowerParts.length; i++) lowerParts[i].draw();
 
-    // 2. Thick Boxy V-Torso, Bulky Fusion Backpack, Chunky Hazard Pauldrons, Recessed Hood & Red Pods
     const upperArr = siloOpen
       ? (hitFlash ? SPR.mech.upperOpenFlash : SPR.mech.upperOpen)
       : (hitFlash ? SPR.mech.upperClosedFlash : SPR.mech.upperClosed);
     const gatSpr = hitFlash ? SPR.mech.gatlingFlash : SPR.mech.gatling;
 
-    // 3. Long 15px Protruding Rotary Gatling Cannons mounted cleanly outside wider pauldrons (±17.5px)
     const tPerpX = -Math.sin(visualAngle), tPerpY = Math.cos(visualAngle);
     const drawGat = (sideSign, recoil, flashT) => {
       const px = Math.round(tPerpX * 17.5 * sideSign);
       const py = Math.round(tPerpY * 17.5 * sideSign * C.Y_SQUASH - 25 - torsoBob);
-      c2.save();
-      c2.translate(px, py);
-      c2.rotate(visualAngle);
+      c2.save(); c2.translate(px, py); c2.rotate(visualAngle);
       if (Math.cos(visualAngle) < 0) c2.scale(1, -1);
       c2.drawImage(gatSpr, Math.round(-5 - recoil), -4);
       if (flashT > 0) {
@@ -728,8 +873,12 @@
     c2.restore();
   }
 
-  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER (UNTOUCHED) =====
+  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER (Other 7 bosses UNTOUCHED) =====
   function drawCustomBossParts(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash, silhouette = false) {
+    if (zType === 'boss_queen') {
+      drawSpitterQueen(c2, ix, iy, angle, t * 5.2, t, state, stateFrac, hitFlash || silhouette, false, sc < 1.5 ? sc * 0.65 : 1.0);
+      return;
+    }
     const sin = Math.sin(angle), cos = Math.cos(angle), perpX = -sin, perpY = cos;
     const drawBase = (hoverZ = 0, crouch = 1.0) => {
       const idx = angleToIdx(angle), pose = Math.sin(t * (zType === 'boss_stalker' ? 8 : 4.2)) >= 0 ? 1 : 2;
@@ -747,13 +896,6 @@
       c2.beginPath(); c2.moveTo(Math.round(sx), Math.round(sy)); c2.lineTo(Math.round(ex), Math.round(ey)); c2.stroke();
       c2.fillStyle = hitFlash ? '#fff' : '#d9ccb2'; c2.fillRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
       c2.strokeStyle = '#0d1017'; c2.lineWidth = 1; c2.strokeRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
-    } else if (zType === 'boss_queen') {
-      drawBase(0, 1.0);
-      const sacPulse = 1 + Math.sin(t * 6) * 0.14 + (state === 'queen_spit_windup' ? 0.24 * stateFrac : 0);
-      const bx = Math.round(ix - cos * 6 * sc), by = Math.round(iy - 10 * sc - sin * 3 * sc);
-      c2.fillStyle = hitFlash ? '#fff' : '#6de858';
-      c2.beginPath(); c2.ellipse(bx, by, Math.round(5.5 * sc * sacPulse), Math.round(4 * sc * sacPulse), 0, 0, Math.PI * 2); c2.fill();
-      c2.strokeStyle = '#183a14'; c2.lineWidth = 1; c2.stroke();
     } else if (zType === 'boss_stalker') {
       drawBase(0, 0.84);
       for (const side of [-1, 1]) {
@@ -870,7 +1012,9 @@
     const c2 = cv.getContext('2d'), w = cv.width, h = cv.height; c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, w, h);
     const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
     c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.82, 16, 7, 0, 0, Math.PI * 2); c2.fill();
-    if (isBoss) {
+    if (zType === 'boss_queen') {
+      drawSpitterQueen(c2, w * 0.5, h * 0.78, time * 1.1, time * 5.2, time, 'chase', 0, false, false, 0.95);
+    } else if (isBoss) {
       drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
     } else {
       const idx = angleToIdx(time * 1.1), rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, sc = isT ? 1.75 : 1.95, pose = Math.sin(time * 4.5) >= 0 ? 1 : 2;
@@ -919,10 +1063,80 @@
     if (st.w >= 100) drawPixelText(ctx, `▲ ${st.floorHigh + 1}F`, Math.round(mx), Math.round(my) + 4, '#ffd447');
   }
 
+  // ===== INFESTED BROOD TERRITORY GROUND VISUAL (220px Spiderweb, Pulsing Egg Mounds & Spore Pools) =====
+  function drawBroodTerritory(n, time) {
+    const [cx, cy] = worldToScreen(n.x, n.y, n.floor * C.FLOOR_HEIGHT);
+    const R = n.radius || 220, grow = Math.min(1, (n.age || 1) / 0.8), rad = R * grow;
+
+    // Toxic ground moss stain
+    const rg = ctx.createRadialGradient(cx, cy, 8, cx, cy, rad);
+    rg.addColorStop(0, 'rgba(38,96,28,0.44)');
+    rg.addColorStop(0.65, 'rgba(52,130,36,0.22)');
+    rg.addColorStop(1, 'rgba(20,45,16,0)');
+    ctx.save();
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.ellipse(Math.round(cx), Math.round(cy), rad, rad * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill();
+
+    // White-green spiderweb radial spokes & concentric jagged rings
+    ctx.strokeStyle = 'rgba(206,238,198,0.34)';
+    ctx.lineWidth = 1;
+    const spokes = 12;
+    for (let s = 0; s < spokes; s++) {
+      const a = (s / spokes) * Math.PI * 2 + (n.seed || 0) * 0.1;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * C.Y_SQUASH); ctx.stroke();
+    }
+    for (const frac of [0.22, 0.42, 0.64, 0.86]) {
+      const rr = rad * frac;
+      ctx.beginPath();
+      for (let s = 0; s <= spokes; s++) {
+        const a = (s / spokes) * Math.PI * 2 + (n.seed || 0) * 0.1;
+        const wob = 1 - Math.abs(Math.sin(s * 2.1)) * 0.08;
+        const px = cx + Math.cos(a) * rr * wob, py = cy + Math.sin(a) * rr * wob * C.Y_SQUASH;
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Bubbling toxic spore pools & pulsing green/amber egg mounds inside territory
+    for (let m = 0; m < 7; m++) {
+      const ma = (m / 7) * Math.PI * 2 + 0.4 + (n.seed || 0), md = rad * (0.34 + (m % 3) * 0.21);
+      const mx = Math.round(cx + Math.cos(ma) * md), my = Math.round(cy + Math.sin(ma) * md * C.Y_SQUASH);
+      const pulse = 1 + Math.sin(time * 4.5 + m * 1.7) * 0.15;
+      // Spore puddle
+      ctx.fillStyle = 'rgba(57,255,20,0.28)';
+      ctx.beginPath(); ctx.ellipse(mx, my + 2, 12 * pulse, 6 * pulse, 0, 0, Math.PI * 2); ctx.fill();
+      // Web-draped egg mound
+      ctx.fillStyle = '#0f131a'; ctx.fillRect(mx - 6, my - 5, 12, 8);
+      ctx.fillStyle = '#92aa84'; ctx.fillRect(mx - 5, my - 4, 10, 6);
+      ctx.fillStyle = m % 2 === 0 ? '#39ff14' : '#ffb224';
+      ctx.fillRect(mx - 3, my - 3, 3, 3);
+      ctx.fillRect(mx + 1, my - 2, 2, 2);
+      ctx.fillStyle = '#d9ff9e'; ctx.fillRect(mx - 2, my - 3, 1, 1);
+    }
+    ctx.restore();
+  }
+
   function drawBossTelegraph(z) {
     const [ix, iy] = worldToScreen(z.x, z.y, z.z + 2);
     const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
-    if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
+    if (z.state === 'queen_acid_windup') {
+      const tgs = z.acidTargets || [];
+      ctx.save();
+      for (const tg of tgs) {
+        const [tx, ty] = worldToScreen(tg.x, tg.y, z.floor * C.FLOOR_HEIGHT + 2);
+        const r = tg.r || 44;
+        ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(Math.round(tx), Math.round(ty), r, r * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = `rgba(57,255,20,${0.14 + fr * 0.28})`;
+        ctx.beginPath(); ctx.ellipse(Math.round(tx), Math.round(ty), r * fr, r * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    } else if (z.state === 'guardian_slam_windup') {
+      ctx.save(); ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(ix, iy, 58, 58 * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(57,255,20,${0.16 + fr * 0.26})`;
+      ctx.beginPath(); ctx.ellipse(ix, iy, 58 * fr, 58 * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    } else if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
       const len = z.state === 'leap_windup' ? 76 : 135, [tx, ty] = worldToScreen(z.x + z.lungeDirX * len, z.y + z.lungeDirY * len, z.z + 2);
       ctx.save(); ctx.strokeStyle = 'rgba(255,55,55,0.45)'; ctx.lineWidth = z.state === 'brute_charge_windup' ? 18 : 11;
       ctx.beginPath(); ctx.moveTo(ix, iy); ctx.lineTo(tx, ty); ctx.stroke();
@@ -955,7 +1169,32 @@
 
     const S = DS.state;
     for (const d of DS.fx.decals) { if (d.floor !== f) continue; const [dx, dy] = worldToScreen(d.x, d.y, d.z); ctx.fillStyle = d.color; ctx.fillRect(Math.round(dx - d.r * 0.5), Math.round(dy - d.r * 0.3), d.r, Math.max(2, Math.round(d.r * 0.6))); }
-    for (const ap of S.acidPools) { if (ap.floor !== f) continue; const [ax, ay] = worldToScreen(ap.x, ap.y, ap.floor * C.FLOOR_HEIGHT); ctx.fillStyle = 'rgba(108,235,84,0.34)'; ctx.beginPath(); ctx.ellipse(Math.round(ax), Math.round(ay), ap.radius, ap.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); }
+
+    // Render Spitter Queen 220px Infested Brood Territories on ground
+    for (const n of S.broodNests || []) if (n.floor === f) drawBroodTerritory(n, S.time);
+
+    // Bubbling Toxic Acid Pools (44px Queen pools + standard acid pools)
+    for (const ap of S.acidPools) {
+      if (ap.floor !== f) continue;
+      const [ax, ay] = worldToScreen(ap.x, ap.y, ap.floor * C.FLOOR_HEIGHT);
+      const ix = Math.round(ax), iy = Math.round(ay);
+      const fade = ap.timer < 0.8 ? Math.max(0.15, ap.timer / 0.8) : 1.0;
+      ctx.save(); ctx.globalAlpha *= fade;
+      ctx.fillStyle = ap.isQueenPool ? 'rgba(42,165,30,0.44)' : 'rgba(108,235,84,0.34)';
+      ctx.beginPath(); ctx.ellipse(ix, iy, ap.radius, ap.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill();
+      if (ap.isQueenPool) {
+        ctx.strokeStyle = 'rgba(57,255,20,0.75)'; ctx.lineWidth = 1; ctx.stroke();
+        // Bubbling toxic spore dots
+        for (let b = 0; b < 4; b++) {
+          const ba = S.time * 2.2 + b * 1.6 + ap.x, br = (ap.radius * 0.55) * ((b + 1) / 4);
+          const bx = Math.round(ix + Math.cos(ba) * br), by = Math.round(iy + Math.sin(ba) * br * C.Y_SQUASH - Math.abs(Math.sin(S.time * 6 + b)) * 2);
+          ctx.fillStyle = b % 2 === 0 ? '#b8ff9e' : '#39ff14';
+          ctx.fillRect(bx, by, 2, 2);
+        }
+      }
+      ctx.restore();
+    }
+
     for (const cd of S.cryoDomes || []) { if (cd.floor !== f) continue; const [cx, cy] = worldToScreen(cd.x, cd.y, cd.floor * C.FLOOR_HEIGHT); ctx.fillStyle = 'rgba(122,247,255,0.22)'; ctx.beginPath(); ctx.ellipse(Math.round(cx), Math.round(cy), cd.radius, cd.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(168,250,255,0.85)'; ctx.lineWidth = 1.5; ctx.stroke(); drawPixelText(ctx, `CRYO ${Math.ceil(cd.timer)}S`, Math.round(cx), Math.round(cy) - 10, '#9ef5ff'); }
     for (const sc of S.stimClouds || []) { if (sc.floor !== f) continue; const [sx, sy] = worldToScreen(sc.x, sc.y, sc.floor * C.FLOOR_HEIGHT); ctx.fillStyle = 'rgba(52,199,104,0.20)'; ctx.beginPath(); ctx.ellipse(Math.round(sx), Math.round(sy), sc.radius, sc.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(110,255,155,0.75)'; ctx.lineWidth = 1; ctx.stroke(); drawPixelText(ctx, `STIM ${Math.ceil(sc.timer)}S`, Math.round(sx), Math.round(sy) - 10, '#82f3aa'); }
     for (const ar of S.artilleryStrikes || []) { if (ar.floor !== f) continue; const [ax, ay] = worldToScreen(ar.x, ar.y, ar.floor * C.FLOOR_HEIGHT), fr = Math.max(0, 1 - ar.timer / ar.maxTimer); ctx.strokeStyle = 'rgba(255,212,71,0.95)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(Math.round(ax), Math.round(ay), ar.radius, ar.radius * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = 'rgba(255,70,40,0.28)'; ctx.beginPath(); ctx.ellipse(Math.round(ax), Math.round(ay), ar.radius * fr, ar.radius * fr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); drawPixelText(ctx, 'AIRSTRIKE', Math.round(ax), Math.round(ay) - 3, '#ffd447'); }
@@ -985,6 +1224,38 @@
     }
 
     const dl = [];
+
+    // Brood Eggs (Untargetable 4-Egg Burst & Giant Pulsing Guardian Bio-Egg!)
+    for (const eg of S.broodEggs || []) {
+      if (eg.floor !== f) continue;
+      dl.push({ sortY: eg.y, fn: () => {
+        const [ex, ey] = worldToScreen(eg.x, eg.y, eg.z), ix = Math.round(ex), iy = Math.round(ey);
+        if (eg.kind === 'guardian') {
+          const pulse = 1 + Math.sin(S.time * 10) * 0.14;
+          drawShadow(eg.x, eg.y, eg.floor * C.FLOOR_HEIGHT, 13, 6);
+          ctx.save(); ctx.translate(ix, iy); ctx.scale(pulse, 2 - pulse);
+          ctx.fillStyle = '#0f131a'; ctx.fillRect(-10, -14, 20, 16);
+          ctx.fillStyle = '#486b3a'; ctx.fillRect(-9, -13, 18, 14);
+          ctx.fillStyle = '#39ff14'; ctx.fillRect(-6, -10, 12, 8);
+          ctx.fillStyle = '#ffb224'; ctx.fillRect(-3, -8, 6, 4);
+          ctx.fillStyle = '#d9ff9e'; ctx.fillRect(-2, -10, 3, 2);
+          ctx.restore();
+          const fr = Math.max(0, 1 - eg.timer / Math.max(0.1, eg.maxTimer));
+          ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(ix, iy, 16, -Math.PI * 0.5, -Math.PI * 0.5 + fr * Math.PI * 2); ctx.stroke();
+          drawPixelText(ctx, `GUARDIAN ${eg.timer.toFixed(1)}S`, ix, iy - 22, '#39ff14');
+        } else {
+          drawShadow(eg.x, eg.y, eg.floor * C.FLOOR_HEIGHT, 5, 2.5);
+          const pulse = eg.phase === 'hatch' ? (1 + Math.sin(S.time * 28) * 0.18) : 1;
+          ctx.save(); ctx.translate(ix, iy); ctx.scale(pulse, pulse);
+          ctx.fillStyle = '#0f131a'; ctx.fillRect(-4, -6, 8, 7);
+          ctx.fillStyle = '#38a832'; ctx.fillRect(-3, -5, 6, 5);
+          ctx.fillStyle = '#39ff14'; ctx.fillRect(-2, -4, 4, 3);
+          ctx.fillStyle = '#d9ff9e'; ctx.fillRect(-1, -4, 2, 1);
+          ctx.restore();
+        }
+      } });
+    }
 
     for (const wr of mechWrecks) {
       if (wr.floor !== f) continue;
@@ -1063,6 +1334,37 @@
 
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
+      if (z.type === 'boss_queen') {
+        drawShadow(z.x, z.y, z.z, 22, 10);
+        const pulse = 1 + Math.sin(S.time * 6) * 0.10;
+        ctx.strokeStyle = z.queenPhase === 2 ? 'rgba(57,255,20,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 24 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+        const maxT = Math.max(0.1, z.maxStateTimer || 0.85), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
+        drawSpitterQueen(ctx, ix, iy, z.upperAngle, z.stridePhase, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0, z.queenPhase === 2, 1.0);
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy - 28, 12, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
+        return;
+      }
+      if (z.type === 'brood_guardian') {
+        const gScale = (z.customScale || 1.85) / 1.85;
+        drawShadow(z.x, z.y, z.z, 15 * gScale, 7 * gScale);
+        const maxT = Math.max(0.1, z.maxStateTimer || 0.7), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
+        drawBroodGuardian(ctx, ix, iy, z.upperAngle, z.stridePhase, gScale, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0, z.guardianGen || 0);
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(22 * gScale), 9 * gScale, 4 * gScale, 0, 0, Math.PI * 2); ctx.stroke(); }
+        const bw = Math.round(26 * gScale), barY = Math.round(iy - 28 * gScale);
+        ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 3);
+        ctx.fillStyle = (z.guardianGen || 0) > 0 ? '#ffb224' : '#39ff14';
+        ctx.fillRect(ix - bw * 0.5, barY, Math.max(1, Math.round((z.hp / Math.max(1, z.maxHp)) * bw)), 3);
+        drawPixelText(ctx, `GUARDIAN${(z.guardianGen || 0) > 0 ? ` +${z.guardianGen * 25}%` : ''}`, ix, barY - 7, (z.guardianGen || 0) > 0 ? '#ffb224' : '#39ff14');
+        return;
+      }
+      if (z.type === 'acid_spiderling') {
+        drawShadow(z.x, z.y, z.z, 5.5, 2.8);
+        const mv = Math.hypot(z.vx, z.vy) > 4;
+        drawSpiderling(ctx, ix, iy, z.upperAngle, z.stridePhase, mv, z.hitFlash > 0);
+        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - 9, 5, 2.5, 0, 0, Math.PI * 2); ctx.stroke(); }
+        return;
+      }
+
       const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
       const sc = DS.ZOMBIE_SCALE[z.type] || 1.0;
 
@@ -1116,8 +1418,12 @@
       if (sl && sl.key) drawPlayerWeapon(ctx, ix + Math.cos(pl.upperAngle) * 3 + pl.leanX, iy - 9 + bc + br + pl.leanY, pl.upperAngle, sl.key, pl.recoilKick || 0, !!pl.reloading);
       if (pl.overdriveTimer > 0) { ctx.strokeStyle = '#d96bff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 9, 5, 0, 0, Math.PI * 2); ctx.stroke(); }
       else if (pl.buffTimer > 0) { ctx.strokeStyle = 'rgba(72,201,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 7, 4, 0, 0, Math.PI * 2); ctx.stroke(); }
+      if ((pl.poisonTimer || 0) > 0) {
+        ctx.fillStyle = 'rgba(57,255,20,0.34)'; ctx.fillRect(ix - 5, iy - 16, 10, 14);
+        ctx.strokeStyle = '#39ff14'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy + 1, 8, 4.5, 0, 0, Math.PI * 2); ctx.stroke();
+      }
       if (pl.hitFlash > 0) { ctx.fillStyle = 'rgba(255,70,70,0.55)'; ctx.fillRect(ix - 4, iy - 15, 8, 12); }
-      drawPixelText(ctx, pl.name, ix, iy - 27, pl.id === DS.net.localPlayerId ? '#ffe07d' : '#9dd4ff');
+      drawPixelText(ctx, (pl.poisonTimer || 0) > 0 ? `${pl.name} [PSN]` : pl.name, ix, iy - 27, (pl.poisonTimer || 0) > 0 ? '#39ff14' : (pl.id === DS.net.localPlayerId ? '#ffe07d' : '#9dd4ff'));
     } });
 
     dl.sort((a, b) => a.sortY - b.sortY);
@@ -1138,7 +1444,17 @@
       else if (b.kind === 'rocket' || b.kind === 'grenade' || b.kind === 'cluster_rocket' || b.kind === 'micro_missile') { ctx.strokeStyle = b.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(bx2) - 1, Math.round(by2) - 1, 2, 2); }
       else { ctx.strokeStyle = b.color; ctx.lineWidth = (b.pierce > 1 || (b.tier || 0) >= 3 || b.kind === 'sniper') ? 2 : 1; ctx.beginPath(); ctx.moveTo(bx1, by1); ctx.lineTo(bx2, by2); ctx.stroke(); }
     }
-    for (const ep of S.enemyProjectiles) { if (ep.floor !== f) continue; const [ex, ey] = worldToScreen(ep.x, ep.y, ep.z); ctx.fillStyle = ep.color || '#8aff59'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 4, 4); ctx.fillStyle = ep.color ? '#ffd8d0' : '#ebffd9'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2); }
+    for (const ep of S.enemyProjectiles) {
+      if (ep.floor !== f) continue;
+      const [ex, ey] = worldToScreen(ep.x, ep.y, ep.z);
+      if (ep.isQueenGlob) {
+        ctx.fillStyle = '#0f131a'; ctx.fillRect(Math.round(ex) - 4, Math.round(ey) - 4, 8, 8);
+        ctx.fillStyle = '#39ff14'; ctx.fillRect(Math.round(ex) - 3, Math.round(ey) - 3, 6, 6);
+        ctx.fillStyle = '#d9ff9e'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 2, 2, 2);
+      } else {
+        ctx.fillStyle = ep.color || '#8aff59'; ctx.fillRect(Math.round(ex) - 2, Math.round(ey) - 2, 4, 4); ctx.fillStyle = ep.color ? '#ffd8d0' : '#ebffd9'; ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2);
+      }
+    }
     for (const mf of DS.fx.muzzleFlashes) { if (mf.floor !== f) continue; const [fx, fy] = worldToScreen(mf.x, mf.y, mf.z); ctx.fillStyle = mf.color; ctx.fillRect(Math.round(fx) - 2, Math.round(fy) - 2, 4, 4); ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(fx) - 1, Math.round(fy) - 1, 2, 2); }
     for (const ex of DS.fx.explosions) { if (ex.floor !== f) continue; const [xx, xy] = worldToScreen(ex.x, ex.y, ex.z + 4), fr = ex.life / ex.maxLife; ctx.fillStyle = `rgba(255,130,40,${fr * 0.65})`; ctx.beginPath(); ctx.ellipse(Math.round(xx), Math.round(xy), ex.r, ex.r * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = `rgba(255,240,150,${fr})`; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.restore();
@@ -1162,6 +1478,7 @@
       for (const bz of S.braziers) if (bz.litTimer > 0) { const [bx, by] = worldToScreen(bz.x, bz.y, 8); carveCircle(bx, by, 62, 0.96); }
       for (const cd of S.candles) if (cd.lit) { const [cx, cy] = worldToScreen(cd.x, cd.y, 4); carveCircle(cx, cy, 46, 0.92); }
       for (const pk of S.pickups) if (pk.type === 'supply_chest') { const [px, py] = worldToScreen(pk.x, pk.y, pk.z + 4); carveCircle(px, py, 36, 0.88); }
+      for (const n of S.broodNests || []) { const [nx, ny] = worldToScreen(n.x, n.y, n.floor * C.FLOOR_HEIGHT + 8); carveCircle(nx, ny, 95, 0.72); }
       for (const lp of lamps) { const fl = Math.sin(S.time * lp.speed + lp.phase) > -0.65 ? 0.58 : 0.16; const [lx, ly] = worldToScreen(lp.x, lp.y, lp.floor * C.FLOOR_HEIGHT + 16); carveCircle(lx, ly, lp.rad, isBunker ? fl * 0.65 : fl); }
       for (const sm of mechSummons) { const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z + 12); carveCircle(sx, sy, 68, 0.96); }
       ctx.drawImage(lightCanvas, 0, 0);
@@ -1170,7 +1487,7 @@
     if (isRain) { ctx.strokeStyle = 'rgba(155,195,255,0.42)'; ctx.lineWidth = 1; ctx.beginPath(); for (const rd of DS.fx.rainDrops) { ctx.moveTo(Math.round(rd.x), Math.round(rd.y)); ctx.lineTo(Math.round(rd.x - 2), Math.round(rd.y + 5)); } ctx.stroke(); }
   }
 
-  // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS =====
+  // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS (incl. Brood Nest Skull Pointer) =====
   const EDGE_MIN_X = 24, EDGE_MAX_X = C.VIEW_W - 24, EDGE_MIN_Y = 38, EDGE_MAX_Y = C.VIEW_H - 36;
   const EDGE_W = EDGE_MAX_X - EDGE_MIN_X, EDGE_H = EDGE_MAX_Y - EDGE_MIN_Y, EDGE_PERIM = 2 * (EDGE_W + EDGE_H);
 
@@ -1196,7 +1513,7 @@
     const S = DS.state, localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
     if (!localP) return;
     const badges = [];
-    const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio) => {
+    const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio, isSkull = false) => {
       const [mx, my] = worldToScreen(wx, wy, wz);
       if (mx >= 10 && mx <= C.VIEW_W - 10 && my >= 14 && my <= C.VIEW_H - 14) return;
       const ang = Math.atan2(my - C.VIEW_H * 0.5, mx - C.VIEW_W * 0.5), dx = Math.cos(ang), dy = Math.sin(ang);
@@ -1206,7 +1523,7 @@
       const ex = Math.max(EDGE_MIN_X, Math.min(EDGE_MAX_X, C.VIEW_W * 0.5 + dx * t));
       const ey = Math.max(EDGE_MIN_Y, Math.min(EDGE_MAX_Y, C.VIEW_H * 0.5 + dy * t));
       const distM = Math.max(1, Math.round(Math.hypot(wx - localP.x, wy - localP.y) / 14));
-      badges.push({ ex, ey, s: pointToPerimeter(ex, ey), ang, color, badgeText, labelText: `${labelText}${distM}M`, prio });
+      badges.push({ ex, ey, s: pointToPerimeter(ex, ey), ang, color, badgeText, labelText: `${labelText}${distM}M`, prio, isSkull });
     };
 
     if (S.players.length > 1) {
@@ -1215,6 +1532,11 @@
         const pulseDown = m.downed && (Math.floor(S.time * 6) % 2 === 0);
         pushBadge(m.x, m.y, m.z + 8, m.reconnecting ? '#f29b29' : m.downed ? (pulseDown ? '#ff3838' : '#ff8c8c') : '#34c768', m.name.slice(0, 7), m.downed ? '+REV ' : '', m.downed ? 0 : 4);
       }
+    }
+    // Brood Nest Skull Edge-of-Screen Pointer!
+    for (const n of S.broodNests || []) {
+      const pulseNest = Math.floor(S.time * 5) % 2 === 0;
+      pushBadge(n.x, n.y, n.floor * C.FLOOR_HEIGHT, pulseNest ? '#39ff14' : '#ff3b30', 'NEST', `${n.floor + 1}F `, 1, true);
     }
     for (const pk of S.pickups) if (pk.type === 'supply_chest') pushBadge(pk.x, pk.y, pk.z, '#ffd447', 'CHEST', `${pk.floor + 1}F `, 1);
     if (S.waveState === 'active' && S.zombiesToSpawn === 0 && S.zombies.length > 0 && S.zombies.length <= 3) {
@@ -1255,6 +1577,12 @@
       const ix = Math.round(bg.ex), iy = Math.round(bg.ey);
       ctx.save(); ctx.translate(ix, iy); ctx.rotate(bg.ang); ctx.fillStyle = bg.color;
       ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.closePath(); ctx.fill(); ctx.restore();
+      if (bg.isSkull) {
+        // Tiny pixel skull icon next to Nest badge
+        ctx.fillStyle = '#0f131a'; ctx.fillRect(ix - 3, iy - 15, 7, 6);
+        ctx.fillStyle = bg.color; ctx.fillRect(ix - 2, iy - 14, 5, 4);
+        ctx.fillStyle = '#0f131a'; ctx.fillRect(ix - 1, iy - 13, 1, 1); ctx.fillRect(ix + 1, iy - 13, 1, 1);
+      }
       drawPixelText(ctx, bg.badgeText, ix, iy - 8, bg.color, 'rgba(8,10,15,0.88)');
       drawPixelText(ctx, bg.labelText, ix, iy + 2, '#fff', 'rgba(8,10,15,0.82)');
     }
@@ -1268,9 +1596,10 @@
     radarCtx.clearRect(0, 0, w, w); radarCtx.save(); radarCtx.beginPath(); radarCtx.arc(c, c, c - 2, 0, Math.PI * 2); radarCtx.clip();
     radarCtx.strokeStyle = 'rgba(56,210,255,0.16)'; radarCtx.lineWidth = 1; radarCtx.beginPath(); radarCtx.arc(c, c, 20, 0, Math.PI * 2); radarCtx.arc(c, c, 36, 0, Math.PI * 2); radarCtx.stroke();
     radarCtx.fillStyle = 'rgba(120,150,180,0.45)'; for (const wl of DS.map.walls[p.floor] || []) { if (wl.kind === 'bush') continue; radarCtx.fillRect(c + (wl.x - p.x) * scale, c + (wl.y - p.y) * scale, Math.max(1.5, wl.w * scale), Math.max(1.5, wl.h * scale)); }
+    for (const n of DS.state.broodNests || []) { if (n.floor !== p.floor) continue; radarCtx.strokeStyle = 'rgba(57,255,20,0.6)'; radarCtx.lineWidth = 1; radarCtx.beginPath(); radarCtx.arc(c + (n.x - p.x) * scale, c + (n.y - p.y) * scale, n.radius * scale, 0, Math.PI * 2); radarCtx.stroke(); }
     radarCtx.fillStyle = '#38d2ff'; for (const st of DS.map.stairs) if (st.floorLow === p.floor || st.floorHigh === p.floor) radarCtx.fillRect(c + (st.x + st.w * 0.5 - p.x) * scale - 2, c + (st.y + st.h * 0.5 - p.y) * scale - 2, 4, 4);
     for (const pk of DS.state.pickups) if (pk.type === 'supply_chest') { radarCtx.fillStyle = '#ffd447'; radarCtx.fillRect(c + (pk.x - p.x) * scale - 2, c + (pk.y - p.y) * scale - 2, 4, 4); }
-    for (const z of DS.state.zombies) { const isB = z.type.startsWith('boss_') || z.type.startsWith('mini_'); radarCtx.fillStyle = isB ? '#ffd447' : z.floor !== p.floor ? 'rgba(255,70,70,0.45)' : '#ff4444'; radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, isB ? 3.2 : 1.7, 0, Math.PI * 2); radarCtx.fill(); }
+    for (const z of DS.state.zombies) { const isB = z.type.startsWith('boss_') || z.type.startsWith('mini_') || z.type === 'brood_guardian'; radarCtx.fillStyle = z.type === 'acid_spiderling' ? '#39ff14' : isB ? '#ffd447' : z.floor !== p.floor ? 'rgba(255,70,70,0.45)' : '#ff4444'; radarCtx.beginPath(); radarCtx.arc(c + (z.x - p.x) * scale, c + (z.y - p.y) * scale, isB ? 3.2 : 1.7, 0, Math.PI * 2); radarCtx.fill(); }
     for (const t of DS.state.turrets) if (t.kind === 'mech') { radarCtx.fillStyle = '#f1c40f'; radarCtx.fillRect(c + (t.x - p.x) * scale - 2.5, c + (t.y - p.y) * scale - 2.5, 5, 5); }
     for (const m of DS.state.players) { if (m.dead || m.id === p.id) continue; radarCtx.fillStyle = m.downed ? '#ff4444' : '#48e5ff'; radarCtx.fillRect(c + (m.x - p.x) * scale - 1.5, c + (m.y - p.y) * scale - 1.5, 3, 3); }
     radarCtx.fillStyle = '#34c768'; radarCtx.beginPath(); radarCtx.arc(c, c, 2.5, 0, Math.PI * 2); radarCtx.fill(); radarCtx.restore();

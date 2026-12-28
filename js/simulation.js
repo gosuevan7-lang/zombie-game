@@ -6,6 +6,7 @@
 
   const MAX_PARTICLES = 260;
   const MAX_DMGNUMS = 48;
+  const MAX_ACTIVE_SPIDERLINGS = 24;
   const particlePool = Array.from({ length: MAX_PARTICLES }, () => ({ active:false, x:0, y:0, z:0, vx:0, vy:0, vz:0, life:0, color:'#fff', size:1 }));
   const dmgNumPool = Array.from({ length: MAX_DMGNUMS }, () => ({ active:false, x:0, y:0, z:0, vy:0, life:0, text:'', color:'#fff' }));
 
@@ -66,6 +67,7 @@
       combo:0, comboTimer:0,
       reloading:false, reloadTimer:0, fireTimer:0, clientFireCd:0, skillCd:0, buffTimer:0,
       dashCd:0, dashTimer:0, dashDirX:0, dashDirY:0,
+      poisonTimer:0, poisonTick:0, webSlowTimer:0,
       hitFlash:0, invuln:0,
       downed:false, bleedTimer:0, reviveProgress:0, isBeingRevived:false, dead:false,
       reconnecting:false, reconnectTimer:0,
@@ -94,6 +96,7 @@
       )),
       turrets:[], medStations:[], cryoDomes:[], decoys:[], stimClouds:[], artilleryStrikes:[],
       blastDoors:[], empTransformers:[],
+      broodEggs:[], broodNests:[],
       zombies:[], bullets:[], grenades:[],
       enemyProjectiles:[], acidPools:[], mortars:[], barrels:[], destructibleCrates:[], pickups:[],
       coins:[], braziers:[], candles:[], pings:[],
@@ -572,6 +575,7 @@
     S.braziers = []; S.candles = []; S.barrels = []; S.destructibleCrates = [];
     S.coins = []; S.pings = []; S.grenades = [];
     S.cryoDomes = []; S.decoys = []; S.stimClouds = []; S.artilleryStrikes = [];
+    S.broodEggs = []; S.broodNests = [];
     S.blastDoors = (DS.map.getBlastDoorDefs ? DS.map.getBlastDoorDefs(mapId) : []).map(d => ({ ...d, hp:0, maxHp:C.BLAST_DOOR_HP || 600, hitFlash:0 }));
     S.empTransformers = (DS.map.getEmpDefs ? DS.map.getEmpDefs(mapId) : []).map(e => ({ ...e, cooldown:0, hitFlash:0 }));
     if (mapId === 'bunker') {
@@ -682,6 +686,217 @@
     DS.state.pickups.push({ id:DS.state.nextId++, type:'candle', x:sp.x, y:sp.y, z:0, floor:0, bob:0, ttl:90, maxTtl:90 });
   }
 
+  // ===== SPITTER QUEEN BROOD HELPERS =====
+  function countActiveSpiderlings() {
+    let n = 0;
+    for (const z of DS.state.zombies) if (z.type === 'acid_spiderling' && z.hp > 0) n++;
+    return n;
+  }
+
+  function spawnAcidPool(x, y, floor, radius = 44, duration = 6.0, isQueenPool = true) {
+    const S = DS.state;
+    const cx = Math.max(24, Math.min(DS.map.width - 24, x));
+    const cy = Math.max(24, Math.min(DS.map.height - 24, y));
+    while (S.acidPools.length >= 24) S.acidPools.shift();
+    S.acidPools.push({ x:cx, y:cy, floor, radius, timer:duration, maxTimer:duration, tick:0, isQueenPool });
+  }
+
+  function inflictPoison(p, duration = 3.0) {
+    if (!p || p.dead || p.downed || p.reconnecting) return;
+    const wasPoisoned = (p.poisonTimer || 0) > 0;
+    p.poisonTimer = Math.max(p.poisonTimer || 0, duration);
+    if (!wasPoisoned) {
+      p.poisonTick = 0.35;
+      emitFx({ k:'dmg', x:p.x, y:p.y, z:p.z + 10, t:'POISONED!', c:'#39ff14' });
+    }
+  }
+
+  function clampSafeSpot(x, y, floor, rad = 10) {
+    const sp = { x:Math.max(48, Math.min(DS.map.width - 48, x)), y:Math.max(48, Math.min(DS.map.height - 48, y)), floor, z:floor * C.FLOOR_HEIGHT };
+    DS.map.resolveCollisions(sp, rad, DS.state);
+    return sp;
+  }
+
+  function pickQueenNestSpot(q) {
+    const S = DS.state;
+    const alive = S.players.filter(pl => !pl.dead && !pl.downed && !pl.reconnecting);
+    const mw = DS.map.width, mh = DS.map.height;
+    const candidates = S.mapId === 'city'
+      ? [
+          { x:180, y:180 }, { x:mw - 180, y:180 }, { x:180, y:mh - 180 }, { x:mw - 180, y:mh - 180 },
+          { x:mw * 0.5, y:160 }, { x:mw * 0.5, y:mh - 160 }, { x:160, y:mh * 0.5 }, { x:mw - 160, y:mh * 0.5 }
+        ]
+      : [
+          { x:110, y:110 }, { x:mw - 110, y:110 }, { x:110, y:mh - 110 }, { x:mw - 110, y:mh - 110 }
+        ];
+    let best = candidates[0], bestScore = -1;
+    for (const c of candidates) {
+      const safe = clampSafeSpot(c.x, c.y, 0, 14);
+      let minD = 99999;
+      for (const pl of alive) minD = Math.min(minD, Math.hypot(safe.x - pl.x, safe.y - pl.y));
+      if (!alive.length) minD = Math.hypot(safe.x - q.x, safe.y - q.y);
+      if (minD > bestScore) { bestScore = minD; best = safe; }
+    }
+    return best;
+  }
+
+  function triggerQueenPhase2(q) {
+    if (!q || q.queenPhase === 2) return;
+    const S = DS.state;
+    q.queenPhase = 2;
+    q.enraged = true;
+    q.nestClaimed = false;
+    q.acidTargets = [];
+    q.state = 'queen_flee';
+    q.stateTimer = 0;
+    q.fleeStuckTimer = 0;
+    q.fleeLastX = q.x; q.fleeLastY = q.y;
+    const spot = pickQueenNestSpot(q);
+    q.nestTargetX = spot.x; q.nestTargetY = spot.y; q.nestFloor = 0;
+    q.speed = Math.round(q.speed * 1.45);
+    DS.audio.play('boss', true);
+    emitFx({ k:'shock', x:q.x, y:q.y, z:q.z, f:q.floor, maxR:92, c:'#39ff14' });
+    emitFx({ k:'banner', t:'⚠ SPITTER QUEEN IS BUILDING A NEST!' });
+  }
+
+  function establishQueenNest(q) {
+    if (q.nestClaimed) return;
+    const S = DS.state;
+    q.nestClaimed = true;
+    q.state = 'queen_nest';
+    q.vx = 0; q.vy = 0;
+    q.nestTargetX = q.x; q.nestTargetY = q.y; q.nestFloor = q.floor;
+    q.swarmCd = 0.6;
+    q.acidSpitCd = 2.0;
+    q.guardianCd = 0;
+    const nest = { id:S.nextId++, queenId:q.id, x:q.x, y:q.y, floor:q.floor, radius:220, age:0, seed:Math.floor(Math.random() * 9999) };
+    S.broodNests.push(nest);
+    q.nestId = nest.id;
+    DS.audio.play('enrage', true);
+    emitFx({ k:'shock', x:q.x, y:q.y, z:q.z, f:q.floor, maxR:180, c:'#39ff14' });
+    emitFx({ k:'burst', x:q.x, y:q.y, z:q.z + 8, c:'#39ff14', n:22, s:70 });
+    emitFx({ k:'banner', t:'☠ INFESTED BROOD TERRITORY ESTABLISHED!' });
+    layGuardianEgg(q);
+  }
+
+  function launchQueenFourEggBurst(q) {
+    const S = DS.state;
+    for (let k = 0; k < 4; k++) {
+      const ang = (k / 4) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+      const dist = 70 + Math.random() * 40; // 70–110px around her
+      const land = clampSafeSpot(q.x + Math.cos(ang) * dist, q.y + Math.sin(ang) * dist, q.floor, 8);
+      S.broodEggs.push({
+        id:S.nextId++, kind:'brood', ownerId:q.id,
+        x:q.x, y:q.y, startX:q.x, startY:q.y, tx:land.x, ty:land.y,
+        z:q.z + 16, floor:q.floor,
+        phase:'flight', flightT:0, flightDur:0.24,
+        timer:0.45, maxTimer:0.45,
+        spawnCount:(k === 3 ? 2 : 1) // 1+1+1+2 = 5 fast Acid Spiderlings total!
+      });
+    }
+    DS.audio.play('Bang 2', true);
+    emitFx({ k:'shock', x:q.x, y:q.y, z:q.z, f:q.floor, maxR:52, c:'#7dff4f' });
+  }
+
+  function layGuardianEgg(q) {
+    const S = DS.state;
+    const gen = q.guardianGen || 0;
+    const spot = clampSafeSpot(q.x + (Math.random() < 0.5 ? -36 : 36), q.y + 32, q.floor, 14);
+    const eggId = S.nextId++;
+    S.broodEggs.push({
+      id:eggId, kind:'guardian', ownerId:q.id,
+      x:spot.x, y:spot.y, startX:spot.x, startY:spot.y, tx:spot.x, ty:spot.y,
+      z:spot.z, floor:q.floor,
+      phase:'hatch', flightT:0, flightDur:0,
+      timer:3.0, maxTimer:3.0, gen
+    });
+    q.guardianAliveId = eggId;
+    emitFx({ k:'shock', x:spot.x, y:spot.y, z:spot.z, f:q.floor, maxR:48, c:'#a8ff3e' });
+    emitFx({ k:'banner', t:`🥚 BROOD GUARDIAN EGG${gen > 0 ? ` MK.${gen + 1}` : ''} HATCHING (3s)!` });
+  }
+
+  function startQueenAcidSpit(q, primaryTarget, cdSeconds) {
+    const S = DS.state;
+    const baseAng = Math.atan2(primaryTarget.y - q.y, primaryTarget.x - q.x);
+    q.angle = baseAng;
+    const targets = [];
+    const alive = S.players.filter(pl => !pl.dead && !pl.downed && !pl.reconnecting && pl.floor === q.floor);
+    const pushTarget = (tx, ty) => {
+      const d = Math.hypot(tx - q.x, ty - q.y);
+      const maxD = q.queenPhase === 2 ? 340 : 250;
+      const clampedD = Math.min(maxD, Math.max(48, d));
+      const a = Math.atan2(ty - q.y, tx - q.x);
+      targets.push({ x:Math.max(24, Math.min(DS.map.width - 24, q.x + Math.cos(a) * clampedD)), y:Math.max(24, Math.min(DS.map.height - 24, q.y + Math.sin(a) * clampedD)), r:44 });
+    };
+    pushTarget(primaryTarget.x, primaryTarget.y);
+    if (alive.length > 1) {
+      const alt = alive.find(pl => pl.id !== primaryTarget.id);
+      if (alt) pushTarget(alt.x, alt.y);
+    }
+    while (targets.length < 3) {
+      const spread = (targets.length === 1 ? -0.34 : 0.34);
+      const d = Math.min(250, Math.max(85, Math.hypot(primaryTarget.x - q.x, primaryTarget.y - q.y) + (Math.random() - 0.5) * 40));
+      targets.push({ x:Math.max(24, Math.min(DS.map.width - 24, q.x + Math.cos(baseAng + spread) * d)), y:Math.max(24, Math.min(DS.map.height - 24, q.y + Math.sin(baseAng + spread) * d)), r:44 });
+    }
+    q.acidTargets = targets;
+    q.state = 'queen_acid_windup';
+    q.stateTimer = 0.85;
+    q.maxStateTimer = 0.85;
+    q.acidSpitCd = cdSeconds;
+  }
+
+  function spawnSpiderling(x, y, floor, ownerId = 0) {
+    if (countActiveSpiderlings() >= MAX_ACTIVE_SPIDERLINGS) return null;
+    const S = DS.state, w = S.wave, pc = S.players.length;
+    const diff = DS.DIFFICULTIES[S.difficulty] || DS.DIFFICULTIES.normal;
+    const scale = (1 + (w - 1) * 0.06) * (1 + (pc - 1) * 0.35) * diff.hpMult;
+    const sp = clampSafeSpot(x, y, floor, 4.5);
+    const z = {
+      id:S.nextId++, type:'acid_spiderling', apex:false, _isBoss:false, ownerQueenId:ownerId,
+      x:sp.x, y:sp.y, z:floor * C.FLOOR_HEIGHT, floor, vx:0, vy:0, radius:4.0,
+      angle:Math.random() * 6.28, upperAngle:0, stridePhase:Math.random() * 6,
+      targetX:sp.x, targetY:sp.y, targetZ:floor * C.FLOOR_HEIGHT, targetAngle:0,
+      hp:Math.max(18, Math.round(28 * scale)), maxHp:Math.max(18, Math.round(28 * scale)),
+      speed:Math.round(148 * diff.spdMult), // ~1.45x player speed!
+      damage:Math.max(6, Math.round(9 * diff.dmgMult)), attackRange:10,
+      state:'chase', stateTimer:0, maxStateTimer:0.4, abilityCd:1.5, abilityPhase:0,
+      enraged:false, buffed:false, burnTimer:0, burnTick:0, slowTimer:0, cryoDomeSlow:false, cryoVuln:false,
+      stunTimer:0, hitFlash:0, hitSquash:0, stuckCount:0, slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0
+    };
+    S.zombies.push(z);
+    return z;
+  }
+
+  function spawnBroodGuardian(x, y, floor, queenId, gen = 0) {
+    const S = DS.state, w = S.wave, pc = S.players.length;
+    const diff = DS.DIFFICULTIES[S.difficulty] || DS.DIFFICULTIES.normal;
+    const coopScale = 1 + (pc - 1) * 0.45;
+    const hpMult = Math.pow(1.25, gen); // +25% HP per respawn cycle!
+    const szScale = 1.85 * Math.pow(1.15, gen); // +15% size per respawn cycle!
+    const hp = Math.round(980 * coopScale * diff.hpMult * (1 + Math.max(0, w - 8) * 0.03) * hpMult);
+    const sp = clampSafeSpot(x, y, floor, Math.round(12 * Math.min(1.6, szScale / 1.85)));
+    const z = {
+      id:S.nextId++, type:'brood_guardian', apex:gen > 0, _isBoss:false, _isMiniBoss:true,
+      ownerQueenId:queenId, guardianGen:gen, customScale:szScale,
+      x:sp.x, y:sp.y, z:floor * C.FLOOR_HEIGHT, floor, vx:0, vy:0,
+      radius:Math.round(12 * Math.min(1.5, szScale / 1.85)),
+      angle:0, upperAngle:0, stridePhase:0,
+      targetX:sp.x, targetY:sp.y, targetZ:floor * C.FLOOR_HEIGHT, targetAngle:0,
+      hp, maxHp:hp,
+      speed:Math.round((46 + Math.min(12, gen * 4)) * diff.spdMult),
+      damage:Math.round((24 + gen * 5) * diff.dmgMult), attackRange:19,
+      state:'chase', stateTimer:0, maxStateTimer:0.75, abilityCd:2.2, abilityPhase:0,
+      enraged:gen > 0, buffed:false, burnTimer:0, burnTick:0, slowTimer:0, cryoDomeSlow:false, cryoVuln:false,
+      stunTimer:0, hitFlash:0, hitSquash:0, stuckCount:0, bossStuckTimer:0, bossLastX:sp.x, bossLastY:sp.y,
+      slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0
+    };
+    S.zombies.push(z);
+    emitFx({ k:'shock', x:sp.x, y:sp.y, z:sp.z, f:floor, maxR:76, c:'#39ff14' });
+    emitFx({ k:'banner', t:`☠ GOLIATH BROOD GUARDIAN${gen > 0 ? ` (+${gen * 25}% HP)` : ''} HATCHED!` });
+    DS.audio.play('enrage', true);
+    return z;
+  }
+
   function startNextWave() {
     const S = DS.state, w = S.wave, pc = S.players.length;
     S.waveState = 'active';
@@ -698,6 +913,7 @@
         respawnedAny = true;
         const off = [[-22,0],[22,0],[-22,26],[22,26]][idx % 4];
         pl.dead = false; pl.downed = false; pl.isBeingRevived = false; pl.bleedTimer = 0; pl.reviveProgress = 0;
+        pl.poisonTimer = 0; pl.webSlowTimer = 0;
         pl.hp = pl.maxHp; pl.armor = pl.maxArmor; pl.x = b.x + off[0]; pl.y = b.y + off[1]; pl.floor = 0; pl.z = 0;
         pl.invuln = 2.0; pl.justRespawned = true;
       }
@@ -764,7 +980,7 @@
     else if (type === 'spitter') { hp = Math.round(48 * scale); spd = (36 + Math.min(9, w * 0.4)) * spdScale; dmg = Math.round(11 * dmgScale); rad = 5.5; ar = 11; }
     else { hp = Math.round(56 * scale); spd = (37 + Math.random() * 8 + Math.min(10, w * 0.5)) * spdScale; dmg = Math.round(12 * dmgScale); rad = 5.5; ar = 11; }
 
-    S.zombies.push({
+    const zObj = {
       id:S.nextId++, type, apex:!!isApex, _isBoss:isBoss,
       x:sp.x + (Math.random() - 0.5) * 18, y:sp.y + (Math.random() - 0.5) * 18,
       z:af * C.FLOOR_HEIGHT, floor:af, vx:0, vy:0, radius:rad, angle:0, upperAngle:0, stridePhase:Math.random() * 6,
@@ -774,7 +990,21 @@
       enraged:false, buffed:false, burnTimer:0, burnTick:0, slowTimer:0, cryoDomeSlow:false, cryoVuln:false,
       stunTimer:0, hitFlash:0, hitSquash:0, stuckCount:0, bossStuckTimer:0, bossLastX:sp.x, bossLastY:sp.y,
       slideSign:(Math.random() < 0.5 ? 1 : -1), lungeDirX:0, lungeDirY:0
-    });
+    };
+    if (type === 'boss_queen') {
+      zObj.queenPhase = 1;
+      zObj.nestClaimed = false;
+      zObj.nestTargetX = zObj.x; zObj.nestTargetY = zObj.y; zObj.nestFloor = 0; zObj.nestId = 0;
+      zObj.eggBurstCd = 5.5;
+      zObj.acidSpitCd = 3.2;
+      zObj.retreatCd = 1.5;
+      zObj.swarmCd = 2.5;
+      zObj.guardianCd = 0;
+      zObj.guardianGen = 0;
+      zObj.guardianAliveId = 0;
+      zObj.acidTargets = [];
+    }
+    S.zombies.push(zObj);
   }
 
   function spawnSquadFormation() {
@@ -803,6 +1033,7 @@
 
   function damageZombie(z, dmg, kx, ky, isAP = false, isExplosive = false, attacker = null, hitFromAngle = null, bypassShield = false, highGround = false) {
     const isBoss = z.type.startsWith('boss_') || z.type.startsWith('mini_');
+    const isGuardian = z.type === 'brood_guardian';
     let mult = 1.0;
     if (z.cryoVuln) mult *= 1.25;
     if (highGround) mult *= 1.20;
@@ -810,56 +1041,78 @@
     if (z.buffed && z.type !== 'commander') mult *= 0.75;
 
     let blockedByShield = false;
-    // Cyber-Goliath 90° Frontal Riot Tower-Shield (45% DR!) & Phalanx shield
     if (!bypassShield && !isExplosive && hitFromAngle !== null) {
       const incomingFromX = Math.cos(hitFromAngle), incomingFromY = Math.sin(hitFromAngle);
       const faceX = Math.cos(z.upperAngle), faceY = Math.sin(z.upperAngle);
       const dot = -(incomingFromX * faceX + incomingFromY * faceY);
       if (z.type === 'boss_goliath' && dot > 0.707) {
-        mult *= 0.55; // Exact 45% frontal damage reduction inside 90° cone!
+        mult *= 0.55;
         blockedByShield = true;
       } else if (z.type === 'phalanx' && !isAP && dot > 0.35) {
         mult *= 0.20;
         blockedByShield = true;
       }
     }
-    if ((z.type === 'tank' || isBoss) && isAP && !blockedByShield) mult *= 1.55;
-    if (isBoss && isExplosive && !bypassShield) mult *= 0.50;
+    if ((z.type === 'tank' || isBoss || isGuardian) && isAP && !blockedByShield) mult *= 1.55;
+    if ((isBoss || isGuardian) && isExplosive && !bypassShield) mult *= 0.50;
 
     const finalDmg = Math.max(1, dmg * mult);
     z.hp -= finalDmg; z.hitFlash = 0.085; z.hitSquash = 1.0;
     DS.state.stats.damageDealt += Math.round(finalDmg);
     if (attacker) attacker.damageDealt += Math.round(finalDmg);
 
-    if (isBoss && !z.enraged && z.hp > 0 && z.hp <= z.maxHp * 0.5) {
+    // Spitter Queen Phase 2 trigger at <= 25% HP!
+    if (z.type === 'boss_queen' && z.queenPhase !== 2 && z.hp > 0 && z.hp <= z.maxHp * 0.25) {
+      triggerQueenPhase2(z);
+    } else if (isBoss && !z.enraged && z.hp > 0 && z.hp <= z.maxHp * 0.5) {
       z.enraged = true; z.speed = Math.round(z.speed * 1.35); z.abilityCd = 0.6;
       const bDef = DS.BOSS_INFO[z.type];
       DS.audio.play('enrage', true);
       emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:78, c:'#ff3838' });
       emitFx({ k:'banner', t:`⚠ ${z.apex ? '[APEX] ' : ''}${bDef ? bDef.name : 'BOSS'} ENRAGED!` });
-      if (DS.state.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) { spawnZombie('runner', z.x - 14, z.y + 8, z.floor); spawnZombie('runner', z.x + 14, z.y + 8, z.floor); }
+      if (z.type !== 'boss_queen' && DS.state.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) {
+        spawnZombie('runner', z.x - 14, z.y + 8, z.floor);
+        spawnZombie('runner', z.x + 14, z.y + 8, z.floor);
+      }
     }
 
-    const kbResist = isBoss ? 0.08 : z.type === 'tank' || z.type === 'phalanx' ? 0.30 : 1.0;
+    const kbResist = isBoss ? 0.08 : isGuardian ? 0.14 : (z.type === 'tank' || z.type === 'phalanx') ? 0.30 : 1.0;
     z.vx += kx * kbResist; z.vy += ky * kbResist;
-    emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:blockedByShield ? '#38d2ff' : (z.type === 'spitter' || z.type === 'spawner' ? '#70e866' : '#b83238'), n:blockedByShield ? 5 : 3, s:blockedByShield ? 52 : 36 });
+    const isAcidType = z.type === 'spitter' || z.type === 'spawner' || z.type === 'boss_queen' || z.type === 'acid_spiderling' || isGuardian;
+    emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:blockedByShield ? '#38d2ff' : (isAcidType ? '#39ff14' : '#b83238'), n:blockedByShield ? 5 : 3, s:blockedByShield ? 52 : 36 });
     emitFx({ k:'dmg', x:z.x, y:z.y, z:z.z, t:blockedByShield ? `SHIELD ${Math.round(finalDmg)}` : String(Math.round(finalDmg)), c:blockedByShield ? '#38d2ff' : (highGround ? '#ffd447' : isAP ? '#48e5ff' : '#ffffff') });
     DS.audio.play('hit', true);
 
     if (z.hp <= 0) {
       DS.state.stats.kills++;
-      if (isBoss) {
+      if (isGuardian) {
+        // Trigger 18.0s Brood Cooldown on owning Spitter Queen and escalate next cycle!
+        const ownerQ = DS.state.zombies.find(oz => oz.id === z.ownerQueenId && oz.type === 'boss_queen' && oz.hp > 0);
+        if (ownerQ) {
+          ownerQ.guardianAliveId = 0;
+          ownerQ.guardianGen = (ownerQ.guardianGen || 0) + 1;
+          ownerQ.guardianCd = 18.0;
+          emitFx({ k:'banner', t:'☠ BROOD GUARDIAN DOWN — NEXT EGG IN 18s!' });
+        }
+        awardLiveMeta(35, 110);
+      } else if (isBoss) {
         DS.state.stats.bossesKilled = (DS.state.stats.bossesKilled || 0) + 1;
         const isTrue = z.type.startsWith('boss_');
         awardLiveMeta(isTrue ? 90 : 45, isTrue ? 320 : 140);
-        // Check if all bosses are dead -> triumphant Boss Slain fanfare + return to wave music!
+        if (z.type === 'boss_queen') {
+          DS.state.broodNests = DS.state.broodNests.filter(n => n.queenId !== z.id);
+          DS.state.broodEggs = DS.state.broodEggs.filter(e => e.ownerId !== z.id);
+        }
         const remainingBoss = DS.state.zombies.some(oz => oz.id !== z.id && oz._isBoss && oz.hp > 0);
         if (!remainingBoss) {
           emitFx({ k:'boss_slain' });
-          emitFx({ k:'banner', t:`★ ${DS.BOSS_INFO[z.type] ? DS.BOSS_INFO[z.type].name : 'BOSS'} SLAIN!` });
+          emitFx({ k:'banner', t:z.type === 'boss_queen' ? '★ SPITTER QUEEN SLAIN — NEST CLEARED!' : `★ ${DS.BOSS_INFO[z.type] ? DS.BOSS_INFO[z.type].name : 'BOSS'} SLAIN!` });
           setTimeout(syncMusicForWave, 900);
         }
-      } else { awardLiveMeta(0, 6); }
+      } else {
+        awardLiveMeta(0, z.type === 'acid_spiderling' ? 4 : 6);
+      }
+
       if (attacker) {
         attacker.kills++;
         attacker.combo = Math.min(10, (attacker.combo || 0) + 1); attacker.comboTimer = 3.5;
@@ -867,18 +1120,19 @@
         if (attacker.skillBonus && attacker.skillBonus.momMaxStacks > 0) { attacker.momentumStacks = Math.min(attacker.skillBonus.momMaxStacks, (attacker.momentumStacks || 0) + 1); attacker.momentumTimer = 6.0; }
         if (attacker.draftPerks && attacker.draftPerks.leech > 0) attacker.armor = Math.min(attacker.maxArmor, attacker.armor + attacker.draftPerks.leech);
       }
-      emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:'#8e2428', n:isBoss ? 22 : 8, s:58 });
+      emitFx({ k:'burst', x:z.x, y:z.y, z:z.z, c:isAcidType ? '#39ff14' : '#8e2428', n:(isBoss || isGuardian) ? 22 : z.type === 'acid_spiderling' ? 6 : 8, s:58 });
       if (z.type === 'breacher') {
         emitFx({ k:'explosion', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:48, shk:3.0 });
         for (const zo of DS.state.zombies) if (zo.id !== z.id && zo.floor === z.floor && zo.hp > 0 && Math.hypot(zo.x - z.x, zo.y - z.y) <= 48) { zo.hp -= 75; zo.hitFlash = 0.1; }
         for (const pl of DS.state.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 46) damagePlayer(pl, 24, z.x, z.y);
       }
-      if (Math.random() < ((isBoss || z.type === 'tank') ? 1.0 : DS.COIN_RULES.normalChance)) {
-        const val = isBoss ? DS.COIN_RULES.bossValue : z.type === 'tank' ? DS.COIN_RULES.tankValue : DS.COIN_RULES.normalValue;
+      const dropChance = (isBoss || isGuardian || z.type === 'tank') ? 1.0 : (z.type === 'acid_spiderling' ? 0.12 : DS.COIN_RULES.normalChance);
+      if (Math.random() < dropChance) {
+        const val = isBoss ? DS.COIN_RULES.bossValue : (isGuardian || z.type === 'tank') ? DS.COIN_RULES.tankValue : DS.COIN_RULES.normalValue;
         while (DS.state.coins.length >= DS.COIN_RULES.maxActive) DS.state.coins.shift();
         DS.state.coins.push({ id:DS.state.nextId++, x:z.x, y:z.y, z:z.floor * C.FLOOR_HEIGHT, floor:z.floor, val, bob:Math.random() * 6, ttl:DS.COIN_RULES.lifetime });
       }
-      if ((z.type === 'tank' || isBoss) && Math.random() < (isBoss ? 1.0 : 0.45)) DS.state.pickups.push({ id:DS.state.nextId++, type:'medkit', x:z.x, y:z.y, z:z.floor * C.FLOOR_HEIGHT, floor:z.floor, bob:0, ttl:45, maxTtl:45 });
+      if ((z.type === 'tank' || isBoss || isGuardian) && Math.random() < ((isBoss || isGuardian) ? 1.0 : 0.45)) DS.state.pickups.push({ id:DS.state.nextId++, type:'medkit', x:z.x, y:z.y, z:z.floor * C.FLOOR_HEIGHT, floor:z.floor, bob:0, ttl:45, maxTtl:45 });
     }
   }
 
@@ -889,13 +1143,16 @@
     else t.hp -= dmg;
   }
 
-  function damagePlayer(p, dmg, sx, sy) {
-    if (p.dead || p.downed || p.reconnecting || p.invuln > 0) return;
-    p.hitFlash = 0.14; p.invuln = 0.25;
+  function damagePlayer(p, dmg, sx, sy, silent = false) {
+    if (p.dead || p.downed || p.reconnecting || (!silent && p.invuln > 0)) return;
+    p.hitFlash = silent ? 0.08 : 0.14;
+    if (!silent) p.invuln = 0.25;
     if (p.armor > 0) { const absorb = Math.min(p.armor, dmg * 0.6); p.armor = Math.max(0, p.armor - absorb); p.hp = Math.max(0, p.hp - (dmg - absorb)); }
     else p.hp = Math.max(0, p.hp - dmg);
-    const a = Math.atan2(p.y - sy, p.x - sx); p.vx += Math.cos(a) * 55; p.vy += Math.sin(a) * 55;
-    DS.audio.play('hurt', true);
+    if (!silent) {
+      const a = Math.atan2(p.y - sy, p.x - sx); p.vx += Math.cos(a) * 55; p.vy += Math.sin(a) * 55;
+      DS.audio.play('hurt', true);
+    }
     if (p.hp <= 0) {
       if (DS.state.players.length > 1) { p.downed = true; p.bleedTimer = 30.0; p.reviveProgress = 0; p.isBeingRevived = false; emitFx({ k:'banner', t:`${p.name} IS DOWN! REVIVE (30s)` }); }
       else { p.dead = true; endMatch(false); }
@@ -987,7 +1244,7 @@
       const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault;
       const lb = DS.computeLabBonuses ? DS.computeLabBonuses(DS.storage.getLab()) : { speedMult:1 };
       const pin = DS.ui.getLocalInput(p);
-      const spd = cls.speed * lb.speedMult * (p.overdriveTimer > 0 ? 1.25 : 1.0) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
+      const spd = cls.speed * lb.speedMult * (p.overdriveTimer > 0 ? 1.25 : 1.0) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0) * ((p.poisonTimer || 0) > 0 ? 0.85 : 1.0) * ((p.webSlowTimer || 0) > 0 ? 0.70 : 1.0);
       if (p.dashTimer > 0) {
         p.dashTimer = Math.max(0, p.dashTimer - DT);
         const ds = (C.DASH_SPEED || 310) * DT;
@@ -1068,6 +1325,46 @@
     for (const d of S.blastDoors) if (d.hitFlash > 0) d.hitFlash = Math.max(0, d.hitFlash - DT);
     for (const e of S.empTransformers) { if (e.cooldown > 0) e.cooldown = Math.max(0, e.cooldown - DT); if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - DT); }
 
+    // Age established Infested Brood Nests
+    for (const n of S.broodNests) n.age += DT;
+
+    // Tick untargetable Brood Eggs & Giant Guardian Bio-Eggs!
+    for (let i = S.broodEggs.length - 1; i >= 0; i--) {
+      const eg = S.broodEggs[i];
+      if (eg.phase === 'flight') {
+        eg.flightT += DT;
+        const fr = Math.min(1, eg.flightT / Math.max(0.05, eg.flightDur));
+        eg.x = eg.startX + (eg.tx - eg.startX) * fr;
+        eg.y = eg.startY + (eg.ty - eg.startY) * fr;
+        eg.z = eg.floor * C.FLOOR_HEIGHT + Math.sin(fr * Math.PI) * 32;
+        if (fr >= 1) {
+          eg.phase = 'hatch'; eg.z = eg.floor * C.FLOOR_HEIGHT;
+          emitFx({ k:'burst', x:eg.x, y:eg.y, z:eg.z + 2, c:'#7dff4f', n:5, s:30 });
+        }
+      } else {
+        eg.timer -= DT;
+        if (eg.timer <= 0) {
+          const ownerAlive = S.zombies.some(zz => zz.id === eg.ownerId && zz.hp > 0);
+          if (ownerAlive) {
+            if (eg.kind === 'guardian') {
+              const g = spawnBroodGuardian(eg.x, eg.y, eg.floor, eg.ownerId, eg.gen || 0);
+              const q = S.zombies.find(zz => zz.id === eg.ownerId);
+              if (q && g) q.guardianAliveId = g.id;
+            } else {
+              // 4 eggs hatch 1+1+1+2 = 5 fast Acid Spiderlings!
+              const cnt = eg.spawnCount || 1;
+              for (let s = 0; s < cnt; s++) {
+                spawnSpiderling(eg.x + (Math.random() - 0.5) * 14, eg.y + (Math.random() - 0.5) * 14, eg.floor, eg.ownerId);
+              }
+              emitFx({ k:'burst', x:eg.x, y:eg.y, z:eg.z + 4, c:'#39ff14', n:8, s:48 });
+              DS.audio.play('hit', true);
+            }
+          }
+          S.broodEggs.splice(i, 1);
+        }
+      }
+    }
+
     for (let i = S.cryoDomes.length - 1; i >= 0; i--) { S.cryoDomes[i].timer -= DT; if (S.cryoDomes[i].timer <= 0) S.cryoDomes.splice(i, 1); }
     for (let i = S.decoys.length - 1; i >= 0; i--) {
       const dc = S.decoys[i]; dc.timer -= DT; if (dc.hitFlash > 0) dc.hitFlash = Math.max(0, dc.hitFlash - DT);
@@ -1098,12 +1395,25 @@
         p.isBeingRevived = hasReviver;
         if (hasReviver) {
           p.reviveProgress += DT / (fastRev ? 1.2 : 2.4);
-          if (p.reviveProgress >= 1) { p.downed = false; p.isBeingRevived = false; p.bleedTimer = 0; p.reviveProgress = 0; p.hp = Math.round(p.maxHp * 0.6); p.armor = Math.round(p.maxArmor * 0.4); p.invuln = 1.5; DS.audio.play('revive', true); emitFx({ k:'burst', x:p.x, y:p.y, z:p.z, c:'#34c768', n:12, s:40 }); emitFx({ k:'banner', t:`${p.name} REVIVED!` }); }
+          if (p.reviveProgress >= 1) { p.downed = false; p.isBeingRevived = false; p.bleedTimer = 0; p.reviveProgress = 0; p.poisonTimer = 0; p.webSlowTimer = 0; p.hp = Math.round(p.maxHp * 0.6); p.armor = Math.round(p.maxArmor * 0.4); p.invuln = 1.5; DS.audio.play('revive', true); emitFx({ k:'burst', x:p.x, y:p.y, z:p.z, c:'#34c768', n:12, s:40 }); emitFx({ k:'banner', t:`${p.name} REVIVED!` }); }
         } else { p.bleedTimer -= DT; p.reviveProgress = Math.max(0, p.reviveProgress - DT * 0.35); if (p.bleedTimer <= 0) { p.dead = true; p.downed = false; p.isBeingRevived = false; emitFx({ k:'banner', t:`${p.name} BLED OUT!` }); } }
         continue;
       }
 
       anyAlive = true;
+      // POISONED DoT (3.0s, 15% slow, dripping emerald particles!)
+      if (p.poisonTimer > 0) {
+        p.poisonTimer = Math.max(0, p.poisonTimer - DT);
+        p.poisonTick = (p.poisonTick || 0) - DT;
+        if (p.poisonTick <= 0) {
+          p.poisonTick = 0.5;
+          damagePlayer(p, 7, p.x, p.y, true);
+          spawnBurst(p.x, p.y, p.z + 6, '#39ff14', 3, 22);
+          emitFx({ k:'dmg', x:p.x, y:p.y, z:p.z + 10, t:'-7 PSN', c:'#39ff14' });
+        }
+      }
+      if (p.webSlowTimer > 0) p.webSlowTimer = Math.max(0, p.webSlowTimer - DT);
+
       if (p.momentumTimer > 0) { p.momentumTimer -= DT; if (p.momentumTimer <= 0) p.momentumStacks = 0; }
       if (p.overdriveTimer > 0) p.overdriveTimer = Math.max(0, p.overdriveTimer - DT);
       if (p.streakTimer > 0) { p.streakTimer -= DT; if (p.streakTimer <= 0) { p.streakCount = 0; p.streakTierAwarded = 0; } }
@@ -1113,7 +1423,8 @@
 
       const momSpd = (p.skillBonus && p.momentumStacks > 0) ? (1 + p.momentumStacks * p.skillBonus.momPerKill) : 1.0;
       const cls = DS.CLASSES[p.classId], pin = DS.ui.getPlayerInput(p);
-      const spd = (p.speed || cls.speed) * momSpd * (p.overdriveTimer > 0 ? 1.25 : 1.0) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
+      const statusMult = (p.poisonTimer > 0 ? 0.85 : 1.0) * (p.webSlowTimer > 0 ? 0.70 : 1.0);
+      const spd = (p.speed || cls.speed) * momSpd * statusMult * (p.overdriveTimer > 0 ? 1.25 : 1.0) * (p.classId === 'recon' && p.buffTimer > 0 ? 1.25 : 1.0);
 
       if (p.dashCd > 0) p.dashCd = Math.max(0, p.dashCd - DT);
       if (p.gadgetCd > 0) { p.gadgetCd = Math.max(0, p.gadgetCd - DT); p.nades = p.gadgetCd <= 0 ? 1 : 0; }
@@ -1147,7 +1458,7 @@
       if (p.comboTimer > 0) { p.comboTimer -= DT; if (p.comboTimer <= 0) p.combo = 0; }
       let inMed = false;
       for (const ms of S.medStations) if (ms.floor === p.floor && Math.hypot(p.x - ms.x, p.y - ms.y) <= ms.radius) { inMed = true; p.hp = Math.min(p.maxHp, p.hp + 16 * DT); p.armor = Math.min(p.maxArmor, p.armor + 6 * DT); }
-      for (const sc of S.stimClouds) if (sc.floor === p.floor && Math.hypot(p.x - sc.x, p.y - sc.y) <= sc.radius) { inMed = true; p.hp = Math.min(p.maxHp, p.hp + 26 * DT); p.armor = Math.min(p.maxArmor, p.armor + 16 * DT); }
+      for (const sc of S.stimClouds) if (sc.floor === p.floor && Math.hypot(p.x - sc.x, p.y - sc.y) <= sc.radius) { inMed = true; p.hp = Math.min(p.maxHp, p.hp + 26 * DT); p.armor = Math.min(p.maxArmor, p.armor + 16 * DT); p.poisonTimer = 0; }
       if (p.skillCd > 0) p.skillCd = Math.max(0, p.skillCd - DT);
       if (p.buffTimer > 0) p.buffTimer = Math.max(0, p.buffTimer - DT);
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - DT);
@@ -1244,7 +1555,22 @@
     }
 
     for (let i = S.medStations.length - 1; i >= 0; i--) { const ms = S.medStations[i]; ms.timer -= DT; ms.pulse = (ms.pulse + DT * 1.4) % 1; if (ms.timer <= 0) S.medStations.splice(i, 1); }
-    for (let i = S.acidPools.length - 1; i >= 0; i--) { const ap = S.acidPools[i]; ap.timer -= DT; ap.tick += DT; if (ap.tick >= 0.35) { ap.tick = 0; for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === ap.floor && Math.hypot(pl.x - ap.x, pl.y - ap.y) <= ap.radius) damagePlayer(pl, 8, ap.x, ap.y); } if (ap.timer <= 0) S.acidPools.splice(i, 1); }
+
+    // Acid pools (Queen pools inflict POISONED 3.0s, 15% slow & tick dmg!)
+    for (let i = S.acidPools.length - 1; i >= 0; i--) {
+      const ap = S.acidPools[i]; ap.timer -= DT; ap.tick += DT;
+      if (ap.tick >= 0.35) {
+        ap.tick = 0;
+        for (const pl of S.players) {
+          if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === ap.floor && Math.hypot(pl.x - ap.x, pl.y - ap.y) <= ap.radius) {
+            if (ap.isQueenPool) inflictPoison(pl, 3.0);
+            damagePlayer(pl, ap.isQueenPool ? 9 : 8, ap.x, ap.y);
+          }
+        }
+      }
+      if (ap.timer <= 0) S.acidPools.splice(i, 1);
+    }
+
     for (let i = S.mortars.length - 1; i >= 0; i--) {
       const m = S.mortars[i]; m.timer -= DT;
       if (m.timer <= 0) { emitFx({ k:'explosion', x:m.x, y:m.y, z:m.floor * C.FLOOR_HEIGHT, f:m.floor, maxR:m.radius, shk:3.0 }); for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === m.floor && Math.hypot(pl.x - m.x, pl.y - m.y) <= m.radius) damagePlayer(pl, 28, m.x, m.y); for (const t of S.turrets) if (t.floor === m.floor && Math.hypot(t.x - m.x, t.y - m.y) <= m.radius) damageTurret(t, 45); S.mortars.splice(i, 1); }
@@ -1312,13 +1638,29 @@
       if (rem) continue;
     }
 
+    // Enemy projectiles (Queen globs ALWAYS spawn 44px 6.0s acid pools on hit OR miss!)
     for (let i = S.enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = S.enemyProjectiles[i]; ep.x += ep.vx * DT; ep.y += ep.vy * DT; ep.life -= DT; let hit = false;
+      if (ep.isQueenGlob) {
+        const elapsed = (ep.maxLife || 1) - ep.life;
+        const fr = Math.min(1, elapsed / Math.max(0.1, ep.maxLife || 1));
+        ep.z = ep.floor * C.FLOOR_HEIGHT + 12 + Math.sin(fr * Math.PI) * 34;
+      }
       for (const w of DS.map.walls[ep.floor] || []) { if (DS.map.isPassThroughWall(w.kind)) continue; if (ep.x >= w.x && ep.x <= w.x + w.w && ep.y >= w.y && ep.y <= w.y + w.h) { hit = true; break; } }
-      if (!hit) for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && ep.floor === pl.floor && Math.hypot(ep.x - pl.x, ep.y - pl.y) <= 7) { damagePlayer(pl, ep.dmg, ep.x - ep.vx, ep.y - ep.vy); hit = true; break; }
+      if (!hit) for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && ep.floor === pl.floor && Math.hypot(ep.x - pl.x, ep.y - pl.y) <= (ep.isQueenGlob ? 12 : 7)) {
+        damagePlayer(pl, ep.dmg, ep.x - ep.vx, ep.y - ep.vy);
+        if (ep.inflictsPoison) inflictPoison(pl, 3.0);
+        if (ep.isWebAcid) pl.webSlowTimer = Math.max(pl.webSlowTimer || 0, 2.0);
+        hit = true; break;
+      }
       if (!hit) for (const dc of S.decoys) if (dc.floor === ep.floor && Math.hypot(ep.x - dc.x, ep.y - dc.y) <= 10) { dc.hp -= ep.dmg; dc.hitFlash = 0.1; hit = true; break; }
-      if (!hit) for (const t of S.turrets) if (t.floor === ep.floor && Math.hypot(ep.x - t.x, ep.y - t.y) <= (t.kind === 'mech' ? 18 : 8)) { damageTurret(t, ep.dmg); hit = true; break; }
-      if (hit || ep.life <= 0) { emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:ep.color || '#70e866', n:6, s:36 }); if (ep.leavesPool && S.acidPools.length < 18) S.acidPools.push({ x:ep.x, y:ep.y, floor:ep.floor, radius:18, timer:4.8, tick:0 }); S.enemyProjectiles.splice(i, 1); }
+      if (!hit) for (const t of S.turrets) if (t.floor === ep.floor && Math.hypot(ep.x - t.x, ep.y - t.y) <= (t.kind === 'mech' ? 19 : 8)) { damageTurret(t, ep.dmg); hit = true; break; }
+      if (hit || ep.life <= 0) {
+        emitFx({ k:'burst', x:ep.x, y:ep.y, z:ep.z, c:ep.color || '#39ff14', n:ep.isQueenGlob ? 10 : 6, s:42 });
+        if (ep.isQueenGlob) spawnAcidPool(ep.x, ep.y, ep.floor, 44, 6.0, true);
+        else if (ep.leavesPool && S.acidPools.length < 24) spawnAcidPool(ep.x, ep.y, ep.floor, 22, 4.8, true);
+        S.enemyProjectiles.splice(i, 1);
+      }
     }
 
     for (let i = S.zombies.length - 1; i >= 0; i--) if (S.zombies[i].hp <= 0) S.zombies.splice(i, 1);
@@ -1355,9 +1697,162 @@
       if (!tgt) continue;
 
       const dtt = Math.hypot(tgt.x - z.x, tgt.y - z.y), sf = z.floor === tgt.floor;
-      const hitTarget = (target, amount) => { if (target.slots) damagePlayer(target, amount, z.x, z.y); else if (target.maxHp === 600 && target.ownerId !== undefined && !target.kind) { target.hp -= amount; target.hitFlash = 0.1; } else damageTurret(target, amount); };
+      const hitTarget = (target, amount) => {
+        if (target.slots) { damagePlayer(target, amount, z.x, z.y); if (z.type === 'acid_spiderling' && Math.random() < 0.35) inflictPoison(target, 2.0); }
+        else if (target.maxHp === 600 && target.ownerId !== undefined && !target.kind) { target.hp -= amount; target.hitFlash = 0.1; }
+        else damageTurret(target, amount);
+      };
       const wp = !sf && DS.map.getStairEntranceWaypoint ? DS.map.getStairEntranceWaypoint(z.x, z.y, z.floor, tgt.floor) : null;
       const inStrictStair = !!(wp && wp.onStair);
+
+      // ===== SPITTER QUEEN 2-PHASE AI & BROOD TERRITORY =====
+      if (z.type === 'boss_queen') {
+        if (z.eggBurstCd > 0) z.eggBurstCd = Math.max(0, z.eggBurstCd - DT * sm);
+        if (z.acidSpitCd > 0) z.acidSpitCd = Math.max(0, z.acidSpitCd - DT * sm);
+        if (z.retreatCd > 0) z.retreatCd = Math.max(0, z.retreatCd - DT * sm);
+
+        if (z.state === 'queen_acid_windup') {
+          z.stateTimer -= DT * sm; z.vx *= 0.72; z.vy *= 0.72;
+          if (z.stateTimer <= 0) {
+            const list = z.acidTargets && z.acidTargets.length ? z.acidTargets : [{ x:tgt.x, y:tgt.y, r:44 }];
+            for (const tg of list) {
+              const dist = Math.hypot(tg.x - z.x, tg.y - z.y);
+              const flyDur = Math.max(0.45, Math.min(0.95, dist / 245));
+              S.enemyProjectiles.push({
+                x:z.x + Math.cos(z.angle) * 14, y:z.y + Math.sin(z.angle) * 14, z:z.z + 16,
+                floor:z.floor, vx:(tg.x - z.x) / flyDur, vy:(tg.y - z.y) / flyDur,
+                dmg:18, life:flyDur, maxLife:flyDur, color:'#39ff14',
+                isQueenGlob:true, inflictsPoison:true, leavesPool:true
+              });
+            }
+            DS.audio.play('shoot_cryo', true);
+            z.acidTargets = [];
+            z.state = (z.queenPhase === 2 && z.nestClaimed) ? 'queen_nest' : 'recover';
+            z.stateTimer = 0.30;
+          }
+          z.upperAngle = lerpAngle(z.upperAngle, z.angle, 0.25);
+          continue;
+        }
+
+        if (z.state === 'queen_skitter') {
+          z.stateTimer -= DT;
+          const s = z.speed * 1.95 * sm;
+          z.vx = z.lungeDirX * s; z.vy = z.lungeDirY * s;
+          z.x += z.vx * DT; z.y += z.vy * DT;
+          DS.map.resolveCollisions(z, z.radius, S);
+          z.stridePhase += 0.42;
+          if (z.stateTimer <= 0) z.state = 'chase';
+          continue;
+        }
+
+        if (z.queenPhase === 2) {
+          if (!z.nestClaimed) {
+            // Flee & Claim Territory at 1.45x speed!
+            const nd = Math.hypot(z.nestTargetX - z.x, z.nestTargetY - z.y);
+            const ang = Math.atan2(z.nestTargetY - z.y, z.nestTargetX - z.x);
+            z.angle = lerpAngle(z.angle, ang, 0.22); z.upperAngle = z.angle;
+            z.vx = Math.cos(ang) * z.speed * sm; z.vy = Math.sin(ang) * z.speed * sm;
+            z.x += z.vx * DT; z.y += z.vy * DT; DS.map.resolveCollisions(z, Math.min(z.radius, 12), S);
+            z.stridePhase += 0.38;
+            z.fleeStuckTimer = (z.fleeStuckTimer || 0) + DT;
+            if (z.fleeStuckTimer >= 0.45) {
+              if (Math.hypot(z.x - (z.fleeLastX || z.x), z.y - (z.fleeLastY || z.y)) < 6) {
+                z.x += Math.cos(ang + 0.85 * z.slideSign) * 14; z.y += Math.sin(ang + 0.85 * z.slideSign) * 14;
+                z.slideSign = -z.slideSign; DS.map.resolveCollisions(z, Math.min(z.radius, 10), S);
+                z.fleeTotalStuck = (z.fleeTotalStuck || 0) + 0.45;
+              }
+              z.fleeStuckTimer = 0; z.fleeLastX = z.x; z.fleeLastY = z.y;
+            }
+            if (nd <= 48 || (z.fleeTotalStuck || 0) >= 4.0) establishQueenNest(z);
+            continue;
+          }
+
+          // Anchored inside 220px Infested Brood Territory!
+          const patrolA = S.time * 0.65;
+          const ptx = z.nestTargetX + Math.cos(patrolA) * 28, pty = z.nestTargetY + Math.sin(patrolA) * 18;
+          const pd = Math.hypot(ptx - z.x, pty - z.y);
+          if (pd > 4) { const pa = Math.atan2(pty - z.y, ptx - z.x); z.vx = Math.cos(pa) * 28; z.vy = Math.sin(pa) * 28; z.x += z.vx * DT; z.y += z.vy * DT; DS.map.resolveCollisions(z, z.radius, S); z.stridePhase += 0.16; }
+          else { z.vx = 0; z.vy = 0; }
+          z.angle = lerpAngle(z.angle, Math.atan2(tgt.y - z.y, tgt.x - z.x), 0.18);
+          z.upperAngle = z.angle;
+
+          // Aggressive Swarm Flood: 6–8 Acid Spiderlings every 2.5s (strictly capped at 24 active!)
+          z.swarmCd = (z.swarmCd || 0) - DT;
+          if (z.swarmCd <= 0) {
+            z.swarmCd = 2.5;
+            const activeSp = countActiveSpiderlings();
+            const want = Math.min(MAX_ACTIVE_SPIDERLINGS - activeSp, 6 + Math.floor(Math.random() * 3));
+            for (let k = 0; k < want; k++) {
+              const sa = Math.random() * Math.PI * 2, sd = 52 + Math.random() * 98;
+              const sx = z.nestTargetX + Math.cos(sa) * sd, sy = z.nestTargetY + Math.sin(sa) * sd;
+              spawnSpiderling(sx, sy, z.floor, z.id);
+              emitFx({ k:'burst', x:sx, y:sy, z:z.z + 2, c:'#39ff14', n:3, s:26 });
+            }
+            if (want > 0) emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:62, c:'#39ff14' });
+          }
+
+          // Escalating Brood Guardian Mini-Boss (18.0s Cooldown after death!)
+          const gAlive = z.guardianAliveId && (S.zombies.some(zz => zz.id === z.guardianAliveId && zz.hp > 0) || S.broodEggs.some(ee => ee.id === z.guardianAliveId));
+          if (!gAlive) {
+            z.guardianAliveId = 0;
+            z.guardianCd = Math.max(0, (z.guardianCd || 0) - DT);
+            if (z.guardianCd <= 0) layGuardianEgg(z);
+          }
+
+          // Defensive Corrosive Acid Spit & Lingering Ground Pools (4.5s CD)
+          if (sf && z.acidSpitCd <= 0 && dtt <= 390) {
+            startQueenAcidSpit(z, tgt, 4.5);
+          }
+          continue;
+        }
+
+        // Phase 1 — Hunter & Zoner (100% -> 26% HP)
+        if (z.state === 'recover') { z.stateTimer -= DT; z.vx *= 0.8; z.vy *= 0.8; if (z.stateTimer <= 0) z.state = 'chase'; continue; }
+        // 3. Venomous Skitter-Retreat (9.0s CD) if rushed within < 95px
+        if (sf && dtt < 95 && z.retreatCd <= 0) {
+          const awayA = Math.atan2(z.y - tgt.y, z.x - tgt.x);
+          const coneA = Math.atan2(tgt.y - z.y, tgt.x - z.x);
+          for (let k = -2; k <= 2; k++) {
+            const a = coneA + k * 0.22;
+            S.enemyProjectiles.push({ x:z.x + Math.cos(a) * 14, y:z.y + Math.sin(a) * 14, z:z.z + 10, floor:z.floor, vx:Math.cos(a) * 165, vy:Math.sin(a) * 165, dmg:10, life:0.55, color:'#d6ffbf', isWebAcid:true, leavesPool:false });
+          }
+          z.lungeDirX = Math.cos(awayA); z.lungeDirY = Math.sin(awayA);
+          z.angle = coneA; z.state = 'queen_skitter'; z.stateTimer = 0.55; z.retreatCd = 9.0;
+          DS.audio.play('dash', true);
+          emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:48, c:'#d6ffbf' });
+          continue;
+        }
+        // 1. Instant-Hatch 4-Egg Burst (13.0s CD)
+        if (z.eggBurstCd <= 0 && countActiveSpiderlings() <= MAX_ACTIVE_SPIDERLINGS - 3) {
+          launchQueenFourEggBurst(z);
+          z.eggBurstCd = 13.0;
+        }
+        // 2. Corrosive Acid Spit & Lingering Ground Pools (5.5s CD)
+        if (sf && z.acidSpitCd <= 0 && dtt < 280) {
+          startQueenAcidSpit(z, tgt, 5.5);
+          continue;
+        }
+      }
+
+      // ===== GOLIATH BROOD GUARDIAN MANDIBLE SLAM =====
+      if (z.type === 'brood_guardian') {
+        if (z.state === 'guardian_slam_windup') {
+          z.stateTimer -= DT * sm; z.vx *= 0.68; z.vy *= 0.68;
+          if (z.stateTimer <= 0) {
+            emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:58, c:'#39ff14' });
+            DS.audio.play('boss', true);
+            for (const pl of S.players) if (!pl.dead && !pl.downed && !pl.reconnecting && pl.floor === z.floor && Math.hypot(pl.x - z.x, pl.y - z.y) <= 58) { damagePlayer(pl, z.damage, z.x, z.y); inflictPoison(pl, 2.5); }
+            for (const t of S.turrets) if (t.floor === z.floor && Math.hypot(t.x - z.x, t.y - z.y) <= 58) damageTurret(t, z.damage * 1.4);
+            z.state = 'recover'; z.stateTimer = 0.42;
+          }
+          continue;
+        }
+        if (z.state === 'chase' && sf && z.abilityCd <= 0 && dtt <= 52) {
+          z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x);
+          z.state = 'guardian_slam_windup'; z.stateTimer = 0.70; z.maxStateTimer = 0.70; z.abilityCd = 3.2;
+          continue;
+        }
+      }
 
       let isDashing = false;
       if (z.state === 'brute_charge_windup' || z.state === 'stalker_dash_windup' || z.state === 'leap_windup') {
@@ -1380,6 +1875,7 @@
           z.state = 'recover'; z.stateTimer = 0.30;
         }
       } else if (z.state === 'queen_spit_windup') {
+        // Retained exclusively for mini_weaver!
         z.stateTimer -= DT * sm; z.vx *= 0.72; z.vy *= 0.72;
         if (z.stateTimer <= 0) { const ba = z.angle, offs = z.enraged ? [-0.36,-0.18,0,0.18,0.36] : [-0.24,0,0.24]; for (const o of offs) { const a = ba + o; S.enemyProjectiles.push({ x:z.x + Math.cos(a) * 10, y:z.y + Math.sin(a) * 10, z:z.z + 10, floor:z.floor, vx:Math.cos(a) * 145, vy:Math.sin(a) * 145, dmg:16, life:1.3, leavesPool:true }); } z.state = 'recover'; z.stateTimer = 0.34; }
       } else if (z.state === 'overlord_slam_windup') {
@@ -1409,7 +1905,7 @@
       } else {
         if ((z.type === 'boss_brute' || z.type === 'mini_juggernaut') && sf && z.abilityCd <= 0 && dtt < 175 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) {
           const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'brute_charge_windup'; z.stateTimer = 0.95; z.maxStateTimer = 0.95; z.abilityCd = 4.6;
-        } else if ((z.type === 'boss_queen' || z.type === 'mini_weaver') && sf && z.abilityCd <= 0) {
+        } else if (z.type === 'mini_weaver' && sf && z.abilityCd <= 0) {
           if (z.abilityPhase % 2 === 0 && dtt < 185) { z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'queen_spit_windup'; z.stateTimer = 0.90; z.maxStateTimer = 0.90; z.abilityCd = 3.8; }
           else { emitFx({ k:'shock', x:z.x, y:z.y, z:z.z, f:z.floor, maxR:42, c:'#70e866' }); if (S.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) { spawnZombie('runner', z.x - 12, z.y + 8, z.floor); spawnZombie('runner', z.x + 12, z.y + 8, z.floor); } z.abilityCd = 5.0; }
           z.abilityPhase++;
@@ -1431,7 +1927,7 @@
         } else if (z.type === 'spawner' && z.abilityCd <= 0) { if (S.zombies.length < C.MAX_ACTIVE_ZOMBIES - 2) { spawnZombie('runner', z.x - 10, z.y + 6, z.floor); spawnZombie('runner', z.x + 10, z.y + 6, z.floor); } z.abilityCd = 6.5; }
         else if (z.type === 'leaper' && sf && z.abilityCd <= 0 && dtt > 32 && dtt < 92 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; z.state = 'leap_windup'; z.stateTimer = 0.28; z.abilityCd = 3.4; }
         else if (z.type === 'spitter' && sf && z.abilityCd <= 0 && dtt > 48 && dtt < 145 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { z.angle = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.state = 'spit_windup'; z.stateTimer = 0.34; }
-        else if (sf && dtt <= z.attackRange + (tgt.kind === 'mech' ? 14 : 3)) { z.state = 'windup'; z.stateTimer = 0.14; const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; }
+        else if (sf && dtt <= z.attackRange + (tgt.kind === 'mech' ? 14 : 3)) { z.state = 'windup'; z.stateTimer = z.type === 'acid_spiderling' ? 0.08 : 0.14; const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.lungeDirX = Math.cos(a); z.lungeDirY = Math.sin(a); z.angle = a; }
         else {
           let dx = 0, dy = 0; const spd = z.speed * sm;
           if (wp) {
@@ -1441,7 +1937,7 @@
           } else if (dtt < 110 && DS.map.hasLOS(z.x, z.y, tgt.x, tgt.y, z.floor)) { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; z.vx = z.vx * 0.80 + dx * spd * 0.20; z.vy = z.vy * 0.80 + dy * spd * 0.20; }
           else { const fl = DS.map.getFlowDir(z.x, z.y, z.floor, tgt.floor); if (fl) { dx = fl.dx; dy = fl.dy; } else { const d = dtt || 1; dx = (tgt.x - z.x) / d; dy = (tgt.y - z.y) / d; } z.vx = z.vx * 0.80 + dx * spd * 0.20; z.vy = z.vy * 0.80 + dy * spd * 0.20; }
           if (!inStrictStair) for (let j = i + 1; j < S.zombies.length; j++) { const o = S.zombies[j]; if (o.floor !== z.floor) continue; const sx = z.x - o.x, sy = z.y - o.y, md = z.radius + o.radius + 1.5, sd2 = sx * sx + sy * sy; if (sd2 > 0.01 && sd2 < md * md) { const sd = Math.sqrt(sd2), p = (md - sd) * 2.2; z.vx += (sx / sd) * p; z.vy += (sy / sd) * p; o.vx -= (sx / sd) * p; o.vy -= (sy / sd) * p; } }
-          if (Math.hypot(z.vx, z.vy) > 4) { z.angle = lerpAngle(z.angle, Math.atan2(z.vy, z.vx), 0.25); z.stridePhase += (spd / 45) * 0.22; }
+          if (Math.hypot(z.vx, z.vy) > 4) { z.angle = lerpAngle(z.angle, Math.atan2(z.vy, z.vx), 0.25); z.stridePhase += (spd / 45) * (z.type === 'acid_spiderling' ? 0.32 : 0.22); }
         }
       }
 
@@ -1459,7 +1955,7 @@
         z.x += z.vx * DT; z.y += z.vy * DT; DS.map.resolveCollisions(z, z.radius, S);
         if (z.state === 'chase' && Math.hypot(z.x - ox, z.y - oy) < 0.14) { z.stuckCount++; if (z.stuckCount > 12) { z.slideSign = -z.slideSign; z.stuckCount = 0; } z.x += -Math.sin(z.angle) * z.slideSign * 1.4; z.y += Math.cos(z.angle) * z.slideSign * 1.4; DS.map.resolveCollisions(z, z.radius, S); } else z.stuckCount = 0;
       }
-      if (z._isBoss && z.state === 'chase') {
+      if ((z._isBoss || z._isMiniBoss) && z.state === 'chase') {
         z.bossStuckTimer = (z.bossStuckTimer || 0) + DT;
         if (z.bossStuckTimer >= 0.40) { if (Math.hypot(z.x - (z.bossLastX || z.x), z.y - (z.bossLastY || z.y)) < 2.2) { if (wp) { z.x += (wp.x - z.x) * 0.45; z.y += (wp.exitY < z.y ? -6 : 6); } else { const a = Math.atan2(tgt.y - z.y, tgt.x - z.x); z.x += Math.cos(a + 0.6 * z.slideSign) * 6; z.y += Math.sin(a + 0.6 * z.slideSign) * 6; z.slideSign = -z.slideSign; } DS.map.resolveCollisions(z, Math.min(z.radius, 8), S); } z.bossStuckTimer = 0; z.bossLastX = z.x; z.bossLastY = z.y; }
       }
@@ -1478,7 +1974,7 @@
         if (pl.dead || pl.downed || pl.reconnecting || pk.floor !== pl.floor) continue;
         if (Math.hypot(pk.x - pl.x, pk.y - pl.y) < 15) {
           if (pk.type === 'weapon_crate') { DS.audio.play('pickup', true); const wd = DS.WEAPONS[pk.weaponKey]; if (!pl.slots[1]) { pl.slots[1] = { key:pk.weaponKey, ammo:wd.magSize, tier:0 }; pl.activeSlot = 1; } else pl.slots[pl.activeSlot] = { key:pk.weaponKey, ammo:wd.magSize, tier:0 }; pl.reloading = false; pl.reloadTimer = 0; emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:wd.color, n:12, s:45 }); if (pl.id === DS.net.localPlayerId) DS.ui.showToast(`EQUIPPED ${wd.name}!`); }
-          else if (pk.type === 'medkit') { DS.audio.play('pickup', true); pl.hp = Math.min(pl.maxHp, pl.hp + 45); pl.armor = Math.min(pl.maxArmor, pl.armor + 25); emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:'#34c768', n:10, s:36 }); }
+          else if (pk.type === 'medkit') { DS.audio.play('pickup', true); pl.hp = Math.min(pl.maxHp, pl.hp + 45); pl.armor = Math.min(pl.maxArmor, pl.armor + 25); pl.poisonTimer = 0; emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:'#34c768', n:10, s:36 }); }
           else if (pk.type === 'candle') { DS.audio.play('pickup', true); pl.candles = Math.min(3, (pl.candles || 0) + 1); emitFx({ k:'burst', x:pk.x, y:pk.y, z:pk.z, c:'#ffaa44', n:8, s:30 }); if (pl.id === DS.net.localPlayerId) DS.ui.showToast('CANDLE ACQUIRED! [C] TO PLACE'); }
           S.pickups.splice(i, 1); break;
         }
@@ -1549,7 +2045,7 @@
     createInitialState, setupMapObjects, step, stepGuestClient, updateFX, resetFX, handleFx,
     endMatch, handleMatchEnd, getTurretSlotsUsed, getFuseCandidate, fuseTurrets, summonTestMech,
     getNearestBlastDoor, sealBlastDoor, triggerEmpTransformer, syncMusicForWave,
-    pickDraftPerk, tickDraft,
+    pickDraftPerk, tickDraft, spawnZombie,
     getActiveSlot, isNearOverclock, fuseWeapons, swapSlot, triggerReload, triggerDash, upgradeWeapon,
     placeCandle, triggerPing, useGadget, throwGrenade, triggerSkill,
     findAimTarget, hasTargetInCone, spawnBurst
