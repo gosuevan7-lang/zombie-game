@@ -15,65 +15,21 @@
   const radarCanvas = document.getElementById('radarCanvas');
   const radarCtx = radarCanvas.getContext('2d');
 
-  // Dynamic offscreen silhouette tint buffer for crisp hit flashes (resizes automatically to cell size)
-  const flashCanvas = document.createElement('canvas');
-  flashCanvas.width = 128; flashCanvas.height = 128;
-  const flashCtx = flashCanvas.getContext('2d');
-  flashCtx.imageSmoothingEnabled = false;
-
-  // ===== CUSTOM PNG SPRITE LOADER (Auto-detects 896x256 2x7 sheets & 128x128 single PNGs) =====
-  const SPRITE_PATHS = {
-    mech:          'assets/sprites/mech.png',
-    cyber_goliath: 'assets/sprites/cyber_goliath.png',
-    necro_archon:  'assets/sprites/necro_archon.png',
-    spitter_queen: 'assets/sprites/spitter_queen.png',
-    brute:         'assets/sprites/brute.png',
-    overlord:      'assets/sprites/overlord.png',
-    stalker:       'assets/sprites/stalker.png',
-    juggernaut:    'assets/sprites/juggernaut.png',
-    blight_weaver: 'assets/sprites/blight_weaver.png'
-  };
-  const SPRITE_MAP = {
-    mech:            'mech',
-    boss_goliath:    'cyber_goliath',
-    boss_archon:     'necro_archon',
-    boss_queen:      'spitter_queen',
-    boss_brute:      'brute',
-    boss_overlord:   'overlord',
-    boss_stalker:    'stalker',
-    mini_juggernaut: 'juggernaut',
-    mini_weaver:     'blight_weaver'
-  };
-  const spriteImgs = Object.create(null);
-  for (const [key, src] of Object.entries(SPRITE_PATHS)) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.onerror = () => { /* Silent fallback if missing or offline */ };
-    img.src = src;
-    spriteImgs[key] = img;
-  }
-  const getLoadedSprite = keyOrType => {
-    const k = SPRITE_MAP[keyOrType] || keyOrType;
-    const im = spriteImgs[k];
-    return (im && im.complete && im.naturalWidth > 0) ? im : null;
-  };
-  const isSheet2x7 = img => !!(img && img.naturalWidth >= img.naturalHeight * 3);
-
+  // Compatibility stub preserving DS.Sprites API contract with zero external PNG loading
   DS.Sprites = {
-    imgs: spriteImgs,
-    paths: SPRITE_PATHS,
-    map: SPRITE_MAP,
-    get: getLoadedSprite,
-    isSheet: isSheet2x7,
-    isReady: keyOrType => !!getLoadedSprite(keyOrType)
+    imgs: Object.create(null),
+    paths: Object.create(null),
+    map: Object.create(null),
+    get: () => null,
+    isSheet: () => false,
+    isReady: () => false
   };
 
   // Visual animation state maps (kept purely client-side inside main.js)
-  const animTrack = new Map();     // entityKey -> { visualAngle, prevSide, turnCompress, turnLean, walkDist, fireAnimTimer, strikeAnimTimer, specialAnimTimer, prevMicroCd, prevMissileCd, prevFireTimer, lastX, lastY, lastDust, lastPivotDust, lastCasing }
-  const seenMechs = new Map();     // turretId -> last known snapshot
-  const seenBosses = new Map();    // zombieId -> last known snapshot
-  const mechSummons = [];          // { x, y, z, floor, timer, maxTimer, angle, id }
-  const mechWrecks = [];           // { x, y, z, floor, angle, timer, maxTimer, nextSmoke, nextBurst, spriteKey, size }
+  const animTrack = new Map();
+  const seenMechs = new Map();
+  const mechSummons = [];
+  const mechWrecks = [];
 
   const wrap = document.getElementById('game-wrap');
   const blockCombatTouch = e => {
@@ -135,28 +91,16 @@
   }
 
   const wrapAngleDiff = (a, b) => ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-  const lerpAngle = (a, b, t) => a + wrapAngleDiff(a, b) * t;
 
   function getAnimTracker(key, initX, initY, initAngle) {
     let tr = animTrack.get(key);
     if (!tr) {
       tr = {
-        visualAngle: initAngle,
-        prevSide: Math.cos(initAngle) < 0 ? -1 : 1,
-        turnCompress: 0,
-        turnLean: 0,
-        walkDist: 0,
-        fireAnimTimer: 0,
-        strikeAnimTimer: 0,
-        specialAnimTimer: 0,
-        prevMicroCd: 0,
-        prevMissileCd: 0,
-        prevFireTimer: 0,
-        lastX: initX,
-        lastY: initY,
-        lastDust: 0,
-        lastPivotDust: 0,
-        lastCasing: 0
+        visualAngle: initAngle, moveAngle: initAngle, walkPhase: 0, lastStepIdx: 0,
+        armRecoilL: 0, armRecoilR: 0, flashL: 0, flashR: 0,
+        prevRecoilL: 0, prevRecoilR: 0, prevFireTimer: 0, fireAlt: 0,
+        strikeAnimTimer: 0, specialAnimTimer: 0, prevMicroCd: 0, prevMissileCd: 0,
+        lastX: initX, lastY: initY, lastPivotDust: 0, lastCasing: 0
       };
       animTrack.set(key, tr);
     }
@@ -166,9 +110,7 @@
   function updateVisualFXLists(dt) {
     const S = DS.state;
     const activeMechIds = new Set();
-    const activeBossIds = new Set();
 
-    // Detect newly spawned Mechs (0.85s electric welding summon FX) & destroyed Mechs (2.5s Col 6 wreck!)
     for (const t of S.turrets) {
       if (t.kind !== 'mech') continue;
       activeMechIds.add(t.id);
@@ -177,145 +119,114 @@
         if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z + 10, '#38d2ff', 14, 65);
         DS.fx.shake = Math.max(DS.fx.shake, 3.8);
       }
-      seenMechs.set(t.id, { x:t.x, y:t.y, z:t.z, floor:t.floor, angle:t.angle || 0 });
 
-      // Update Mech smooth 360° turn interpolation & action column timers
       const tr = getAnimTracker('mech_' + t.id, t.x, t.y, t.angle || 0);
       const diff = wrapAngleDiff(tr.visualAngle, t.angle || 0);
       tr.visualAngle += diff * Math.min(1, dt * 10);
       const angVel = Math.max(-10, Math.min(10, diff / Math.max(0.001, dt)));
-      tr.turnLean += (Math.max(-0.105, Math.min(0.105, angVel * 0.024)) - tr.turnLean) * Math.min(1, dt * 10);
 
-      const newSide = Math.cos(tr.visualAngle) < 0 ? -1 : 1;
-      if (newSide !== tr.prevSide) { tr.prevSide = newSide; tr.turnCompress = 1.0; }
-      tr.turnCompress = Math.max(0, tr.turnCompress - dt * 5.2);
-
-      const dStep = Math.hypot(t.x - tr.lastX, t.y - tr.lastY);
+      const dx = t.x - tr.lastX, dy = t.y - tr.lastY, dStep = Math.hypot(dx, dy);
       tr.lastX = t.x; tr.lastY = t.y;
-      if (dStep > 0.05) tr.walkDist += dStep;
+      const vx = t.vx !== undefined ? t.vx : (dx / Math.max(0.001, dt));
+      const vy = t.vy !== undefined ? t.vy : (dy / Math.max(0.001, dt));
+      const spd = Math.hypot(vx, vy);
 
-      // Pivot dust puff when rotating sharply while stationary
-      if (Math.abs(angVel) > 2.8 && dStep < 0.2 && S.time - tr.lastPivotDust > 0.20) {
-        tr.lastPivotDust = S.time;
-        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z, '#9aa6b5', 2, 22);
-      }
+      if (spd > 3 || dStep > 0.04) {
+        const moveVecAngle = Math.atan2(spd > 3 ? vy : dy, spd > 3 ? vx : dx);
+        const fwdDot = Math.cos(tr.visualAngle) * Math.cos(moveVecAngle) + Math.sin(tr.visualAngle) * Math.sin(moveVecAngle);
+        const backpedaling = fwdDot < -0.25;
+        const targetLegAngle = backpedaling ? (moveVecAngle + Math.PI) : moveVecAngle;
+        tr.moveAngle += wrapAngleDiff(tr.moveAngle, targetLegAngle) * Math.min(1, dt * 9.5);
 
-      // Trigger Col 3 (Gatling fire), Col 4 (Close-defense micro-rockets), Col 5 (Dorsal Wasp salvo)
-      if ((t.recoilL || 0) > 2.2 || (t.recoilR || 0) > 2.2 || (t.fireTimer > tr.prevFireTimer + 0.04)) {
-        tr.fireAnimTimer = 0.22;
-        if (S.time - tr.lastCasing > 0.14 && DS.fx.casings.length < 48 && DS.settings.gfxMode !== 'phone') {
-          tr.lastCasing = S.time;
-          const ea = tr.visualAngle + Math.PI * 0.55;
-          DS.fx.casings.push({
-            x: t.x + Math.cos(ea) * 14, y: t.y + Math.sin(ea) * 10, z: t.z + 24,
-            floorZ: t.floor * C.FLOOR_HEIGHT,
-            vx: Math.cos(ea) * (36 + Math.random() * 18), vy: Math.sin(ea) * (26 + Math.random() * 14), vz: 44,
-            rot: 0, vrot: 16, color: '#ffd447', kind: 'brass', life: 1.3
-          });
+        const stepDelta = Math.max(dStep, spd * dt * 0.55) * 0.24;
+        tr.walkPhase += backpedaling ? -stepDelta : stepDelta;
+
+        const stepIdx = Math.floor(tr.walkPhase / Math.PI);
+        if (stepIdx !== tr.lastStepIdx) {
+          tr.lastStepIdx = stepIdx;
+          const side = (stepIdx % 2 === 0) ? -1 : 1;
+          const px = -Math.sin(tr.moveAngle) * 6.5 * side, py = Math.cos(tr.moveAngle) * 6.5 * side;
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x + px, t.y + py, t.z, '#95a0af', 3, 24);
+        }
+      } else {
+        tr.moveAngle += wrapAngleDiff(tr.moveAngle, tr.visualAngle) * Math.min(1, dt * 2.2);
+        if (Math.abs(angVel) > 2.8 && S.time - tr.lastPivotDust > 0.20) {
+          tr.lastPivotDust = S.time;
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x, t.y, t.z, '#9aa6b5', 2, 22);
         }
       }
-      if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.45;
-      if ((t.siloOpenTimer || 0) > 0.85 || (t.missileCd || 0) > tr.prevMissileCd + 1.0) tr.specialAnimTimer = 0.55;
 
-      tr.prevFireTimer = t.fireTimer || 0;
-      tr.prevMicroCd = t.microCd || 0;
-      tr.prevMissileCd = t.missileCd || 0;
-      if (tr.fireAnimTimer > 0) tr.fireAnimTimer = Math.max(0, tr.fireAnimTimer - dt);
+      const curRL = t.recoilL || 0, curRR = t.recoilR || 0;
+      let firedLeft = curRL > tr.prevRecoilL + 0.45;
+      let firedRight = curRR > tr.prevRecoilR + 0.45;
+      if (!firedLeft && !firedRight && (t.fireTimer || 0) > tr.prevFireTimer + 0.04) {
+        tr.fireAlt = 1 - tr.fireAlt;
+        if (tr.fireAlt === 0) firedLeft = true; else firedRight = true;
+      }
+
+      const spawnMechCasing = sideSign => {
+        if (S.time - tr.lastCasing < 0.08 || DS.fx.casings.length >= 54 || DS.settings.gfxMode === 'phone') return;
+        tr.lastCasing = S.time;
+        const perpX = -Math.sin(tr.visualAngle), perpY = Math.cos(tr.visualAngle);
+        const ejAng = tr.visualAngle + sideSign * Math.PI * 0.56;
+        DS.fx.casings.push({
+          x: t.x + perpX * (13 * sideSign), y: t.y + perpY * (13 * sideSign), z: t.z + 18,
+          floorZ: t.floor * C.FLOOR_HEIGHT,
+          vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 42,
+          rot: 0, vrot: 18, color: '#ffd447', kind: 'brass', life: 1.25
+        });
+      };
+
+      if (firedLeft) { tr.armRecoilL = 3.8; tr.flashL = 0.075; spawnMechCasing(-1); }
+      if (firedRight) { tr.armRecoilR = 3.8; tr.flashR = 0.075; spawnMechCasing(1); }
+      tr.armRecoilL = Math.max(curRL * 0.85, Math.max(0, tr.armRecoilL - dt * 22));
+      tr.armRecoilR = Math.max(curRR * 0.85, Math.max(0, tr.armRecoilR - dt * 22));
+      tr.flashL = Math.max(0, tr.flashL - dt);
+      tr.flashR = Math.max(0, tr.flashR - dt);
+      tr.prevRecoilL = curRL; tr.prevRecoilR = curRR; tr.prevFireTimer = t.fireTimer || 0;
+
+      if ((t.microCd || 0) > tr.prevMicroCd + 1.0) tr.strikeAnimTimer = 0.65;
+      if ((t.siloOpenTimer || 0) > 0.1 || (t.missileCd || 0) > tr.prevMissileCd + 1.0) tr.specialAnimTimer = 0.85;
+      tr.prevMicroCd = t.microCd || 0; tr.prevMissileCd = t.missileCd || 0;
       if (tr.strikeAnimTimer > 0) tr.strikeAnimTimer = Math.max(0, tr.strikeAnimTimer - dt);
       if (tr.specialAnimTimer > 0) tr.specialAnimTimer = Math.max(0, tr.specialAnimTimer - dt);
+
+      seenMechs.set(t.id, { x:t.x, y:t.y, z:t.z, floor:t.floor, angle:tr.visualAngle });
     }
 
-    // Check for destroyed Mechs -> 2.5s Col 6 Wreck Sequence + multi-burst explosions
     for (const [id, info] of seenMechs.entries()) {
       if (!activeMechIds.has(id)) {
         seenMechs.delete(id);
         animTrack.delete('mech_' + id);
         DS.fx.shake = Math.max(DS.fx.shake, 5.2);
         if (DS.audio) DS.audio.play('explosion', false);
-        if (DS.sim && DS.sim.handleFx) {
-          DS.sim.handleFx({ k:'explosion', x:info.x, y:info.y, z:info.z + 8, f:info.floor, maxR:76, shk:5.0 });
-        }
-        mechWrecks.push({
-          x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle,
-          timer:2.5, maxTimer:2.5, nextSmoke:0.08, nextBurst:0.22,
-          spriteKey:'mech', size:92
-        });
+        if (DS.sim && DS.sim.handleFx) DS.sim.handleFx({ k:'explosion', x:info.x, y:info.y, z:info.z + 8, f:info.floor, maxR:76, shk:5.0 });
+        mechWrecks.push({ x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle, timer:2.5, maxTimer:2.5, nextSmoke:0.08, nextBurst:0.22 });
       }
     }
 
-    // Smooth 360° turn interpolation & timers for Bosses & Mini-Bosses
-    for (const z of S.zombies) {
-      if (!z.type.startsWith('boss_') && !z.type.startsWith('mini_')) continue;
-      activeBossIds.add(z.id);
-      const isTrueBoss = z.type.startsWith('boss_');
-      const tr = getAnimTracker('z_' + z.id, z.x, z.y, z.upperAngle || 0);
-      const diff = wrapAngleDiff(tr.visualAngle, z.upperAngle || 0);
-      tr.visualAngle += diff * Math.min(1, dt * 10);
-      const angVel = Math.max(-10, Math.min(10, diff / Math.max(0.001, dt)));
-      tr.turnLean += (Math.max(-0.105, Math.min(0.105, angVel * 0.024)) - tr.turnLean) * Math.min(1, dt * 10);
-      const newSide = Math.cos(tr.visualAngle) < 0 ? -1 : 1;
-      if (newSide !== tr.prevSide) { tr.prevSide = newSide; tr.turnCompress = 1.0; }
-      tr.turnCompress = Math.max(0, tr.turnCompress - dt * 5.2);
-      const dStep = Math.hypot(z.x - tr.lastX, z.y - tr.lastY);
-      tr.lastX = z.x; tr.lastY = z.y;
-      if (dStep > 0.05) tr.walkDist += dStep;
-      if (Math.abs(angVel) > 2.8 && dStep < 0.2 && S.time - tr.lastPivotDust > 0.24) {
-        tr.lastPivotDust = S.time;
-        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(z.x, z.y, z.z, '#8b93a0', 2, 20);
-      }
-      if (z.state === 'brute_charge_windup' || z.state === 'brute_charge' || z.state === 'overlord_slam_windup' || z.state === 'stalker_dash_windup' || z.state === 'stalker_dash' || z.state === 'lunge') {
-        tr.strikeAnimTimer = 0.20;
-      } else if (z.state === 'queen_spit_windup' || z.state === 'goliath_barrage_windup' || z.state === 'archon_laser_windup') {
-        tr.specialAnimTimer = 0.24;
-      }
-      if (tr.strikeAnimTimer > 0) tr.strikeAnimTimer = Math.max(0, tr.strikeAnimTimer - dt);
-      if (tr.specialAnimTimer > 0) tr.specialAnimTimer = Math.max(0, tr.specialAnimTimer - dt);
-      seenBosses.set(z.id, { x:z.x, y:z.y, z:z.z, floor:z.floor, angle:tr.visualAngle, type:z.type, size:isTrueBoss ? 112 : 68 });
-    }
-
-    // Destroyed Boss Wrecks (Col 6 linger for 2.5s if 2x7 sprite sheet is loaded)
-    for (const [id, info] of seenBosses.entries()) {
-      if (!activeBossIds.has(id)) {
-        seenBosses.delete(id);
-        animTrack.delete('z_' + id);
-        const im = getLoadedSprite(info.type);
-        if (im && isSheet2x7(im)) {
-          mechWrecks.push({
-            x:info.x, y:info.y, z:info.z, floor:info.floor, angle:info.angle,
-            timer:2.5, maxTimer:2.5, nextSmoke:0.12, nextBurst:0.35,
-            spriteKey:info.type, size:info.size
-          });
-        }
-      }
-    }
-
-    // Tick Summon FX
     for (let i = mechSummons.length - 1; i >= 0; i--) {
       mechSummons[i].timer -= dt;
       if (mechSummons[i].timer <= 0) mechSummons.splice(i, 1);
     }
 
-    // Tick Destroyed Wreck linger (smoke, sparks, secondary blasts)
     for (let i = mechWrecks.length - 1; i >= 0; i--) {
       const wr = mechWrecks[i];
-      wr.timer -= dt;
-      wr.nextSmoke -= dt;
+      wr.timer -= dt; wr.nextSmoke -= dt;
       if (wr.nextSmoke <= 0) {
-        wr.nextSmoke = 0.14;
+        wr.nextSmoke = 0.13;
         if (DS.fx.smokeTrails.length < 100) {
           DS.fx.smokeTrails.push({
-            x: wr.x + (Math.random() - 0.5) * 20, y: wr.y + (Math.random() - 0.5) * 10, z: wr.z + 18 + Math.random() * 14,
-            floor: wr.floor, col: Math.random() < 0.3 ? 'rgba(255,140,40,0.8)' : 'rgba(65,72,82,0.75)', life: 0.6, maxLife: 0.6
+            x: wr.x + (Math.random() - 0.5) * 18, y: wr.y + (Math.random() - 0.5) * 9, z: wr.z + 14 + Math.random() * 10,
+            floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,140,40,0.85)' : 'rgba(65,72,82,0.78)', life: 0.65, maxLife: 0.65
           });
         }
       }
-      if (wr.timer > 1.3) {
+      if (wr.timer > 1.2) {
         wr.nextBurst -= dt;
         if (wr.nextBurst <= 0) {
-          wr.nextBurst = 0.38;
-          if (DS.sim && DS.sim.spawnBurst) {
-            DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 26, wr.y + (Math.random() - 0.5) * 12, wr.z + 12, Math.random() < 0.5 ? '#ff9838' : '#38d2ff', 8, 52);
-          }
+          wr.nextBurst = 0.36;
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9838' : '#38d2ff', 8, 50);
           if (DS.audio) DS.audio.play('Bang 2', false);
         }
       }
@@ -323,166 +234,28 @@
     }
   }
 
-  // ===== UNIVERSAL AUTO-DETECTING SPRITE DRAWER (2x7 896x256 Sheets + 128x128 Single PNGs) =====
-  function drawUniversalSprite(c2, img, ix, iy, opts) {
-    const drawH = opts.size || 112;
-    const drawW = drawH;
-    const visualAngle = opts.visualAngle !== undefined ? opts.visualAngle : (opts.angle || 0);
-    const vx = opts.vx || 0;
-    const vy = opts.vy || 0;
-    const speed = Math.hypot(vx, vy);
-    const moving = speed > 4;
-    const t = opts.time || 0;
-    const state = opts.state || 'chase';
-    const stateFrac = opts.stateFrac || 0;
-    const hitFlash = !!opts.hitFlash;
-    const isArchon = !!opts.isArchon;
-    const recoil = opts.recoil || 0;
-    const silhouette = !!opts.silhouette;
-    const sheet = isSheet2x7(img);
-
-    // Facing & flip rules (all sprites face right by default)
-    const faceLeft = Math.cos(visualAngle) < 0;
-    const facingDir = faceLeft ? -1 : 1;
-
-    // 2x7 Frame slicing coordinates
-    let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
-    let col = 0, row = 0;
-
-    if (sheet) {
-      sw = Math.floor(img.naturalWidth / 7);
-      sh = Math.floor(img.naturalHeight / 2);
-      // Row 0 = Front-3/4 view (south/front), Row 1 = Back-3/4 view (north/away)
-      row = Math.sin(visualAngle) < -0.15 ? 1 : 0;
-
-      if (opts.forceCol !== undefined) {
-        col = opts.forceCol;
-      } else if (opts.isWreck) {
-        col = 6; // Destroyed wreck / defeated pose
-      } else if (opts.specialActive) {
-        col = 5; // Dorsal Wasp Missile Salvo / Boss ranged special
-      } else if (opts.strikeActive) {
-        col = 4; // Close-Defense Micro-Rockets / Heavy boss slam
-      } else if (moving) {
-        // Walk cycle alternates Col 1 <-> Col 2 based on distance (~7 FPS), reversing when backpedaling!
-        const forwardDot = vx * Math.cos(visualAngle) + vy * Math.sin(visualAngle);
-        const backpedaling = forwardDot < -4;
-        const walkStep = Math.floor((opts.walkDist !== undefined ? opts.walkDist : (t * 48)) / 10);
-        const walkCol = (walkStep % 2 === 0) ? (backpedaling ? 2 : 1) : (backpedaling ? 1 : 2);
-        // If moving while firing, alternate cleanly with Col 3
-        col = (opts.fireActive && Math.floor(t * 14) % 2 === 0) ? 3 : walkCol;
-      } else if (opts.fireActive) {
-        col = 3; // Primary attack / Twin Gatling fire
-      } else {
-        col = 0; // Idle / Guard stance
-      }
-
-      sx = col * sw;
-      sy = row * sh;
-    }
-
-    // Smooth bounce, tilt, lunge stretch, turn compression & levitation
-    let bounceY = (!opts.isWreck && moving && !isArchon) ? -Math.abs(Math.sin(opts.walkPhase || t * 7)) * (sheet ? 2.5 : 4) : (!opts.isWreck ? -Math.sin(t * 2.5) * 0.6 : 0);
-    let tilt = (!opts.isWreck && moving) ? Math.sin(opts.walkPhase || t * 7) * (sheet ? 0.045 : (5 * Math.PI / 180)) : 0;
-    tilt += (opts.turnLean || 0);
-    let scX = 1 - (opts.turnCompress || 0) * 0.14; // Smooth 1.0 <-> 0.86 flip boundary compression!
-    let scY = 1;
-    const kickX = -facingDir * recoil;
-    let hoverY = 0;
-
-    if (isArchon && !opts.isWreck) {
-      bounceY = 0;
-      hoverY = -10 - Math.sin(t * 2.8) * 6;
-      tilt = moving ? 0.08 : Math.sin(t * 1.8) * 0.04;
-    }
-
-    if (!opts.isWreck) {
-      if (state && state.endsWith('_windup')) {
-        tilt -= 0.18 * (0.4 + stateFrac * 0.6);
-        scX *= 0.94; scY = 1.06;
-      } else if (state === 'brute_charge' || state === 'stalker_dash' || state === 'lunge') {
-        scX *= 1.15; scY = 0.90; tilt += 0.12;
-      } else if (hitFlash) {
-        scX *= 1.05; scY = 0.96;
-      }
-    }
-
-    if (opts.entityId && moving && !isArchon && !opts.isWreck && DS.fx.running) {
-      const tr = animTrack.get(opts.entityId);
-      if (tr && t - tr.lastDust > 0.28) {
-        tr.lastDust = t;
-        if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(opts.wx, opts.wy, opts.wz, '#8c96a4', 2, 20);
-      }
-    }
-
-    const footPad = Math.round(drawH * 0.05);
-    c2.save();
-    c2.imageSmoothingEnabled = false;
-    c2.translate(Math.round(ix + kickX), Math.round(iy + bounceY + hoverY + (opts.dropY || 0)));
-    if (opts.alpha !== undefined) c2.globalAlpha *= opts.alpha;
-    if (faceLeft) c2.scale(-1, 1);
-    c2.rotate(tilt);
-    c2.scale(scX, scY);
-
-    if (silhouette || hitFlash) {
-      if (flashCanvas.width !== sw || flashCanvas.height !== sh) {
-        flashCanvas.width = sw; flashCanvas.height = sh;
-        flashCtx.imageSmoothingEnabled = false;
-      }
-      if (!silhouette) {
-        c2.drawImage(img, sx, sy, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
-      }
-      flashCtx.clearRect(0, 0, sw, sh);
-      flashCtx.globalCompositeOperation = 'source-over';
-      flashCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-      flashCtx.globalCompositeOperation = 'source-atop';
-      flashCtx.fillStyle = silhouette ? (opts.silColor || '#090d14') : (opts.flashColor || 'rgba(255,255,255,0.78)');
-      flashCtx.fillRect(0, 0, sw, sh);
-      flashCtx.globalCompositeOperation = 'source-over';
-      c2.drawImage(flashCanvas, 0, 0, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
-    } else {
-      c2.drawImage(img, sx, sy, sw, sh, Math.round(-drawW * 0.5), Math.round(-drawH + footPad), drawW, drawH);
-    }
-    c2.restore();
-  }
-
-  // ===== TURRET-TO-MECH ELECTRIC WELDING SUMMON FX (0.85s) =====
   function drawMechSummonFX(sm) {
     const [ix, iy] = worldToScreen(sm.x, sm.y, sm.z);
-    const fr = 1 - sm.timer / sm.maxTimer; // 0 -> 1
-
-    // Vertical tactical drop-beam flash
+    const fr = 1 - sm.timer / sm.maxTimer;
     if (fr < 0.65) {
       const ba = (1 - fr / 0.65) * 0.65;
-      const bg = ctx.createLinearGradient(ix - 24, 0, ix + 24, 0);
-      bg.addColorStop(0, 'rgba(56,210,255,0)');
-      bg.addColorStop(0.5, `rgba(180,245,255,${ba})`);
-      bg.addColorStop(1, 'rgba(56,210,255,0)');
-      ctx.fillStyle = bg;
-      ctx.fillRect(Math.round(ix - 28), 0, 56, Math.round(iy + 4));
+      const bg = ctx.createLinearGradient(ix - 20, 0, ix + 20, 0);
+      bg.addColorStop(0, 'rgba(56,210,255,0)'); bg.addColorStop(0.5, `rgba(180,245,255,${ba})`); bg.addColorStop(1, 'rgba(56,210,255,0)');
+      ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 22), 0, 44, Math.round(iy + 4));
     }
-
-    // Converging electric cyan/amber welding arcs
-    const arcCount = 5;
-    for (let k = 0; k < arcCount; k++) {
-      const a = DS.state.time * 16 + (k * Math.PI * 2) / arcCount;
-      const rad = (1 - fr) * 44 + 8;
-      const ox = ix + Math.cos(a) * rad, oy = iy - 28 + Math.sin(a) * rad * 0.65;
-      const tx = ix + (Math.random() - 0.5) * 18, ty = iy - 16 - Math.random() * 28;
-      const mx = (ox + tx) * 0.5 + (Math.random() - 0.5) * 10, my = (oy + ty) * 0.5 + (Math.random() - 0.5) * 10;
-      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#ffd447';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(mx, my); ctx.lineTo(tx, ty); ctx.stroke();
+    for (let k = 0; k < 5; k++) {
+      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 34 + 7;
+      const ox = ix + Math.cos(a) * rad, oy = iy - 18 + Math.sin(a) * rad * 0.65;
+      const tx = ix + (Math.random() - 0.5) * 16, ty = iy - 10 - Math.random() * 20;
+      ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#ffd447'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo((ox + tx) * 0.5 + (Math.random() - 0.5) * 8, (oy + ty) * 0.5 + (Math.random() - 0.5) * 8); ctx.lineTo(tx, ty); ctx.stroke();
     }
-
-    // Expanding ground dust shockwave ring
-    const rr = 12 + fr * 62;
-    ctx.strokeStyle = `rgba(255,212,71,${(1 - fr) * 0.9})`;
-    ctx.lineWidth = 2;
+    const rr = 10 + fr * 48;
+    ctx.strokeStyle = `rgba(255,212,71,${(1 - fr) * 0.9})`; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // 2.5D Solid Sprite Stacker (36 cached angles — used for Soldiers, normal Zombies, Turrets, Props & fallback)
+  // ===== 2.5D SOLID PIXEL-ART SPRITE STACKER (36 cached angles, 1:1 pixel density) =====
   const SPR = {
     lower:{ soldier:[], zombie:[], tank:[], boss:[] },
     upper:{
@@ -496,6 +269,11 @@
       boss_brute:{ normal:[], flash:[] }, boss_queen:{ normal:[], flash:[] },
       boss_stalker:{ normal:[], flash:[] }, boss_overlord:{ normal:[], flash:[] },
       boss_goliath:{ normal:[], flash:[] }, boss_archon:{ normal:[], flash:[] }
+    },
+    mech:{
+      leg:[], legFlash:[], pelvis:[], pelvisFlash:[], torso:[], torsoFlash:[],
+      armL:[], armLFlash:[], armR:[], armRFlash:[],
+      siloClosed:[], siloClosedFlash:[], siloOpen:[], siloOpenFlash:[], wreck:[]
     },
     turretBase:null, turretHead:[], turretMk2Head:[],
     medStation:null, barrel:null, crate:null, goldChest:null, overclock:null, brazier:null, candle:null, coin:null
@@ -515,7 +293,9 @@
     S1:[34,28,48], S2:[64,48,88], S3:[116,74,138],
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
     E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
-    MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255]
+    MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255],
+    M0:[27,34,44], M1:[42,52,66], M2:[59,71,86], M3:[100,118,140], M4:[142,161,184],
+    MV:[255,170,34], MH:[255,240,153], MR:[224,56,56], MC:[56,210,255], MB:[217,164,56], MK:[13,16,23]
   };
   const bv = (defs, cm) => defs.map(d => ({ w:d[0].length, h:d.length, grid:d.map(r => [...r].map(c => c === '.' ? null : (cm[c] || c))) }));
 
@@ -525,6 +305,7 @@
     const c2 = c.getContext('2d'), img = c2.createImageData(sz, sz), data = img.data;
     const cos = Math.cos(ang), sin = Math.sin(ang), cx = sz * 0.5, by = opts.baseY !== undefined ? opts.baseY : sz * 0.72;
     const cb = new Uint8ClampedArray(sz * sz * 4), norm = opts.totalNormSteps || layers.length * sub;
+    const ol = opts.outline || [16, 19, 26, 225], noShade = opts.unshadedKeys || null;
     for (let li = 0; li < layers.length; li++) {
       const L = layers[li], hw = L.w * 0.5, hh = L.h * 0.5;
       for (let s = 0; s < sub; s++) {
@@ -537,6 +318,7 @@
             const pk = L.grid[iy][ix]; if (!pk) continue; const rgb = PAL[pk]; if (!rgb) continue;
             const idx = (py * sz + px) * 4;
             if (wf) { cb[idx]=255; cb[idx+1]=250; cb[idx+2]=240; cb[idx+3]=255; }
+            else if (noShade && noShade.has(pk)) { cb[idx]=rgb[0]; cb[idx+1]=rgb[1]; cb[idx+2]=rgb[2]; cb[idx+3]=255; }
             else { const b = (dx < 0 ? 1.04 : 0.96) * shade; cb[idx]=Math.min(255,Math.round(rgb[0]*b)); cb[idx+1]=Math.min(255,Math.round(rgb[1]*b)); cb[idx+2]=Math.min(255,Math.round(rgb[2]*b)); cb[idx+3]=255; }
           }
         }
@@ -547,7 +329,7 @@
       if (cb[idx+3] > 0) { data[idx]=cb[idx]; data[idx+1]=cb[idx+1]; data[idx+2]=cb[idx+2]; data[idx+3]=255; }
       else if (!wf) {
         const n = (px>0&&cb[(py*sz+px-1)*4+3]>0)||(px<sz-1&&cb[(py*sz+px+1)*4+3]>0)||(py>0&&cb[((py-1)*sz+px)*4+3]>0)||(py<sz-1&&cb[((py+1)*sz+px)*4+3]>0);
-        if (n) { data[idx]=16; data[idx+1]=19; data[idx+2]=26; data[idx+3]=225; }
+        if (n) { data[idx]=ol[0]; data[idx+1]=ol[1]; data[idx+2]=ol[2]; data[idx+3]=ol[3]; }
       }
     }
     c2.putImageData(img, 0, 0); return c;
@@ -608,6 +390,79 @@
       boss_goliath: mkB('H1','H2','H3','V','TE'), boss_archon: mkB('P1','P2','P3','Y','TE')
     };
 
+    // ===== TITAN SIEGE MECH: ARTICULATED 4-PART 1:1 PIXEL-ART VOXEL LAYERS =====
+    const mechMap = { '0':'M0', '1':'M1', '2':'M2', '3':'M3', '4':'M4', 'V':'MV', 'H':'MH', 'R':'MR', 'C':'MC', 'B':'MB', 'K':'MK' };
+    const mechUnshaded = new Set(['MV', 'MH', 'MR', 'MC']);
+    const mechOutline = [13, 16, 23, 255];
+
+    const mLegL = bv([
+      ['..........','.....1234.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....1234.','..........'],
+      ['..........','.....0123.','..011222..','...12232..','.01223344.','...12232..','..011222..','.....0123.','..........'],
+      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
+      ['..........','..........','...0112...','..012334..','..012344..','..012334..','...0112...','..........','..........'],
+      ['..........','..........','...01122..','..012334..','..012344..','..012334..','...01122..','..........','..........'],
+      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
+      ['..........','...0011...','..012233..','..012344..','..012344..','..012233..','...0011...','..........','..........'],
+      ['..........','....011...','...01223..','...01233..','...01233..','...01223..','....011...','..........','..........']
+    ], mechMap);
+
+    const mPelvisL = bv([
+      ['..............','....01110.....','....12231.....','....01220.....','....01110.....','...0122321....','..012334321...','..012334321...','..012334321...','..012334321...','...0122321....','....01110.....','....01220.....','....12231.....','....01110.....','..............'],
+      ['..............','.....0110.....','....01231.....','....01221.....','...0122321....','..012334321...','..012344432...','..012344432...','..012344432...','..012344432...','..012334321...','...0122321....','....01221.....','....01231.....','.....0110.....','..............'],
+      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............'],
+      ['..............','..............','..............','....011110....','...01223321...','..0123344321..','..0123444432..','..0123444432..','..0123444432..','..0123444432..','..0123344321..','...01223321...','....011110....','..............','..............','..............']
+    ], mechMap);
+
+    const mTorsoL = bv([
+      ['........................','........................','........................','.....001111100..........','....01122222110.........','....01222332210.........','...0122333332210........','...C1223344332210.......','...C1223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...01223344332210.......','...C1223344332210.......','...C1223344332210.......','...0122333332210........','....01222332210.........','....01122222110.........','.....001111100..........','........................','........................','........................'],
+      ['........................','........................','....0011111100..........','...011222222110.........','...012223332210.........','..01223334332210........','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..012233444332210.......','..C12233444332210.......','..C12233444332210.......','..012233444332210.......','..01223334332210........','...012223332210.........','...011222222110.........','....0011111100..........','........................','........................'],
+      ['........................','...00112221100..........','..0112233322110.........','..01223344332210........','..012233444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..012233344332233210....','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..0122333443322333210...','..012233344332233210....','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012233444332210.......','..01223344332210........','..0112233322110.........','...00112221100..........','........................'],
+      ['........................','...00112221100..........','..0112233322110.........','..01223444433210........','..012234444332210.......','..012233444332210.......','..0122333333322100......','..01223334433222110.....','..V12233344332233210....','..0122333443322343210...','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..01223334433223443210..','..0122333443322343210...','..V12233344332233210....','..01223334433222110.....','..0122333333322100......','..012233444332210.......','..012234444332210.......','..01223444433210........','..0112233322110.........','...00112221100..........','........................'],
+      ['........................','....011222110...........','...01223332210..........','...012334433210.........','...0123344332210........','...0122333332210........','...01223333322210.......','...012233443322210......','...0122334433323210.....','...012233443333KVV0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVH0.....','...012233443333KVV0.....','...0122334433323210.....','...012233443322210......','...01223333322210.......','...0122333332210........','...0123344332210........','...012334433210.........','...01223332210..........','....011222110...........','........................'],
+      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
+      ['........................','........................','....011222110...........','....0123332210..........','....01234433210.........','....01223332210.........','....012233322210........','....0122333332210.......','....012233443322KVV.....','....012233443322KVH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KHH.....','....012233443322KVH.....','....012233443322KVV.....','....0122333332210.......','....012233322210........','....01223332210.........','....01234433210.........','....0123332210..........','....011222110...........','........................','........................'],
+      ['........................','........................','.....01122110...........','.....012332210..........','.....0123332210.........','.....0122332210.........','.....01223332210........','.....012233332210.......','.....0122334332232......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334433234......','.....0122334332232......','.....012233332210.......','.....01223332210........','.....0122332210.........','.....0123332210.........','.....012332210..........','.....01122110...........','........................','........................'],
+      ['........................','........................','........................','.....011222110..........','.....0123332210.........','.....01223332210........','.....012233332210.......','.....0122344332210......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344433221......','.....0122344332210......','.....012233332210.......','.....01223332210........','.....0123332210.........','.....011222110..........','........................','........................','........................'],
+      ['........................','........................','........................','........................','......01122210..........','......012333210.........','......0123443210........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123444321........','......0123443210........','......012333210.........','......01122210..........','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','.......0112210..........','.......01233210.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01234321.........','.......01233210.........','.......0112210..........','........................','........................','........................','........................','........................','........................']
+    ], mechMap);
+
+    const mkMechArm = isRight => {
+      const topF = isRight ? '.BBBB...............' : '....................';
+      const botF = isRight ? '....................' : '.BBBB...............';
+      const topS = isRight ? '.123322V1...........' : '....................';
+      const botS = isRight ? '....................' : '.123322V1...........';
+      return bv([
+        [topF, '.0112221............', '..1233432.222222332.', '..0122222.000000000.', '..1233432.333333443.', '..1233432.333333443.', '..0122222.000000000.', '..1233432.222222332.', '.0112221............', botF],
+        [topF, '.01223321...........', '..12344432333333443.', '..01223222000000000.', '..12344432444444444.', '..12344432444444444.', '..01223222000000000.', '..12344432333333443.', '.01223321...........', botF],
+        [topS, '.012344321..........', '..12344442333333443.', '..01223322000000300.', '..12344442444444444.', '..12344442444444444.', '..01223322000000300.', '..12344442333333443.', '.012344321..........', botS],
+        ['....................', '.012344321..........', '..12334432222222332.', '..01223222000000000.', '..12334432333333443.', '..12334432333333443.', '..01223222000000000.', '..12334432222222332.', '.012344321..........', '....................'],
+        ['....................', '..0123321...........', '...123332.111111221.', '...012221...........', '...123332.222222332.', '...123332.222222332.', '...012221...........', '...123332.111111221.', '..0123321...........', '....................']
+      ], mechMap);
+    };
+
+    const mSiloClosedL = bv([
+      ['..0122210.........','..1233321.........','..0122210.........','..................','..011222222110....','..122333333221....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122333333221....','..011222222110....','..................','..0122210.........','..1233321.........','..0122210.........'],
+      ['..01233210........','..12344321........','..01233210........','..................','..011223332210....','..122344443321....','..123444444321....','..1234V44V4321....','..123333333321....','..011222222110....','..011222222110....','..123333333321....','..1234V44V4321....','..123444444321....','..122344443321....','..011223332210....','..................','..01233210........','..12344321........','..01233210........'],
+      ['...123321.........','...234432.........','...123321.........','..................','...1122333221.....','...2234444332.....','...2344VV4432.....','...2344VV4432.....','...2333333332.....','...1122222211.....','...1122222211.....','...2333333332.....','...2344VV4432.....','...2344VV4432.....','...2234444332.....','...1122333221.....','..................','...123321.........','...234432.........','...123321.........'],
+      ['..................','..................','..................','..................','....122333221.....','....233444332.....','....234444432.....','....234444432.....','....233333332.....','..................','..................','....233333332.....','....234444432.....','....234444432.....','....233444332.....','....122333221.....','..................','..................','..................','..................']
+    ], mechMap);
+
+    const mSiloOpenL = bv([
+      ['..01222210........','..123RR321........','..01222210........','..................','..011222222110....','..12KKKKKKK221....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRRRRRK321....','..12KRHRHRK321....','..12KRRRRRK321....','..12KKKKKKK221....','..011222222110....','..................','..01222210........','..123RR321........','..01222210........'],
+      ['..01233210........','..123RH321........','..01233210........','..................','..011222222110....','..12KKKKKKK221....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..01KKKKKKK110....','..01KKKKKKK110....','..12KRHRHRK321....','..12KHHHHHK321....','..12KRHRHRK321....','..12KKKKKKK221....','..011222222110....','..................','..01233210........','..123RH321........','..01233210........'],
+      ['...123321.........','...234R32.........','...123321.........','...344444443......','...233444432......','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','..................','.....RRRRRR.......','.....RHRHRH.......','.....RRRRRR.......','..................','...233444432......','...344444443......','...123321.........','...234R32.........','...123321.........'],
+      ['..................','..................','...344444443......','...234444432......','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','..................','...234444432......','...344444443......','..................','..................']
+    ], mechMap);
+
+    const mWreckL = bv([
+      ['........................','.....001100.............','....011KK110............','......0110....11223322..','..0011100....012334321..','.01122210...0112222210..','0122KK210..0122KKK2210..','.0112210..011222K2210...','..00110...0122KK2210....','..........0122VV2210....','...01110..01222R2210....','..0123321..01222210.....','..01234321..011110......','...01223210.............','....0011100..0112210....','............01223321....','......0011..01122210....','.....012210..001110.....','.....012321.............','......0110..............','........................','........................'],
+      ['........................','........................','........................','......0110....01223321..','.....01100...012233210..','..0112210...0112KK2210..','.0122K210..0122KKK2210..','..011210..01122KK2210...','..........01222V2210....','..........0122VV2210....','..........0122KR2210....','...012210..01222210.....','...012321...011110......','....012210..............','............0112210.....','............0122321.....','............0112210.....','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','.............01122210...','............012233210...','...........0122KKK221...','...........01122K2210...','...........01222V2210...','...........0122VH2210...','...........0122KR2210...','............01222210....','............0111110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','.............0112210....','............0122K2210...','............0112KK210...','............01222210....','............0122V210....','............01222210....','.............011110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................'],
+      ['........................','........................','........................','........................','........................','........................','.............0112210....','.............012K210....','.............0122210....','.............0122210....','..............01110.....','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................','........................']
+    ], mechMap);
+
     const tb = bv([['K........K','.K......K.','..K....K..','...KKKK...','...KKKK...','..K....K..','.K......K.','K........K'],['..........','..G....G..','..G....G..','...GGGG...','...GGGG...','..G....G..','..G....G..','..........'],['..........','..........','...KKKK...','...KLLK...','...KLLK...','...KKKK...','..........','..........']], { K:'K',G:'G',L:'L' });
     const th = bv([['............','............','...GGGGGG...','...GLLLLGGGG','...GLLLLGGGG','...GGGGGG...','............','............'],['............','............','...KKKKKK...','...KGGGGK...','...KGGEEK...','...KKKKKK...','............','............'],['............','............','....GGGG....','....GLLG....','....GEEG....','....GGGG....','............','............']], { K:'K',G:'G',L:'L',E:'E' });
     const thMk2 = bv([['............','..MMMMMMMM..','..MAAMMAAMGG','..MKKMMAAMGG','..MKKMMAAMGG','..MAAMMAAMGG','..MMMMMMMM..','............'],['............','..KKKKKKKK..','..KLLKKLLKGG','..KLGKKGLKGG','..KLGKKGLKGG','..KLLKKLLKGG','..KKKKKKKK..','............'],['............','...KKKKKK...','...KGGGGK...','...KGVVGK...','...KGVVGK...','...KGGGGK...','...KKKKKK...','............']], { K:'K', M:'MK1', A:'MK2', G:'MKG', L:'L', V:'V' });
@@ -619,6 +474,8 @@
     const brzL = bv([['..KKKKKK..','.KGGGGGGK.','KGGGGGGGGK','KGGGGGGGGK','.KGGGGGGK.','..KKKKKK..'],['..KKKKKK..','.KGGGGGGK.','KGGKKKKGGK','KGGKKKKGGK','.KGGGGGGK.','..KKKKKK..'],['...KKKK...','..KLLLLK..','.KLKKKKLK.','.KLKKKKLK.','..KLLLLK..','...KKKK...']], { K:'K',G:'G',L:'L' });
     const cndL = bv([['..KKKK..','.KGGGGK.','KGWWWWGK','.KGGGGK.','..KKKK..'],['........','..WWWW..','.WWWWWW.','..WWWW..','........'],['........','...WW...','..WWWW..','...WW...','........']], { K:'K',G:'G',W:'W' });
     const coinL = bv([['.GGGG.','GGGGGG','GGYYGG','GGGGGG','.GGGG.'],['.YYYY.','YYGGYY','YYWWYY','YYGGYY','.YYYY.']], { G:'GL',Y:'BY',W:'W' });
+
+    const mArmLDef = mkMechArm(false), mArmRDef = mkMechArm(true);
 
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
@@ -632,6 +489,23 @@
       for (const [bk, bl] of Object.entries(bossVariants)) { SPR.upper[bk].normal.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27})); SPR.upper[bk].flash.push(stackSprite(bl,a,{canvasSize:36,zStart:8,totalNormSteps:28,baseY:27,whiteFlash:true})); }
       SPR.turretHead.push(stackSprite(th,a,{canvasSize:24,zStart:6,totalNormSteps:14,baseY:17}));
       SPR.turretMk2Head.push(stackSprite(thMk2,a,{canvasSize:26,zStart:6,totalNormSteps:16,baseY:18}));
+
+      const mOpts = { outline:mechOutline, unshadedKeys:mechUnshaded, totalNormSteps:50 };
+      SPR.mech.leg.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20 }));
+      SPR.mech.legFlash.push(stackSprite(mLegL, a, { ...mOpts, canvasSize:28, zStart:0, baseY:20, whiteFlash:true }));
+      SPR.mech.pelvis.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25 }));
+      SPR.mech.pelvisFlash.push(stackSprite(mPelvisL, a, { ...mOpts, canvasSize:32, zStart:14, baseY:25, whiteFlash:true }));
+      SPR.mech.torso.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42 }));
+      SPR.mech.torsoFlash.push(stackSprite(mTorsoL, a, { ...mOpts, canvasSize:48, zStart:20, baseY:42, whiteFlash:true }));
+      SPR.mech.armL.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
+      SPR.mech.armLFlash.push(stackSprite(mArmLDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
+      SPR.mech.armR.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31 }));
+      SPR.mech.armRFlash.push(stackSprite(mArmRDef, a, { ...mOpts, canvasSize:36, zStart:22, baseY:31, whiteFlash:true }));
+      SPR.mech.siloClosed.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
+      SPR.mech.siloClosedFlash.push(stackSprite(mSiloClosedL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
+      SPR.mech.siloOpen.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43 }));
+      SPR.mech.siloOpenFlash.push(stackSprite(mSiloOpenL, a, { ...mOpts, canvasSize:46, zStart:42, baseY:43, whiteFlash:true }));
+      SPR.mech.wreck.push(stackSprite(mWreckL, a, { ...mOpts, canvasSize:40, zStart:0, baseY:28, totalNormSteps:14 }));
     }
     SPR.turretBase = stackSprite(tb,0,{canvasSize:24,zStart:0,totalNormSteps:14,baseY:17});
     SPR.medStation = stackSprite(medL,0,{canvasSize:24,zStart:0,totalNormSteps:10,baseY:16});
@@ -647,38 +521,130 @@
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // Fallback procedural multi-part boss renderer (ONLY used while PNG is still loading or missing)
-  function drawCustomBossPartsFallback(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash) {
-    const sin = Math.sin(angle), perpX = -sin;
+  // ===== ARTICULATED 4-PART 2.5D SPRITE-STACKED TITAN SIEGE MECH RENDERER =====
+  function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
+    c2.save();
+    c2.imageSmoothingEnabled = false;
+    c2.translate(Math.round(cx), Math.round(cy + dropOffsetPx));
+    if (scale !== 1.0) c2.scale(scale, scale);
+
+    const legIdx = angleToIdx(moveAngle), torsoIdx = angleToIdx(visualAngle);
+    const legFwdX = Math.cos(moveAngle), legFwdY = Math.sin(moveAngle), legPerpX = -legFwdY, legPerpY = legFwdX;
+    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.2 : 0.4;
+    const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 2.6 : 0;
+    const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 2.6 : 0;
+    const torsoBob = moving ? Math.abs(strideSin) * 1.4 : 0;
+
+    // 1. Independent Striding Walker Legs + Wide 3-Toed Steel Feet & Pelvis (Z-sorted)
+    const legLOffX = -legPerpX * 6.5 + legFwdX * (strideSin * strideAmp);
+    const legLOffY = (-legPerpY * 6.5 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const legROffX = legPerpX * 6.5 - legFwdX * (strideSin * strideAmp);
+    const legROffY = (legPerpY * 6.5 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const legSpr = (hitFlash ? SPR.mech.legFlash : SPR.mech.leg)[legIdx];
+    const pelSpr = (hitFlash ? SPR.mech.pelvisFlash : SPR.mech.pelvis)[legIdx];
+    const lowerParts = [
+      { sy: legLOffY, draw: () => c2.drawImage(legSpr, Math.round(legLOffX - 14), Math.round(legLOffY - 20 - liftL)) },
+      { sy: 0,        draw: () => c2.drawImage(pelSpr, -16, Math.round(-25 - torsoBob * 0.5)) },
+      { sy: legROffY, draw: () => c2.drawImage(legSpr, Math.round(legROffX - 14), Math.round(legROffY - 20 - liftR)) }
+    ];
+    lowerParts.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < lowerParts.length; i++) lowerParts[i].draw();
+
+    // 2. Smooth 360° Gunmetal Torso + 3. Independent Recoiling Forearm Rotary Gatlings (Z-sorted)
+    const tFwdX = Math.cos(visualAngle), tFwdY = Math.sin(visualAngle), tPerpX = -tFwdY, tPerpY = tFwdX;
+    const armLOffX = -tPerpX * 13.5 + tFwdX * (2.0 - recoilL);
+    const armLOffY = (-tPerpY * 13.5 + tFwdY * (2.0 - recoilL)) * C.Y_SQUASH;
+    const armROffX = tPerpX * 13.5 + tFwdX * (2.0 - recoilR);
+    const armROffY = (tPerpY * 13.5 + tFwdY * (2.0 - recoilR)) * C.Y_SQUASH;
+    const torsoSpr = (hitFlash ? SPR.mech.torsoFlash : SPR.mech.torso)[torsoIdx];
+    const armLSpr = (hitFlash ? SPR.mech.armLFlash : SPR.mech.armL)[torsoIdx];
+    const armRSpr = (hitFlash ? SPR.mech.armRFlash : SPR.mech.armR)[torsoIdx];
+
+    const drawMuzzleBurst = (ax, ay, flashTimer) => {
+      if (flashTimer <= 0) return;
+      const mx = Math.round(ax + tFwdX * 11), my = Math.round(ay + tFwdY * 11 * C.Y_SQUASH - 16 - torsoBob);
+      c2.fillStyle = '#ff9a22'; c2.fillRect(mx - 3, my - 2, 6, 4);
+      c2.fillStyle = '#fff5a8'; c2.fillRect(mx - 2, my - 1, 4, 2);
+      c2.fillStyle = '#ffffff'; c2.fillRect(mx - 1, my - 1, 2, 2);
+    };
+
+    const upperParts = [
+      { sy: armLOffY, draw: () => { c2.drawImage(armLSpr, Math.round(armLOffX - 18), Math.round(armLOffY - 31 - torsoBob)); drawMuzzleBurst(armLOffX, armLOffY, flashL); } },
+      { sy: 0,        draw: () => { c2.drawImage(torsoSpr, -24, Math.round(-42 - torsoBob)); } },
+      { sy: armROffY, draw: () => { c2.drawImage(armRSpr, Math.round(armROffX - 18), Math.round(armROffY - 31 - torsoBob)); drawMuzzleBurst(armROffX, armROffY, flashR); } }
+    ];
+    upperParts.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < upperParts.length; i++) upperParts[i].draw();
+
+    // 4. Dorsal Wasp Missile Silo & Close-Defense Grenade Pods
+    const siloArr = siloOpen ? (hitFlash ? SPR.mech.siloOpenFlash : SPR.mech.siloOpen) : (hitFlash ? SPR.mech.siloClosedFlash : SPR.mech.siloClosed);
+    c2.drawImage(siloArr[torsoIdx], -23, Math.round(-43 - torsoBob - (siloOpen ? 1 : 0)));
+    c2.restore();
+  }
+
+  // ===== NATIVE CHUNKY 2.5D MULTI-PART BOSS & MINI-BOSS RENDERER =====
+  function drawCustomBossParts(c2, zType, ix, iy, angle, sc, t, state, stateFrac, hitFlash, silhouette = false) {
+    const sin = Math.sin(angle), cos = Math.cos(angle), perpX = -sin, perpY = cos;
     const drawBase = (hoverZ = 0, crouch = 1.0) => {
       const idx = angleToIdx(angle), pose = Math.sin(t * (zType === 'boss_stalker' ? 8 : 4.2)) >= 0 ? 1 : 2;
       const dw = Math.round(36 * sc), dh = Math.round(36 * sc * crouch), dx = Math.round(ix - 18 * sc), dy = Math.round(iy - 27 * sc * crouch - hoverZ);
       const uo = SPR.upper[zType] || SPR.upper.boss_brute;
       if (zType !== 'boss_archon') c2.drawImage(SPR.lower.boss[idx][pose], dx, dy, dw, dh);
-      c2.drawImage((hitFlash ? uo.flash : uo.normal)[idx], dx, dy, dw, dh);
+      c2.drawImage(((hitFlash || silhouette) ? uo.flash : uo.normal)[idx], dx, dy, dw, dh);
     };
+
     if (zType === 'boss_brute') {
       drawBase(0, 1.0);
       const armA = angle + 0.55 + (state === 'brute_charge_windup' ? -1.0 : Math.sin(t * 4.5) * 0.22);
       const sx = ix + perpX * 7 * sc, sy = iy - 9 * sc, ex = sx + Math.cos(armA) * 10 * sc, ey = sy + Math.sin(armA) * 7 * sc;
-      c2.strokeStyle = '#a84452'; c2.lineWidth = 4; c2.beginPath(); c2.moveTo(sx, sy); c2.lineTo(ex, ey); c2.stroke();
-      c2.fillStyle = '#d9ccb2'; c2.fillRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
+      c2.strokeStyle = hitFlash ? '#fff' : '#a84452'; c2.lineWidth = Math.max(2, Math.round(3 * sc * 0.5));
+      c2.beginPath(); c2.moveTo(Math.round(sx), Math.round(sy)); c2.lineTo(Math.round(ex), Math.round(ey)); c2.stroke();
+      c2.fillStyle = hitFlash ? '#fff' : '#d9ccb2'; c2.fillRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
+      c2.strokeStyle = '#0d1017'; c2.lineWidth = 1; c2.strokeRect(Math.round(ex - 4), Math.round(ey - 4), 8, 8);
+    } else if (zType === 'boss_queen') {
+      drawBase(0, 1.0);
+      const sacPulse = 1 + Math.sin(t * 6) * 0.14 + (state === 'queen_spit_windup' ? 0.24 * stateFrac : 0);
+      const bx = Math.round(ix - cos * 6 * sc), by = Math.round(iy - 10 * sc - sin * 3 * sc);
+      c2.fillStyle = hitFlash ? '#fff' : '#6de858';
+      c2.beginPath(); c2.ellipse(bx, by, Math.round(5.5 * sc * sacPulse), Math.round(4 * sc * sacPulse), 0, 0, Math.PI * 2); c2.fill();
+      c2.strokeStyle = '#183a14'; c2.lineWidth = 1; c2.stroke();
+    } else if (zType === 'boss_stalker') {
+      drawBase(0, 0.84);
+      for (const side of [-1, 1]) {
+        const bx = Math.round(ix + perpX * side * 7 * sc), by = Math.round(iy - 8 * sc);
+        const tx = Math.round(bx + cos * 11 * sc + perpX * side * 2 * sc), ty = Math.round(by + sin * 8 * sc);
+        c2.strokeStyle = hitFlash ? '#fff' : '#d866ff'; c2.lineWidth = 2;
+        c2.beginPath(); c2.moveTo(bx, by); c2.lineTo(tx, ty); c2.stroke();
+      }
+    } else if (zType === 'boss_overlord') {
+      drawBase(0, 1.06);
+      const slamLift = state === 'overlord_slam_windup' ? -stateFrac * 12 : 0;
+      for (const side of [-1, 1]) {
+        const gx = Math.round(ix + perpX * side * 9 * sc + cos * 3 * sc), gy = Math.round(iy - 11 * sc + slamLift + perpY * side * 3);
+        c2.fillStyle = hitFlash ? '#fff' : '#2a222a'; c2.fillRect(gx - 4, gy - 4, 8, 8);
+        c2.fillStyle = hitFlash ? '#fff' : '#e2aa3e'; c2.fillRect(gx - 3, gy - 3, 6, 3);
+      }
+    } else if (zType === 'boss_goliath') {
+      drawBase(0, 1.05);
+      const shX = ix + cos * 9 * sc, shY = iy - 10 * sc + sin * 6 * sc;
+      c2.save();
+      c2.strokeStyle = hitFlash ? '#ffffff' : '#38d2ff'; c2.lineWidth = 3;
+      c2.beginPath(); c2.arc(Math.round(shX), Math.round(shY), Math.round(11 * sc * 0.55), angle - 0.78, angle + 0.78); c2.stroke();
+      c2.strokeStyle = 'rgba(122,247,255,0.45)'; c2.lineWidth = 6;
+      c2.beginPath(); c2.arc(Math.round(shX), Math.round(shY), Math.round(10 * sc * 0.55), angle - 0.72, angle + 0.72); c2.stroke();
+      c2.restore();
     } else if (zType === 'boss_archon') {
       const hoverZ = 10 + Math.sin(t * 2.8) * 6;
       drawBase(hoverZ, 1.0);
-      for (let k = 0; k < 3; k++) { const oa = t * 2.8 + (k * Math.PI * 2) / 3; c2.fillStyle = '#d96bff'; c2.beginPath(); c2.arc(ix + Math.cos(oa) * 24, iy - hoverZ - 16 + Math.sin(oa) * 8, 4, 0, Math.PI * 2); c2.fill(); }
+      for (let k = 0; k < 3; k++) {
+        const oa = t * 2.8 + (k * Math.PI * 2) / 3;
+        const ox = Math.round(ix + Math.cos(oa) * 20), oy = Math.round(iy - hoverZ - 16 + Math.sin(oa) * 7);
+        c2.fillStyle = hitFlash ? '#fff' : '#d96bff'; c2.fillRect(ox - 3, oy - 3, 6, 6);
+        c2.fillStyle = '#fff'; c2.fillRect(ox - 1, oy - 1, 2, 2);
+      }
     } else {
-      drawBase(0, zType === 'boss_stalker' ? 0.82 : 1.0);
+      drawBase(0, 1.0);
     }
-  }
-
-  function drawTitanMechFallback(c2, cx, cy, angle, stridePhase, recoilL, recoilR, siloOpen, scale = 1.0, hitFlash = false) {
-    c2.save(); c2.translate(Math.round(cx), Math.round(cy)); c2.scale(scale, scale);
-    const bob = -Math.abs(Math.sin(stridePhase)) * 1.8, ty = Math.round(-36 + bob);
-    c2.fillStyle = hitFlash ? '#fff' : '#4a5566'; c2.fillRect(-12, ty, 24, 16);
-    c2.fillStyle = '#ffaa22'; c2.fillRect(-6, ty + 6, 12, 3);
-    c2.fillStyle = '#3b4654'; c2.fillRect(-10, -14, 6, 16); c2.fillRect(4, -14, 6, 16);
-    c2.restore();
   }
 
   function drawPlayerWeapon(c2, cx, cy, angle, weaponKey, recoilKick = 0, reloading = false) {
@@ -691,7 +657,6 @@
     c2.drawImage(spr, -4, -5, 22, 11); c2.restore();
   }
 
-  // ===== DS.art SHOWCASE HELPERS =====
   function drawPortrait(cv, classId) {
     if (!cv) return;
     const c2 = cv.getContext('2d'); c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, cv.width, cv.height);
@@ -726,19 +691,13 @@
     const showMk2 = Math.floor(time * 0.4) % 2 === 1; c2.drawImage((showMk2 ? SPR.turretMk2Head : SPR.turretHead)[idx], -12, showMk2 ? -18 : -17); c2.restore();
 
     drawPad(208, 134, 38, `rgba(255,212,71,${pulse})`);
-    const mechImg = getLoadedSprite('mech');
-    if (mechImg) {
-      // Cycles smoothly through Row 0/1 (360°) & Idle/Walk/Fire/Special showcase columns!
-      const cycle = Math.floor(time * 0.6) % 4;
-      const forceCol = cycle === 0 ? 0 : (cycle === 1 ? (Math.floor(time * 7) % 2 ? 1 : 2) : cycle === 2 ? 3 : 5);
-      drawUniversalSprite(c2, mechImg, 208, 134, {
-        size:96, visualAngle:ang, vx:cycle === 1 ? Math.cos(ang) * 16 : 0,
-        walkPhase:time * 4, time, forceCol, recoil:cycle === 2 && Math.sin(time * 18) > 0.6 ? 2.5 : 0,
-        turnCompress:Math.abs(Math.cos(ang)) < 0.14 ? 0.85 : 0
-      });
-    } else {
-      drawTitanMechFallback(c2, 208, 132, ang, time * 4, 0, 0, false, 1.85, false);
-    }
+    const mechCycle = (time * 0.55) % 4, isFiring = mechCycle >= 1.5 && mechCycle < 2.8, isSiloOpen = mechCycle >= 2.8, fWave = Math.sin(time * 24);
+    drawArticulatedMech(
+      c2, 208, 134, ang, ang, time * 5.2, true,
+      isFiring && fWave > 0 ? fWave * 3.4 : 0, isFiring && fWave < 0 ? -fWave * 3.4 : 0,
+      isFiring && fWave > 0.65 ? 0.05 : 0, isFiring && fWave < -0.65 ? 0.05 : 0,
+      isSiloOpen, 2.0, false, 0
+    );
   }
 
   function drawMapPreview(cv, mapId) {
@@ -763,16 +722,11 @@
   function drawZombieShowcase(cv, zType, time) {
     if (!cv || cv.style.display === 'none') return;
     const c2 = cv.getContext('2d'), w = cv.width, h = cv.height; c2.imageSmoothingEnabled = false; c2.clearRect(0, 0, w, h);
-    const pngImg = getLoadedSprite(zType);
-    if (pngImg) {
-      c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.84, 18, 7, 0, 0, Math.PI * 2); c2.fill();
-      drawUniversalSprite(c2, pngImg, w * 0.5, h * 0.84, { size:54, visualAngle:0.2, forceCol:0, walkPhase:time * 4.5, time, isArchon:zType === 'boss_archon' });
-      return;
-    }
     const isBoss = zType.startsWith('boss_') || zType.startsWith('mini_'), isT = zType === 'tank';
     c2.fillStyle = 'rgba(0,0,0,0.48)'; c2.beginPath(); c2.ellipse(w * 0.5, h * 0.82, 16, 7, 0, 0, Math.PI * 2); c2.fill();
-    if (isBoss) drawCustomBossPartsFallback(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
-    else {
+    if (isBoss) {
+      drawCustomBossParts(c2, zType, w * 0.5, h * 0.80, time * 1.1, zType.startsWith('mini_') ? 1.05 : 0.92, time, 'chase', 0, false);
+    } else {
       const idx = angleToIdx(time * 1.1), rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, sc = isT ? 1.75 : 1.95, pose = Math.sin(time * 4.5) >= 0 ? 1 : 2;
       const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(w * 0.5 - (rawSz * 0.5) * sc), dy = Math.round(h * 0.80 - baseOff * sc + Math.sin(time * 4.5) * 0.6);
       c2.drawImage((isT ? SPR.lower.tank : SPR.lower.zombie)[idx][pose], dx, dy, dw, dh); c2.drawImage((SPR.upper[zType] || SPR.upper.walker).normal[idx], dx, dy, dw, dh);
@@ -873,9 +827,7 @@
       if (af.floor !== f) continue;
       const [ax, ay] = worldToScreen(af.x, af.y, af.z), fal = Math.max(0, af.life / af.maxLife);
       ctx.save(); ctx.globalAlpha = ea * fal * 0.45;
-      const afImg = getLoadedSprite(af.type);
-      if (afImg) drawUniversalSprite(ctx, afImg, ax, ay, { size:112, visualAngle:af.angle, state:'stalker_dash', silhouette:true, silColor:'#ff3850' });
-      else drawCustomBossPartsFallback(ctx, af.type, ax, ay, af.angle, 2.8, S.time, 'stalker_dash', 1, true);
+      drawCustomBossParts(ctx, af.type, ax, ay, af.angle, DS.ZOMBIE_SCALE[af.type] || 2.8, S.time, 'stalker_dash', 1, true, true);
       ctx.restore();
     }
     for (const dt of DS.fx.dashTrails || []) {
@@ -888,19 +840,15 @@
 
     const dl = [];
 
-    // 2.5s Destroyed Wreck Linger (Col 6 smoking wrecks fading smoothly!)
     for (const wr of mechWrecks) {
       if (wr.floor !== f) continue;
       dl.push({ sortY: wr.y, fn: () => {
         const [wx, wy] = worldToScreen(wr.x, wr.y, wr.z);
-        const im = getLoadedSprite(wr.spriteKey);
-        const fadeAlpha = wr.timer < 0.85 ? Math.max(0, wr.timer / 0.85) : 1.0;
-        drawShadow(wr.x, wr.y, wr.z, wr.size * 0.25, wr.size * 0.10);
-        if (im) {
-          drawUniversalSprite(ctx, im, Math.round(wx), Math.round(wy), {
-            size: wr.size, visualAngle: wr.angle, isWreck: true, alpha: fadeAlpha, time: S.time
-          });
-        }
+        const fadeAlpha = wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
+        drawShadow(wr.x, wr.y, wr.z, 17, 8);
+        ctx.save(); ctx.globalAlpha *= fadeAlpha;
+        ctx.drawImage(SPR.mech.wreck[angleToIdx(wr.angle)], Math.round(wx - 20), Math.round(wy - 28));
+        ctx.restore();
       } });
     }
 
@@ -936,35 +884,26 @@
 
     for (const ms of S.medStations) if (ms.floor === f) dl.push({ sortY:ms.y, fn:() => { const [mx, my] = worldToScreen(ms.x, ms.y, ms.z); ctx.drawImage(SPR.medStation, Math.round(mx) - 12, Math.round(my) - 16); } });
 
-    // Turrets, Mk. II & Universal 2x7 / 128x128 Titan Siege Mech
     for (const t of S.turrets) if (t.floor === f) dl.push({ sortY:t.y, fn:() => {
       const [sx, sy] = worldToScreen(t.x, t.y, t.z), ix = Math.round(sx), iy = Math.round(sy);
       if (t.kind === 'mech') {
         const sm = mechSummons.find(m => m.id === t.id);
-        const dropY = sm ? -Math.max(0, (sm.timer / sm.maxTimer) - 0.15) * 34 : 0;
+        const dropOffsetPx = sm ? -Math.max(0, (sm.timer / sm.maxTimer) - 0.15) * 32 : 0;
         const tr = animTrack.get('mech_' + t.id);
         const visualAngle = tr ? tr.visualAngle : (t.angle || 0);
-        drawShadow(t.x, t.y, t.z, 26, 11);
-        const mechImg = getLoadedSprite('mech');
-        const recoilAmt = Math.max(t.recoilL || 0, t.recoilR || 0) * 0.7;
-        if (mechImg) {
-          drawUniversalSprite(ctx, mechImg, ix, iy, {
-            size:92, visualAngle, vx:t.vx || 0, vy:t.vy || 0,
-            walkDist: tr ? tr.walkDist : 0,
-            walkPhase: t.stridePhase || 0, time: S.time,
-            turnCompress: tr ? tr.turnCompress : 0,
-            turnLean: tr ? tr.turnLean : 0,
-            fireActive: tr ? tr.fireAnimTimer > 0 : false,
-            strikeActive: tr ? tr.strikeAnimTimer > 0 : false,
-            specialActive: tr ? tr.specialAnimTimer > 0 : false,
-            forceCol: sm && sm.timer > 0.25 ? 0 : undefined,
-            dropY, recoil: recoilAmt, hitFlash: t.hitFlash > 0,
-            entityId: 'mech_' + t.id, wx:t.x, wy:t.y, wz:t.z
-          });
-        } else {
-          drawTitanMechFallback(ctx, ix, iy + dropY, visualAngle, t.stridePhase || 0, t.recoilL || 0, t.recoilR || 0, (t.siloOpenTimer || 0) > 0, 1.0, t.hitFlash > 0);
-        }
-        const bw = 38, barY = mechImg ? iy - 90 + dropY : iy - 50;
+        const moveAngle = tr ? tr.moveAngle : visualAngle;
+        const walkPhase = tr ? tr.walkPhase : (t.stridePhase || 0);
+        const moving = Math.hypot(t.vx || 0, t.vy || 0) > 3;
+        const recoilL = tr ? tr.armRecoilL : (t.recoilL || 0);
+        const recoilR = tr ? tr.armRecoilR : (t.recoilR || 0);
+        const flashL = tr ? tr.flashL : 0;
+        const flashR = tr ? tr.flashR : 0;
+        const siloOpen = (t.siloOpenTimer || 0) > 0 || (tr ? (tr.specialAnimTimer > 0 || tr.strikeAnimTimer > 0) : false);
+
+        drawShadow(t.x, t.y, t.z, 16, 8);
+        drawArticulatedMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
+
+        const bw = 34, barY = Math.round(iy - 44 + dropOffsetPx);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
         ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
         ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
@@ -980,71 +919,36 @@
 
     for (const g of S.grenades) if (g.floor === f) dl.push({ sortY:g.y, fn:() => { drawShadow(g.x, g.y, f * C.FLOOR_HEIGHT, 3, 2); const [gx, gy] = worldToScreen(g.x, g.y, g.z), ix = Math.round(gx), iy = Math.round(gy); ctx.fillStyle = '#4e5d43'; ctx.fillRect(ix - 2, iy - 3, 4, 4); ctx.fillStyle = Math.floor(g.fuse * 12) % 2 ? '#ff4444' : '#ffe066'; ctx.fillRect(ix - 1, iy - 4, 2, 1); } });
 
-    // Zombies, Universal 2x7 / 128x128 Mini-Bosses (~68px) & Giant Bosses (~112px)
     for (const z of S.zombies) if (z.floor === f) dl.push({ sortY:z.y, fn:() => {
       const [sx, sy] = worldToScreen(z.x, z.y, z.z), ix = Math.round(sx), iy = Math.round(sy);
       const isTrueBoss = z.type.startsWith('boss_'), isMini = z.type.startsWith('mini_'), isBoss = isTrueBoss || isMini, isT = z.type === 'tank';
       const sc = DS.ZOMBIE_SCALE[z.type] || 1.0;
-      const customImg = isBoss ? getLoadedSprite(z.type) : null;
 
-      if (customImg) {
-        const pngSize = isTrueBoss ? 112 : 68;
-        const tr = animTrack.get('z_' + z.id);
-        const visualAngle = tr ? tr.visualAngle : (z.upperAngle || 0);
-        drawShadow(z.x, z.y, z.z, isTrueBoss ? 30 : 18, isTrueBoss ? 13 : 8);
-        const pulse = 1 + Math.sin(S.time * 6) * 0.08;
-        ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.75)';
-        ctx.lineWidth = isTrueBoss ? 2 : 1;
-        ctx.beginPath(); ctx.ellipse(ix, iy + 1, (isTrueBoss ? 34 : 20) * pulse, (isTrueBoss ? 14 : 9) * pulse, 0, 0, Math.PI * 2); ctx.stroke();
-
+      drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
+      if (isBoss) {
+        const pulse = 1 + Math.sin(S.time * 6) * 0.10;
+        ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = isTrueBoss ? 2 : 1;
+        ctx.beginPath(); ctx.ellipse(ix, iy + 1, 14 * sc * pulse * 0.55, 7.5 * sc * pulse * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
         const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
-        const goliathRecoil = (z.type === 'boss_goliath' && z.state === 'recover' && z.stateTimer > 0.25) ? 4 : 0;
-        drawUniversalSprite(ctx, customImg, ix, iy, {
-          size: pngSize, visualAngle, vx: z.vx, vy: z.vy,
-          walkDist: tr ? tr.walkDist : 0, walkPhase: z.stridePhase, time: S.time + z.id * 0.2,
-          turnCompress: tr ? tr.turnCompress : 0, turnLean: tr ? tr.turnLean : 0,
-          strikeActive: tr ? tr.strikeAnimTimer > 0 : false,
-          specialActive: tr ? tr.specialAnimTimer > 0 : false,
-          state: z.state, stateFrac: fr, hitFlash: z.hitFlash > 0,
-          flashColor: z.hitFlash > 0.045 ? 'rgba(255,255,255,0.82)' : 'rgba(255,80,80,0.65)',
-          isArchon: z.type === 'boss_archon', recoil: goliathRecoil,
-          entityId: 'z_' + z.id, wx: z.x, wy: z.y, wz: z.z
-        });
-
-        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(pngSize * 0.65), 16, 7, 0, 0, Math.PI * 2); ctx.stroke(); }
-        if (isMini && z.hp < z.maxHp) {
-          const bw = 28, barY = iy - pngSize - 2;
-          ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 3);
-          ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 3);
-        }
+        drawCustomBossParts(ctx, z.type, ix, iy, z.upperAngle, sc, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0);
       } else {
-        drawShadow(z.x, z.y, z.z, 5.5 * sc, 3 * sc);
-        if (isBoss) {
-          const pulse = 1 + Math.sin(S.time * 6) * 0.10;
-          ctx.strokeStyle = z.apex ? 'rgba(217,107,255,0.85)' : 'rgba(255,52,52,0.78)'; ctx.lineWidth = isTrueBoss ? 2 : 1;
-          ctx.beginPath(); ctx.ellipse(ix, iy + 1, 14 * sc * pulse * 0.55, 7.5 * sc * pulse * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
-          const maxT = Math.max(0.1, z.maxStateTimer || 0.9), fr = Math.max(0, Math.min(1, 1 - (z.stateTimer || 0) / maxT));
-          drawCustomBossPartsFallback(ctx, z.type, ix, iy, z.upperAngle, sc, S.time + z.id * 0.2, z.state, fr, z.hitFlash > 0);
-        } else {
-          const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
-          const bc = mv ? -Math.abs(ss) * Math.min(1.8, sc * 1.2) : Math.sin(S.time * 3 + z.id) * 0.5;
-          const sq = z.hitSquash || 0, sxScale = 1 + sq * 0.22, syScale = 1 - sq * 0.18;
-          const rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, la = isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
-          ctx.save(); ctx.translate(ix, iy); ctx.scale(sxScale, syScale);
-          const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(-(rawSz * 0.5) * sc), dy = Math.round(-baseOff * sc + bc);
-          ctx.drawImage(la[angleToIdx(z.angle)][pose], dx, dy, dw, dh);
-          ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], dx, dy, dw, dh);
-          ctx.restore();
-        }
-        if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(14 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
-        if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
-        if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
-          const bw = Math.round(14 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
-        }
+        const mv = Math.hypot(z.vx, z.vy) > 4, ss = Math.sin(z.stridePhase), pose = !mv ? 0 : (ss >= 0 ? 1 : 2);
+        const bc = mv ? -Math.abs(ss) * Math.min(1.8, sc * 1.2) : Math.sin(S.time * 3 + z.id) * 0.5;
+        const sq = z.hitSquash || 0, sxScale = 1 + sq * 0.22, syScale = 1 - sq * 0.18;
+        const rawSz = isT ? 32 : 28, baseOff = isT ? 23 : 20, la = isT ? SPR.lower.tank : SPR.lower.zombie, uo = SPR.upper[z.type] || SPR.upper.walker;
+        ctx.save(); ctx.translate(ix, iy); ctx.scale(sxScale, syScale);
+        const dw = Math.round(rawSz * sc), dh = Math.round(rawSz * sc), dx = Math.round(-(rawSz * 0.5) * sc), dy = Math.round(-baseOff * sc + bc);
+        ctx.drawImage(la[angleToIdx(z.angle)][pose], dx, dy, dw, dh);
+        ctx.drawImage((z.hitFlash > 0 ? uo.flash : uo.normal)[angleToIdx(z.upperAngle)], dx, dy, dw, dh);
+        ctx.restore();
+      }
+      if (z.stunTimer > 0) { ctx.strokeStyle = '#7af7ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(ix, iy - Math.round(14 * sc), 6 * sc, 3 * sc, 0, 0, Math.PI * 2); ctx.stroke(); }
+      if (z.slowTimer > 0 || z.cryoDomeSlow) { ctx.fillStyle = 'rgba(130,235,255,0.34)'; ctx.fillRect(ix - Math.round(5 * sc), iy - Math.round(16 * sc), Math.round(10 * sc), Math.round(12 * sc)); }
+      if (!isTrueBoss && z.hp < z.maxHp && (isT || isMini || z.type === 'phalanx' || z.type === 'commander' || z.type === 'spawner')) {
+        const bw = Math.round(14 * Math.min(1.5, sc)); ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), bw, 2); ctx.fillStyle = '#e04646'; ctx.fillRect(ix - bw * 0.5, iy - Math.round(23 * sc), Math.max(1, Math.round((z.hp / z.maxHp) * bw)), 2);
       }
     } });
 
-    // Survivors with Squash/Stretch, Flowing Scarf, Velocity Lean & In-Hand 32x16 Weapon Sprite
     for (const pl of S.players) if (!pl.dead && pl.floor === f) dl.push({ sortY:pl.y, fn:() => {
       const [sx, sy] = worldToScreen(pl.x, pl.y, pl.z), ix = Math.round(sx), iy = Math.round(sy);
       drawShadow(pl.x, pl.y, pl.z, 5.5, 3);
@@ -1077,9 +981,7 @@
     dl.sort((a, b) => a.sortY - b.sortY);
     for (let i = 0; i < dl.length; i++) dl[i].fn();
 
-    // Render active Turret-to-Mech Electric Welding Summon FX
     for (const sm of mechSummons) if (sm.floor === f) drawMechSummonFX(sm);
-
     for (const sm of DS.fx.smokeTrails || []) { const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z); ctx.save(); ctx.globalAlpha = Math.max(0, sm.life / sm.maxLife) * 0.72; ctx.fillStyle = sm.col; ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 1, 3, 3); ctx.restore(); }
 
     for (const b of S.bullets) {
@@ -1127,8 +1029,7 @@
   }
 
   // ===== DE-OVERLAPPED SMART EDGE-OF-SCREEN POINTERS =====
-  const EDGE_MIN_X = 24, EDGE_MAX_X = C.VIEW_W - 24;
-  const EDGE_MIN_Y = 38, EDGE_MAX_Y = C.VIEW_H - 36;
+  const EDGE_MIN_X = 24, EDGE_MAX_X = C.VIEW_W - 24, EDGE_MIN_Y = 38, EDGE_MAX_Y = C.VIEW_H - 36;
   const EDGE_W = EDGE_MAX_X - EDGE_MIN_X, EDGE_H = EDGE_MAX_Y - EDGE_MIN_Y, EDGE_PERIM = 2 * (EDGE_W + EDGE_H);
 
   function pointToPerimeter(x, y) {
@@ -1152,7 +1053,6 @@
   function renderAllEdgePointers() {
     const S = DS.state, localP = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0];
     if (!localP) return;
-
     const badges = [];
     const pushBadge = (wx, wy, wz, color, badgeText, labelText, prio) => {
       const [mx, my] = worldToScreen(wx, wy, wz);
@@ -1269,10 +1169,8 @@
     const bossCycle = (t * 0.08) % 1;
     if (bossCycle < 0.72) {
       const bx = -40 + (bossCycle / 0.72) * (w + 90), bType = ['boss_brute','boss_overlord','boss_goliath','boss_archon'][Math.floor(t / 12.5) % 4];
-      const bImg = getLoadedSprite(bType);
       ctx.save(); ctx.globalAlpha = 0.28;
-      if (bImg) drawUniversalSprite(ctx, bImg, bx, 122, { size:96, visualAngle:0, vx:14, walkDist:t * 36, walkPhase:t * 3.2, time:t, silhouette:true, silColor:'#090d14', isArchon:bType === 'boss_archon' });
-      else drawCustomBossPartsFallback(ctx, bType, bx, 122, 0, 1.8, t, 'chase', 0, false);
+      drawCustomBossParts(ctx, bType, bx, 122, 0, 1.8, t, 'chase', 0, false, false);
       ctx.restore();
       ctx.fillStyle = 'rgba(255,60,60,0.65)'; ctx.fillRect(Math.round(bx) + 6, 75, 2, 2); ctx.fillRect(Math.round(bx) + 10, 75, 2, 2);
     }
@@ -1330,7 +1228,7 @@
         lastTrackedKills = (DS.state.stats && DS.state.stats.kills) || 0;
         lastTrackedDmg = (DS.state.stats && DS.state.stats.damageDealt) || 0;
         lastTrackedWave = DS.state.wave || 1;
-        seenMechs.clear(); seenBosses.clear(); animTrack.clear();
+        seenMechs.clear(); animTrack.clear();
         mechSummons.length = 0; mechWrecks.length = 0;
       }
       if (!DS.fx.paused) {
