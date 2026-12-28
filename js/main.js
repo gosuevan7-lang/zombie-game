@@ -134,7 +134,7 @@
         if (stepIdx !== tr.lastStepIdx) {
           tr.lastStepIdx = stepIdx;
           const side = (stepIdx % 2 === 0) ? -1 : 1;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x - Math.sin(tr.moveAngle) * 7.5 * side, t.y + Math.cos(tr.moveAngle) * 7.5 * side, t.z, '#95a0af', 3, 25);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(t.x - Math.sin(tr.moveAngle) * 9.0 * side, t.y + Math.cos(tr.moveAngle) * 9.0 * side, t.z, '#95a0af', 3, 25);
         }
       } else {
         tr.moveAngle += wrapAngleDiff(tr.moveAngle, tr.visualAngle) * Math.min(1, dt * 2.2);
@@ -156,7 +156,7 @@
         tr.lastCasing = S.time;
         const ejAng = tr.visualAngle + sideSign * Math.PI * 0.56;
         DS.fx.casings.push({
-          x: t.x - Math.sin(tr.visualAngle) * (15 * sideSign), y: t.y + Math.cos(tr.visualAngle) * (15 * sideSign), z: t.z + 24,
+          x: t.x - Math.sin(tr.visualAngle) * (17.5 * sideSign), y: t.y + Math.cos(tr.visualAngle) * (17.5 * sideSign), z: t.z + 25,
           floorZ: t.floor * C.FLOOR_HEIGHT,
           vx: Math.cos(ejAng) * (34 + Math.random() * 18), vy: Math.sin(ejAng) * (24 + Math.random() * 14), vz: 44,
           rot: 0, vrot: 18, color: '#f1c40f', kind: 'brass', life: 1.25
@@ -197,7 +197,7 @@
         wr.nextSmoke = 0.13;
         if (DS.fx.smokeTrails.length < 100) {
           DS.fx.smokeTrails.push({
-            x: wr.x + (Math.random() - 0.5) * 18, y: wr.y + (Math.random() - 0.5) * 9, z: wr.z + 14 + Math.random() * 10,
+            x: wr.x + (Math.random() - 0.5) * 20, y: wr.y + (Math.random() - 0.5) * 10, z: wr.z + 14 + Math.random() * 10,
             floor: wr.floor, col: Math.random() < 0.32 ? 'rgba(255,140,40,0.85)' : 'rgba(65,72,82,0.78)', life: 0.65, maxLife: 0.65
           });
         }
@@ -206,7 +206,7 @@
         wr.nextBurst -= dt;
         if (wr.nextBurst <= 0) {
           wr.nextBurst = 0.36;
-          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 24, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9900' : '#38d2ff', 8, 50);
+          if (DS.sim && DS.sim.spawnBurst) DS.sim.spawnBurst(wr.x + (Math.random() - 0.5) * 26, wr.y + (Math.random() - 0.5) * 12, wr.z + 10, Math.random() < 0.5 ? '#ff9900' : '#38d2ff', 8, 50);
           if (DS.audio) DS.audio.play('Bang 2', false);
         }
       }
@@ -219,18 +219,18 @@
     const fr = 1 - sm.timer / sm.maxTimer;
     if (fr < 0.65) {
       const ba = (1 - fr / 0.65) * 0.65;
-      const bg = ctx.createLinearGradient(ix - 20, 0, ix + 20, 0);
+      const bg = ctx.createLinearGradient(ix - 22, 0, ix + 22, 0);
       bg.addColorStop(0, 'rgba(56,210,255,0)'); bg.addColorStop(0.5, `rgba(180,245,255,${ba})`); bg.addColorStop(1, 'rgba(56,210,255,0)');
-      ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 22), 0, 44, Math.round(iy + 4));
+      ctx.fillStyle = bg; ctx.fillRect(Math.round(ix - 24), 0, 48, Math.round(iy + 4));
     }
     for (let k = 0; k < 5; k++) {
-      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 36 + 8;
+      const a = DS.state.time * 16 + (k * Math.PI * 2) / 5, rad = (1 - fr) * 38 + 8;
       const ox = ix + Math.cos(a) * rad, oy = iy - 22 + Math.sin(a) * rad * 0.65;
-      const tx = ix + (Math.random() - 0.5) * 16, ty = iy - 12 - Math.random() * 24;
+      const tx = ix + (Math.random() - 0.5) * 18, ty = iy - 12 - Math.random() * 26;
       ctx.strokeStyle = k % 2 === 0 ? '#38d2ff' : '#f1c40f'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo((ox + tx) * 0.5 + (Math.random() - 0.5) * 8, (oy + ty) * 0.5 + (Math.random() - 0.5) * 8); ctx.lineTo(tx, ty); ctx.stroke();
     }
-    const rr = 10 + fr * 50;
+    const rr = 12 + fr * 52;
     ctx.strokeStyle = `rgba(241,196,15,${(1 - fr) * 0.9})`; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.ellipse(Math.round(ix), Math.round(iy), rr, rr * C.Y_SQUASH, 0, 0, Math.PI * 2); ctx.stroke();
   }
@@ -274,7 +274,7 @@
     P1:[92,42,132], P2:[148,74,210], P3:[204,130,255],
     E:[54,218,118], BR:[198,44,44], BY:[228,176,48], GL:[255,216,75],
     MK1:[38,54,72], MK2:[64,92,122], MKG:[88,230,255],
-    // Titan Siege Mech Reference Image Palette (Slate-Steel + Hazard Yellow/Black + Amber T-Visor + Red Pods)
+    // Titan Siege Mech Reference Image Palette
     MS0:[43,53,66],    // #2b3542 shadow steel
     MS1:[74,88,104],   // #4a5868 dark slate steel
     MS2:[108,126,147], // #6c7e93 mid slate steel
@@ -335,7 +335,6 @@
     c2.putImageData(img, 0, 0); return c;
   }
 
-  // Programmatic voxel canvas helper for razor-sharp 2.5D Z-stacked Titan Siege Mech layers
   function mkVox(w, h) {
     const g = Array.from({ length:h }, () => new Array(w).fill(null));
     const cx = (w - 1) * 0.5, cy = (h - 1) * 0.5;
@@ -344,7 +343,6 @@
     return { w, h, grid:g, set, box };
   }
 
-  // Crisp 1:1 pixel string-grid baker for the 15px rotary gatling cannon & collapsed Mech wreck
   function bakeGrid(rows, pm, ol = '#0f131a') {
     const h = rows.length, w = Math.max(...rows.map(r => r.length));
     const c = document.createElement('canvas'); c.width = w + 2; c.height = h + 2;
@@ -364,154 +362,148 @@
   }
 
   function buildMechCaches() {
-    // Forward is +X, Left/Right shoulders are -Y/+Y. Exact #0f131a 1px crisp dark outline.
+    // Heavy bulk rework: +45% front-to-back torso depth, bulky rear fusion backpack, +4px wider stance & thicker legs/pauldrons
     const mechOl = [15, 19, 26, 255];
     const mechUnshaded = new Set(['MHY', 'MVO', 'MVH', 'MRW', 'MRP', 'MBC', 'MDK']);
 
-    // 1. Tall Upright Hydraulic Walker Leg (z = 0..19 -> ~19px tall, wide 3-toed boot!)
+    // 1. Thick Upright Hydraulic Walker Leg + Wider 3-Toed Steel Foot (z = 0..19)
     const legLayers = [];
     for (let z = 0; z < 19; z++) {
-      const v = mkVox(12, 10);
+      const v = mkVox(16, 12);
       if (z <= 1) {
-        // Wide 3-toed steel boot pointing +X with distinct heel & separated toes
-        v.box(-3, -2, -1, 2, 'MS0');
-        v.box(-1, -3, 1, 3, 'MS1');
-        v.box(2, -3, 4, -2, z === 0 ? 'MS2' : 'MS1'); // left toe
-        v.box(2, -1, 5, 1,  z === 0 ? 'MS3' : 'MS2'); // longer center toe
-        v.box(2, 2, 4, 3,   z === 0 ? 'MS2' : 'MS1'); // right toe
-        v.set(4, -2, 'MS3'); v.set(5, 0, 'MS4'); v.set(4, 2, 'MS3');
+        // Wide planted 3-toed steel boot
+        v.box(-4, -3, -1, 3, 'MS0');
+        v.box(-1, -4, 2, 4, 'MS1');
+        v.box(3, -4, 5, -3, z === 0 ? 'MS2' : 'MS1'); // left toe
+        v.box(3, -1, 6, 1,  z === 0 ? 'MS3' : 'MS2'); // longer center toe
+        v.box(3, 3, 5, 4,   z === 0 ? 'MS2' : 'MS1'); // right toe
+        v.set(5, -3, 'MS3'); v.set(6, 0, 'MS4'); v.set(5, 3, 'MS3');
       } else if (z <= 3) {
-        // Boot instep slope
-        v.box(-2, -2, 2, 2, 'MS1');
-        v.box(2, -1, 3, 1, 'MS2');
-        v.set(3, 0, 'MS3');
+        v.box(-3, -3, 3, 3, 'MS1');
+        v.box(3, -2, 4, 2, 'MS2');
+        v.box(4, -1, 4, 1, 'MS3');
       } else if (z <= 9) {
-        // Heavy vertical slate-steel shin armor + rear piston
-        v.box(-2, -2, 2, 2, 'MS1');
-        v.box(1, -2, 2, 2, 'MS2');
-        v.box(2, -1, 2, 1, z % 2 === 0 ? 'MS3' : 'MS4');
-        v.box(-3, -1, -3, 1, 'MDK');
-        v.set(-3, 0, 'MS0');
+        // Thick vertical armored shin plate + rear hydraulic rod
+        v.box(-3, -3, 3, 3, 'MS1');
+        v.box(1, -3, 3, 3, 'MS2');
+        v.box(3, -2, 3, 2, z % 2 === 0 ? 'MS3' : 'MS4');
+        v.box(-4, -2, -4, 2, 'MDK');
+        v.box(-4, -1, -4, 1, 'MS0');
       } else if (z <= 12) {
-        // Raised angular knee guard shield
-        v.box(-2, -2, 2, 2, 'MS1');
-        v.box(2, -2, 3, 2, 'MS2');
-        v.box(3, -1, 3, 1, 'MS4');
-        v.set(-2, -2, 'MDK'); v.set(-2, 2, 'MDK');
+        // Heavy angular knee guard shield
+        v.box(-3, -3, 3, 3, 'MS1');
+        v.box(3, -3, 4, 3, 'MS2');
+        v.box(4, -2, 4, 2, 'MS4');
+        v.set(-3, -3, 'MDK'); v.set(-3, 3, 'MDK');
       } else {
-        // Tall upright armored thigh + upper bevel
-        v.box(-2, -2, 2, 2, z >= 17 ? 'MS2' : 'MS1');
-        v.box(1, -2, 2, 2, 'MS2');
-        v.box(2, -1, 2, 1, 'MS3');
-        v.box(-3, -1, -3, 1, 'MDK');
+        // Thick armored thigh plates (8x7 cross-section)
+        v.box(-4, -3, 3, 3, z >= 17 ? 'MS2' : 'MS1');
+        v.box(1, -3, 3, 3, 'MS2');
+        v.box(3, -2, 3, 2, 'MS3');
+        v.box(-4, -2, -4, 2, 'MDK');
+        v.box(-2, -3, 1, -3, 'MS0'); v.box(-2, 3, 1, 3, 'MS0');
       }
       legLayers.push(v);
     }
 
-    // 2. Narrow Pelvis & Protruding Cylindrical Hip Joints (z = 16..22)
+    // 2. Wider Heavy Powerhouse Pelvis & Hip Drums (z = 16..22)
     const pelvisLayers = [];
     for (let z = 16; z < 23; z++) {
-      const v = mkVox(12, 20);
+      const v = mkVox(16, 26);
       if (z <= 19) {
-        v.box(-2, -8, 2, 8, 'MDK');
-        v.box(-1, -7, 1, 7, 'MS0');
-        v.box(-1, -9, 1, -8, 'MS2'); v.box(-1, 8, 1, 9, 'MS2');
-        v.set(0, -9, 'MS3'); v.set(0, 9, 'MS3');
+        v.box(-3, -11, 3, 11, 'MDK');
+        v.box(-2, -10, 2, 10, 'MS0');
+        v.box(-2, -12, 2, -10, 'MS2'); v.box(-2, 10, 2, 12, 'MS2');
+        v.box(-1, -12, 1, -12, 'MS3'); v.box(-1, 12, 1, 12, 'MS3');
       }
-      v.box(-3, -4, 3, 4, z >= 21 ? 'MS2' : 'MS1');
-      v.box(3, -3, 4, 3, 'MS2');
-      v.box(4, -2, 4, 2, z >= 20 ? 'MS3' : 'MS2');
-      v.set(-3, 0, 'MS0');
+      v.box(-5, -6, 5, 6, z >= 21 ? 'MS2' : 'MS1');
+      v.box(5, -4, 6, 4, 'MS2');
+      v.box(6, -3, 6, 3, z >= 20 ? 'MS3' : 'MS2');
+      v.box(-6, -4, -5, 4, 'MS0');
       pelvisLayers.push(v);
     }
 
-    // 3. Broad V-Tapered Torso + Hazard-Striped Square Pauldrons + Separated Boxy Head w/ Wide Amber T-Visor + Twin Separated Red Dorsal Pods
+    // 3. Thick Boxy V-Torso (+45% depth), Bulky Rear Fusion Backpack, Chunky Hazard Pauldrons, Recessed Cockpit Hood & Twin Red Dorsal Pods
     const mkUpperLayers = siloOpen => {
       const arr = [];
       for (let z = 22; z <= 50; z++) {
-        const v = mkVox(16, 36);
-        // Waist core (z=22..24)
+        const v = mkVox(24, 42);
+        // Thick armored waist core (z=22..24)
         if (z <= 24) {
-          v.box(-3, -5, 3, 5, 'MDK');
-          v.box(-2, -4, 2, 4, 'MS0');
-          v.box(2, -3, 3, 3, 'MS1');
+          v.box(-5, -7, 5, 7, 'MDK');
+          v.box(-4, -6, 4, 6, 'MS0');
+          v.box(4, -5, 5, 5, 'MS1');
         }
-        // V-Tapered Broad Armored Chest (z=25..34)
+        // Thick Heroic V-Tapered Armored Chest + Protruding Front Plate (z=25..34)
         if (z >= 25 && z <= 34) {
-          const halfW = Math.min(10, 5 + Math.floor((z - 25) * 0.65));
-          v.box(-5, -halfW, 5, halfW, z >= 32 ? 'MS2' : 'MS1');
-          v.box(4, -halfW + 1, 6, halfW - 1, z >= 31 ? 'MS3' : 'MS2');
-          v.box(6, -Math.max(2, halfW - 3), 6, Math.max(2, halfW - 3), 'MS4');
-          // Center chest dark seam
-          if (z >= 26 && z <= 33) v.set(6, 0, 'MDK');
-          // Rear thruster vents glowing warm amber/cyan
-          v.box(-6, -4, -6, 4, 'MS0');
-          if (z >= 28 && z <= 32) {
-            v.box(-6, -4, -6, -2, z === 30 ? 'MVH' : 'MVO');
-            v.box(-6, 2, -6, 4, z === 30 ? 'MVH' : 'MVO');
-          }
-          // Upper front reactor slits
-          if (z === 28 || z === 29) { v.set(6, -3, 'MBC'); v.set(6, 3, 'MBC'); }
+          const halfW = Math.min(11, 6 + Math.floor((z - 25) * 0.6));
+          v.box(-7, -halfW, 7, halfW, z >= 32 ? 'MS2' : 'MS1');
+          // Protruding beveled armored chest plate in front (+7..+9)
+          v.box(6, -halfW + 1, 8, halfW - 1, z >= 31 ? 'MS3' : 'MS2');
+          v.box(9, -Math.max(3, halfW - 3), 9, Math.max(3, halfW - 3), 'MS4');
+          if (z >= 26 && z <= 33) v.set(9, 0, 'MDK'); // center armor seam
+          if (z === 28 || z === 29) { v.set(9, -4, 'MBC'); v.set(9, 4, 'MBC'); }
         }
-        // Wide Boxy Hazard-Striped Square Shoulder Pauldrons (z=29..39)
-        if (z >= 29 && z <= 39) {
+        // Bulky Rear Fusion Backpack + Twin Glowing Exhaust Vents (z=25..38)
+        if (z >= 25 && z <= 38) {
+          v.box(-10, -7, -6, 7, z >= 36 ? 'MS2' : z >= 29 ? 'MS1' : 'MS0');
+          v.box(-10, -6, -9, 6, z >= 37 ? 'MS3' : 'MS0');
+          // Center backpack armor spine seam
+          v.box(-10, -1, -10, 1, 'MDK');
+          // Top cooling slats
+          if (z >= 36 && z <= 38) { v.box(-9, -5, -7, -3, 'MS3'); v.box(-9, 3, -7, 5, 'MS3'); }
+          // Twin glowing thruster exhaust vents on rear face
+          if (z >= 27 && z <= 33) {
+            v.box(-10, -5, -10, -3, z === 30 ? 'MVH' : 'MVO');
+            v.box(-10, 3, -10, 5, z === 30 ? 'MVH' : 'MVO');
+          }
+        }
+        // Chunkier Hazard-Striped Square Shoulder Pauldrons (+2px depth -> x:-7..7, y:±11..±19)
+        if (z >= 29 && z <= 40) {
           for (const side of [-1, 1]) {
-            const y0 = side < 0 ? -17 : 10, y1 = side < 0 ? -10 : 17;
-            v.box(-5, y0, 5, y1, z >= 37 ? 'MS2' : 'MS1');
-            // Beveled top rim on pauldrons
-            if (z >= 38) v.box(-4, Math.min(y0, y1) + 1, 4, Math.max(y0, y1) - 1, 'MS3');
-            if (z === 39) v.box(-3, Math.min(y0, y1) + 2, 3, Math.max(y0, y1) - 2, 'MS4');
-            // Crisp diagonal yellow-and-black tactical hazard stripes on front (+X) & outer side (±Y)
-            if (z >= 30 && z <= 37) {
-              for (let yy = y0 + 1; yy <= y1 - 1; yy++) {
-                v.set(5, yy, ((z + Math.abs(yy)) % 4 < 2) ? 'MHY' : 'MDK');
-              }
-              const oy = side < 0 ? -17 : 17;
-              for (let xx = -3; xx <= 3; xx++) {
-                v.set(xx, oy, ((z + xx + 8) % 4 < 2) ? 'MHY' : 'MDK');
-              }
+            const y0 = side < 0 ? -19 : 11, y1 = side < 0 ? -11 : 19;
+            v.box(-7, y0, 7, y1, z >= 38 ? 'MS2' : 'MS1');
+            if (z >= 39) v.box(-6, y0 + 1, 6, y1 - 1, 'MS3');
+            if (z === 40) v.box(-4, y0 + 2, 4, y1 - 2, 'MS4');
+            // Diagonal yellow-and-black tactical hazard stripes on front (+7) & outer side (±19)
+            if (z >= 30 && z <= 38) {
+              for (let yy = y0 + 1; yy <= y1 - 1; yy++) v.set(7, yy, ((z + Math.abs(yy)) % 4 < 2) ? 'MHY' : 'MDK');
+              const oy = side < 0 ? -19 : 19;
+              for (let xx = -5; xx <= 5; xx++) v.set(xx, oy, ((z + xx + 10) % 4 < 2) ? 'MHY' : 'MDK');
             }
           }
         }
-        // Dark Recessed Neck Collar Seam (z=35..36)
-        if (z === 35 || z === 36) {
-          v.box(-3, -4, 3, 4, 'MDK');
-          v.box(-2, -3, 2, 3, 'MS0');
+        // Protective Recessed Cockpit Hood / Armor Collar framing the head (z=35..41)
+        if (z >= 35 && z <= 41) {
+          v.box(-6, -6, 3, 6, z >= 40 ? 'MS2' : 'MS1');
+          v.box(-5, -5, 4, 5, 'MDK');
         }
-        // Distinct Boxy Armored Cockpit Head & Wide Glowing Amber-Orange T-Visor (z=37..43)
-        if (z >= 37 && z <= 43) {
-          v.box(-4, -4, 4, 4, z >= 42 ? 'MS3' : 'MS2');
-          v.box(4, -3, 5, 3, 'MS1');
-          if (z === 43) v.box(-3, -3, 3, 3, 'MS4');
-          // Recessed dark faceplate
-          if (z >= 38 && z <= 42) v.box(5, -3, 5, 3, 'MDK');
-          // Wide glowing amber-orange T-visor!
-          if (z >= 38 && z <= 40) { v.set(5, 0, z === 39 ? 'MVH' : 'MVO'); }
-          if (z === 41 || z === 42) {
-            v.box(5, -3, 5, 3, 'MVO');
-            v.box(5, -2, 5, 2, 'MVH');
-          }
+        // Recessed Boxy Cockpit Head & Wide Glowing Amber-Orange T-Visor (z=36..42)
+        if (z >= 36 && z <= 42) {
+          v.box(-4, -4, 5, 4, z >= 41 ? 'MS3' : 'MS2');
+          v.box(5, -3, 6, 3, 'MS1');
+          if (z === 42) v.box(-3, -3, 4, 3, 'MS4');
+          if (z >= 37 && z <= 41) v.box(6, -3, 6, 3, 'MDK');
+          if (z >= 37 && z <= 39) v.set(6, 0, z === 38 ? 'MVH' : 'MVO');
+          if (z === 40 || z === 41) { v.box(6, -3, 6, 3, 'MVO'); v.box(6, -2, 6, 2, 'MVH'); }
         }
-        // Twin Separated Red Dorsal Missile Pods (z=40..49, open gap framing head!)
-        if (z >= 40 && z <= (siloOpen ? 50 : 48)) {
+        // Twin Separated Red Dorsal Missile Pods atop thick shoulders (z=41..50)
+        if (z >= 41 && z <= (siloOpen ? 50 : 48)) {
           for (const side of [-1, 1]) {
-            const y0 = side < 0 ? -14 : 7, y1 = side < 0 ? -7 : 14;
+            const y0 = side < 0 ? -16 : 8, y1 = side < 0 ? -8 : 16;
             if (z <= 47) {
-              v.box(-4, y0, 4, y1, z >= 46 ? 'MR2' : z >= 43 ? 'MR1' : 'MR0');
-              v.box(-5, y0 + 1, -4, y1 - 1, 'MS1'); // steel mount bracket
-              // Dark recessed launch cell front bay
-              if (z >= 42 && z <= 46) v.box(4, y0 + 1, 4, y1 - 1, 'MDK');
-              // 2x3 bright red missile warheads peeking out
+              v.box(-6, y0, 5, y1, z >= 46 ? 'MR2' : z >= 43 ? 'MR1' : 'MR0');
+              v.box(-7, y0 + 1, -5, y1 - 1, 'MS1'); // rear steel bracket
+              if (z >= 42 && z <= 46) v.box(5, y0 + 1, 5, y1 - 1, 'MDK');
               if (z === 43 || z === 45) {
-                for (const wy of [y0 + 1, y0 + 3, y0 + 5]) {
-                  v.set(4, wy, siloOpen ? 'MVH' : 'MRW');
-                  if (siloOpen) v.set(5, wy, 'MRW');
+                for (const wy of [y0 + 2, y0 + 4, y0 + 6]) {
+                  v.set(5, wy, siloOpen ? 'MVH' : 'MRW');
+                  if (siloOpen) v.set(6, wy, 'MRW');
                 }
               }
             } else {
-              // Popped-up open hatch lid on Wasp / Close-Defense launch
-              if (siloOpen) v.box(-4, y0, 0, y1, 'MR2');
-              else v.box(-3, y0 + 1, 3, y1 - 1, 'MR2');
+              if (siloOpen) v.box(-6, y0, -1, y1, 'MR2');
+              else v.box(-5, y0 + 1, 4, y1 - 1, 'MR2');
             }
           }
         }
@@ -523,9 +515,9 @@
     const upperClosed = mkUpperLayers(false);
     const upperOpen = mkUpperLayers(true);
 
-    // 4. Crisp 15px Protruding Multi-Barrel Rotary Gatling Cannon w/ Perforated Cooling Shroud
+    // 4. Long 15px Protruding Multi-Barrel Rotary Gatling Cannon w/ Perforated Cooling Shroud
     const gatPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', '4':'#b8cbe0', 'k':'#0f131a', 'b':'#d9a438' };
-    const gatGrid = [
+    const gatCv = bakeGrid([
       '.12232..................',
       '01bb231.223322.23k3k3k3.',
       '01bb22k3344333k3k3k3k3k.',
@@ -533,26 +525,25 @@
       '01bb22k3344333k3k3k3k3k.',
       '01bb231.223322.23k3k3k3.',
       '.12232..................'
-    ];
-    const gatCv = bakeGrid(gatGrid, gatPM);
+    ], gatPM);
     const gatFlash = document.createElement('canvas'); gatFlash.width = gatCv.width; gatFlash.height = gatCv.height;
     const gfc = gatFlash.getContext('2d'); gfc.imageSmoothingEnabled = false;
     gfc.drawImage(gatCv, 0, 0); gfc.globalCompositeOperation = 'source-in'; gfc.fillStyle = '#fff8eb'; gfc.fillRect(0, 0, gatFlash.width, gatFlash.height);
 
-    // 5. Collapsed Smoking Mech Wreck (matching hazard stripes, amber visor & red missile pod!)
+    // 5. Heavy Collapsed Smoking Mech Wreck
     const wPM = { '0':'#2b3542', '1':'#4a5868', '2':'#6c7e93', '3':'#95a8bd', 'k':'#1c2833', 'y':'#f1c40f', 'o':'#ff9900', 'e':'#ffe066', 'r':'#c93832', 'w':'#ff3b30' };
     SPR.mech.wreck = bakeGrid([
-      '.............011223310..............',
-      '............012kkoeek10.............',
-      '.....yyyy..012kkoeee210...01rr20....',
-      '....ykyk10.0122kkwwk210..01rwrr20...',
-      '...01223210.0112kkkk110..01rwwr10...',
-      '..012332210..012233210...001rr100...',
-      '.012kk22110..01ykykyk0..0kk23k2k2k..',
-      '.0122332110.01222kk210.01kk23k2k2k..',
-      '..00112200..012233210...001221000...',
-      '0122210.....01122210...01223210.....',
-      '0123210.012210.000....01233210......',
+      '.............01122332210..............',
+      '............0122kkoeek210.............',
+      '.....yyyy..0122kkoeee2210...01rr20....',
+      '....ykyk10.01222kkwwk2210..01rwrr20...',
+      '...01223210.0112kkkk1110..01rwwr10...',
+      '..012332210..0122332210...001rr100...',
+      '.012kk22110..01ykykyky0..0kk23k2k2k..',
+      '.0122332110.01222kk2210.01kk23k2k2k..',
+      '..00112200..0122332210...001221000...',
+      '0122210.....011222210...01223210.....',
+      '0123210.012210.0000....01233210......',
       '012k10..0123210......012kk210.......',
       '.0110...012210.......0112210........',
       '..00.....0000.........00000.........'
@@ -564,14 +555,14 @@
     const baseOpts = { outline:mechOl, unshadedKeys:mechUnshaded, sliceH:0.5, subSteps:2, tightBounds:true, flatShade:true, totalNormSteps:100 };
     for (let i = 0; i < C.ANGLE_STEPS; i++) {
       const a = (i / C.ANGLE_STEPS) * Math.PI * 2;
-      SPR.mech.leg.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:28, zStart:0, baseY:24 }));
-      SPR.mech.legFlash.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:28, zStart:0, baseY:24, whiteFlash:true }));
-      SPR.mech.pelvis.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:34, zStart:32, baseY:32 }));
-      SPR.mech.pelvisFlash.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:34, zStart:32, baseY:32, whiteFlash:true }));
-      SPR.mech.upperClosed.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59 }));
-      SPR.mech.upperClosedFlash.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59, whiteFlash:true }));
-      SPR.mech.upperOpen.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59 }));
-      SPR.mech.upperOpenFlash.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:68, zStart:44, baseY:59, whiteFlash:true }));
+      SPR.mech.leg.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:36, zStart:0, baseY:27 }));
+      SPR.mech.legFlash.push(stackSprite(legLayers, a, { ...baseOpts, canvasSize:36, zStart:0, baseY:27, whiteFlash:true }));
+      SPR.mech.pelvis.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:46, zStart:32, baseY:38 }));
+      SPR.mech.pelvisFlash.push(stackSprite(pelvisLayers, a, { ...baseOpts, canvasSize:46, zStart:32, baseY:38, whiteFlash:true }));
+      SPR.mech.upperClosed.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70 }));
+      SPR.mech.upperClosedFlash.push(stackSprite(upperClosed, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70, whiteFlash:true }));
+      SPR.mech.upperOpen.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70 }));
+      SPR.mech.upperOpenFlash.push(stackSprite(upperOpen, a, { ...baseOpts, canvasSize:80, zStart:44, baseY:70, whiteFlash:true }));
     }
   }
 
@@ -671,7 +662,7 @@
   const angleToIdx = a => { let r = a % (Math.PI * 2); if (r < 0) r += Math.PI * 2; return Math.round((r / (Math.PI * 2)) * C.ANGLE_STEPS) % C.ANGLE_STEPS; };
   const worldToScreen = (wx, wy, wz) => [C.VIEW_W * 0.5 + (wx - DS.fx.cam.x), C.VIEW_H * 0.5 + (wy - DS.fx.cam.y) * C.Y_SQUASH - (wz - DS.fx.cam.z * 0.55) * C.Z_SCALE];
 
-  // ===== TALL HEROIC ~48-52px 2.5D Z-STACKED TITAN SIEGE MECH RENDERER =====
+  // ===== HEAVY BULK TITAN SIEGE MECH RENDERER (Thicker Torso, Wide Stance, Chunky Pauldrons) =====
   function drawArticulatedMech(c2, cx, cy, visualAngle, moveAngle, walkPhase, moving, recoilL, recoilR, flashL, flashR, siloOpen, scale = 1.0, hitFlash = false, dropOffsetPx = 0) {
     c2.save();
     c2.imageSmoothingEnabled = false;
@@ -680,37 +671,37 @@
 
     const legIdx = angleToIdx(moveAngle), torsoIdx = angleToIdx(visualAngle);
     const legFwdX = Math.cos(moveAngle), legFwdY = Math.sin(moveAngle), legPerpX = -legFwdY, legPerpY = legFwdX;
-    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.6 : 0.0;
+    const strideSin = Math.sin(walkPhase), strideAmp = moving ? 5.8 : 0.0;
     const liftL = moving ? Math.max(0, Math.cos(walkPhase)) * 3.0 : 0;
     const liftR = moving ? Math.max(0, -Math.cos(walkPhase)) * 3.0 : 0;
     const torsoBob = moving ? Math.abs(strideSin) * 1.4 : 0;
 
-    // 1. Tall Upright Hydraulic Walker Legs + 3-Toed Steel Boots & Narrow Pelvis (Z-sorted)
-    const lX = -legPerpX * 7.0 + legFwdX * (strideSin * strideAmp);
-    const lY = (-legPerpY * 7.0 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
-    const rX = legPerpX * 7.0 - legFwdX * (strideSin * strideAmp);
-    const rY = (legPerpY * 7.0 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    // 1. Wider Heavy Powerhouse Stance (+4px wider: ±9.0px) & Pelvis
+    const lX = -legPerpX * 9.0 + legFwdX * (strideSin * strideAmp);
+    const lY = (-legPerpY * 9.0 + legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
+    const rX = legPerpX * 9.0 - legFwdX * (strideSin * strideAmp);
+    const rY = (legPerpY * 9.0 - legFwdY * (strideSin * strideAmp)) * C.Y_SQUASH;
     const legSpr = (hitFlash ? SPR.mech.legFlash : SPR.mech.leg)[legIdx];
     const pelSpr = (hitFlash ? SPR.mech.pelvisFlash : SPR.mech.pelvis)[legIdx];
     const lowerParts = [
-      { sy: lY, draw: () => c2.drawImage(legSpr, Math.round(lX - 14), Math.round(lY - 24 - liftL)) },
-      { sy: 0,  draw: () => c2.drawImage(pelSpr, -17, Math.round(-32 - torsoBob * 0.5)) },
-      { sy: rY, draw: () => c2.drawImage(legSpr, Math.round(rX - 14), Math.round(rY - 24 - liftR)) }
+      { sy: lY, draw: () => c2.drawImage(legSpr, Math.round(lX - 18), Math.round(lY - 27 - liftL)) },
+      { sy: 0,  draw: () => c2.drawImage(pelSpr, -23, Math.round(-38 - torsoBob * 0.5)) },
+      { sy: rY, draw: () => c2.drawImage(legSpr, Math.round(rX - 18), Math.round(rY - 27 - liftR)) }
     ];
     lowerParts.sort((a, b) => a.sy - b.sy);
     for (let i = 0; i < lowerParts.length; i++) lowerParts[i].draw();
 
-    // 2. Smooth 360° Broad V-Torso, Hazard Pauldrons, Amber T-Visor & Red Dorsal Missile Pods
+    // 2. Thick Boxy V-Torso, Bulky Fusion Backpack, Chunky Hazard Pauldrons, Recessed Hood & Red Pods
     const upperArr = siloOpen
       ? (hitFlash ? SPR.mech.upperOpenFlash : SPR.mech.upperOpen)
       : (hitFlash ? SPR.mech.upperClosedFlash : SPR.mech.upperClosed);
     const gatSpr = hitFlash ? SPR.mech.gatlingFlash : SPR.mech.gatling;
 
-    // 3. Long 15px Protruding Multi-Barrel Rotary Gatling Cannons w/ Perforated Cooling Shrouds
+    // 3. Long 15px Protruding Rotary Gatling Cannons mounted cleanly outside wider pauldrons (±17.5px)
     const tPerpX = -Math.sin(visualAngle), tPerpY = Math.cos(visualAngle);
     const drawGat = (sideSign, recoil, flashT) => {
-      const px = Math.round(tPerpX * 15.5 * sideSign);
-      const py = Math.round(tPerpY * 15.5 * sideSign * C.Y_SQUASH - 24 - torsoBob);
+      const px = Math.round(tPerpX * 17.5 * sideSign);
+      const py = Math.round(tPerpY * 17.5 * sideSign * C.Y_SQUASH - 25 - torsoBob);
       c2.save();
       c2.translate(px, py);
       c2.rotate(visualAngle);
@@ -725,10 +716,10 @@
       c2.restore();
     };
 
-    const gLOrder = -tPerpY * 15.5, gROrder = tPerpY * 15.5;
+    const gLOrder = -tPerpY * 17.5, gROrder = tPerpY * 17.5;
     const upperParts = [
       { sy: gLOrder, draw: () => drawGat(-1, recoilL, flashL) },
-      { sy: 0,       draw: () => c2.drawImage(upperArr[torsoIdx], -34, Math.round(-59 - torsoBob)) },
+      { sy: 0,       draw: () => c2.drawImage(upperArr[torsoIdx], -40, Math.round(-70 - torsoBob)) },
       { sy: gROrder, draw: () => drawGat(1, recoilR, flashR) }
     ];
     upperParts.sort((a, b) => a.sy - b.sy);
@@ -845,13 +836,13 @@
     c2.save(); c2.translate(118, 124); c2.scale(2.2, 2.2); c2.drawImage(SPR.turretBase, -12, -17);
     const showMk2 = Math.floor(time * 0.4) % 2 === 1; c2.drawImage((showMk2 ? SPR.turretMk2Head : SPR.turretHead)[idx], -12, showMk2 ? -18 : -17); c2.restore();
 
-    drawPad(208, 134, 40, `rgba(241,196,15,${pulse})`);
+    drawPad(208, 134, 42, `rgba(241,196,15,${pulse})`);
     const mechCycle = (time * 0.55) % 4, isFiring = mechCycle >= 1.5 && mechCycle < 2.8, isSiloOpen = mechCycle >= 2.8, fWave = Math.sin(time * 24);
     drawArticulatedMech(
-      c2, 208, 133, ang, ang, time * 5.2, true,
+      c2, 208, 132, ang, ang, time * 5.2, true,
       isFiring && fWave > 0 ? fWave * 3.8 : 0, isFiring && fWave < 0 ? -fWave * 3.8 : 0,
       isFiring && fWave > 0.65 ? 0.05 : 0, isFiring && fWave < -0.65 ? 0.05 : 0,
-      isSiloOpen, 1.5, false, 0
+      isSiloOpen, 1.42, false, 0
     );
   }
 
@@ -999,10 +990,10 @@
       if (wr.floor !== f) continue;
       dl.push({ sortY: wr.y, fn: () => {
         const [wx, wy] = worldToScreen(wr.x, wr.y, wr.z);
-        drawShadow(wr.x, wr.y, wr.z, 19, 8.5);
+        drawShadow(wr.x, wr.y, wr.z, 21, 9);
         ctx.save(); ctx.globalAlpha *= wr.timer < 0.75 ? Math.max(0, wr.timer / 0.75) : 1.0;
-        if (Math.cos(wr.angle) < 0) { ctx.translate(Math.round(wx), Math.round(wy)); ctx.scale(-1, 1); ctx.drawImage(SPR.mech.wreck, -19, -14); }
-        else ctx.drawImage(SPR.mech.wreck, Math.round(wx - 19), Math.round(wy - 14));
+        if (Math.cos(wr.angle) < 0) { ctx.translate(Math.round(wx), Math.round(wy)); ctx.scale(-1, 1); ctx.drawImage(SPR.mech.wreck, -20, -14); }
+        else ctx.drawImage(SPR.mech.wreck, Math.round(wx - 20), Math.round(wy - 14));
         ctx.restore();
       } });
     }
@@ -1051,10 +1042,10 @@
         const moving = Math.hypot(t.vx || 0, t.vy || 0) > 3;
         const siloOpen = (t.siloOpenTimer || 0) > 0 || (tr ? (tr.specialAnimTimer > 0 || tr.strikeAnimTimer > 0) : false);
 
-        drawShadow(t.x, t.y, t.z, 19, 8.5);
+        drawShadow(t.x, t.y, t.z, 22, 9.5);
         drawArticulatedMech(ctx, ix, iy, visualAngle, moveAngle, walkPhase, moving, tr ? tr.armRecoilL : (t.recoilL || 0), tr ? tr.armRecoilR : (t.recoilR || 0), tr ? tr.flashL : 0, tr ? tr.flashR : 0, siloOpen, 1.0, t.hitFlash > 0, dropOffsetPx);
 
-        const bw = 36, barY = Math.round(iy - 59 + dropOffsetPx);
+        const bw = 38, barY = Math.round(iy - 61 + dropOffsetPx);
         ctx.fillStyle = '#111'; ctx.fillRect(ix - bw * 0.5, barY, bw, 4);
         ctx.fillStyle = '#3ca4ff'; ctx.fillRect(ix - bw * 0.5, barY, Math.max(0, Math.round(((t.armor || 0) / Math.max(1, t.maxArmor || 1)) * bw)), 2);
         ctx.fillStyle = '#34c768'; ctx.fillRect(ix - bw * 0.5, barY + 2, Math.max(1, Math.round((t.hp / Math.max(1, t.maxHp)) * bw)), 2);
@@ -1394,7 +1385,7 @@
             DS.sim.stepGuestClient();
             DS.net.syncAccum += C.DT; if (DS.net.syncAccum >= 1 / 20) { DS.net.syncAccum = 0; DS.net.sendInput(); }
           }
-          if (DS.fx.godMode && lp && !lp.reconnecting) { lp.hp = lp.maxHp; lp.armor = lp.maxArmor; lp.downed = false; lp.dead = false; }
+          if (DS.fx.godMode && lp && !lp.reconnecting) { lp.hp = lp.maxHp; lp.armor = lp.maxArmor; lp.invuln = 1.0; lp.downed = false; lp.dead = false; }
           DS.sim.updateFX(); acc -= C.DT; steps++;
         }
         updateVisualFXLists(dt);
