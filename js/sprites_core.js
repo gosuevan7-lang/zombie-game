@@ -388,17 +388,35 @@ function drawTurntable(cv, classId, time) {
 }
 function drawMapPreview(cv, mapId) {
   if(!cv) return; const c2=cv.getContext('2d'),w=cv.width,h=cv.height; c2.imageSmoothingEnabled=false;
-  const mw=mapId==='city'?2000:800, mh=mapId==='city'?1500:540, sx=w/mw, sy=h/mh;
-  c2.fillStyle=mapId==='bunker'?'#151922':mapId==='outpost'?'#273922':'#181c23'; c2.fillRect(0,0,w,h);
+  const mw=mapId==='city'?1220:800, mh=mapId==='city'?860:540, sx=w/mw, sy=h/mh;
+  c2.fillStyle=mapId==='bunker'?'#151922':mapId==='outpost'?'#273922':'#3d424b'; c2.fillRect(0,0,w,h);
   if(mapId==='city'){
-    c2.fillStyle='#b58d38'; for(let x=80;x<1920;x+=140){c2.fillRect(x*sx,138*sy,60*sx,1);c2.fillRect(x*sx,1360*sy,60*sx,1);}
-    const mb=DS.map.CITY_MAIN_BLDG,ob=DS.map.CITY_OUTPOST_BLDG,sb=DS.map.CITY_SKYBRIDGE,ah=DS.map.CITY_ATRIUM_HOLE;
-    c2.fillStyle='#475062';c2.fillRect(mb.x*sx,mb.y*sy,mb.w*sx,mb.h*sy);c2.fillStyle='#2d333d';c2.fillRect(ah.x*sx,ah.y*sy,ah.w*sx,ah.h*sy);
-    c2.fillStyle='#404b5e';c2.fillRect(ob.x*sx,ob.y*sy,ob.w*sx,ob.h*sy);c2.fillStyle='#627084';c2.fillRect(sb.x*sx,sb.y*sy,sb.w*sx,sb.h*sy);
-    c2.fillStyle='#f29b29';c2.fillRect(390*sx,410*sy,150*sx,240*sy);c2.fillRect(1110*sx,840*sy,150*sx,240*sy);c2.fillRect(1510*sx,810*sy,150*sx,165*sy);
-    c2.strokeStyle='#ffd447';c2.lineWidth=1;c2.beginPath();c2.ellipse(830*sx,760*sy,130*sx,130*sy,0,0,Math.PI*2);c2.stroke();
-    c2.fillStyle='#ff9838';for(const d of DS.map.getBlastDoorDefs('city'))c2.fillRect(d.x*sx,d.y*sy,Math.max(2,d.w*sx),Math.max(2,d.h*sy));
-    c2.fillStyle='#38d2ff';for(const e of DS.map.getEmpDefs('city'))c2.fillRect(e.x*sx-1.5,e.y*sy-1.5,3,3);
+    c2.fillStyle='#505660';
+    c2.fillRect(0,0,470*sx,330*sy); c2.fillRect(750*sx,0,470*sx,330*sy);
+    c2.fillRect(0,530*sy,470*sx,330*sy); c2.fillRect(750*sx,530*sy,470*sx,330*sy);
+    c2.fillStyle='#1b1f26';
+    c2.fillRect(470*sx,0,280*sx,h); c2.fillRect(0,330*sy,w,200*sy);
+    c2.fillStyle='#cfd8e4';
+    for(let y=24;y<270;y+=44) c2.fillRect(608*sx,y*sy,2,20*sy);
+    for(let y=595;y<840;y+=44) c2.fillRect(608*sx,y*sy,2,20*sy);
+    for(let x=24;x<410;x+=48) c2.fillRect(x*sx,428*sy,24*sx,1.5);
+    for(let x=815;x<1200;x+=48) c2.fillRect(x*sx,428*sy,24*sx,1.5);
+    const np=DS.map.CITY_NE_PLAZA; c2.fillStyle='#474c54'; c2.fillRect(np.x*sx,np.y*sy,np.w*sx,np.h*sy);
+    c2.fillStyle='#e2aa3e'; c2.fillRect(840*sx,80*sy,120*sx,36*sy);
+    const sw=DS.map.CITY_SW_SQUARE; c2.fillStyle='#3b4048'; c2.fillRect(sw.x*sx,sw.y*sy,sw.w*sx,sw.h*sy);
+    c2.fillStyle='#2f3b4d'; c2.fillRect(205*sx,650*sy,62*sx,28*sy); c2.fillRect(494*sx,242*sy,60*sx,28*sy);
+    const hb=DS.map.CITY_HOTEL_BLDG; c2.fillStyle='#604230'; c2.fillRect(hb.x*sx,hb.y*sy,hb.w*sx,hb.h*sy);
+    c2.fillStyle='#3f291e'; c2.fillRect(235*sx,188*sy,171*sx,90*sy);
+    const ab=DS.map.CITY_ARMORY_BLDG; c2.fillStyle='#4a5568'; c2.fillRect(ab.x*sx,ab.y*sy,ab.w*sx,ab.h*sy);
+    c2.fillStyle='#2d3542'; c2.fillRect(814*sx,672*sy,161*sx,104*sy);
+    c2.lineWidth=2.5;
+    for(const st of DS.map.stairs){
+      c2.strokeStyle=st.style==='iron'?'#b5c4d6':'#d4a056';
+      c2.beginPath(); c2.moveTo(st.x0*sx,st.y0*sy); c2.lineTo(st.x1*sx,st.y1*sy); c2.stroke();
+    }
+    c2.fillStyle='#ff9838'; for(const d of DS.map.getBlastDoorDefs('city')) c2.fillRect(d.x*sx,d.y*sy,Math.max(2,d.w*sx),Math.max(2,d.h*sy));
+    c2.fillStyle='#38d2ff'; for(const e of DS.map.getEmpDefs('city')) c2.fillRect(e.x*sx-2,e.y*sy-2,4,4);
+    c2.fillStyle='#ffd447'; c2.fillRect(985*sx-2,635*sy-2,4,4);
   } else if(mapId==='bunker'){c2.fillStyle='#2c3340';c2.fillRect(40*sx,40*sy,720*sx,460*sy);c2.fillStyle='#384152';c2.fillRect(300*sx,175*sy,200*sx,190*sy);}
   else{c2.fillStyle='#5a4e39';c2.fillRect(50*sx,250*sy,700*sx,40*sy);c2.fillRect(380*sx,44*sy,40*sx,452*sy);c2.fillStyle='#575044';c2.fillRect(DS.map.WATCHTOWER.x*sx,DS.map.WATCHTOWER.y*sy,DS.map.WATCHTOWER.w*sx,DS.map.WATCHTOWER.h*sy);}
   const oc=DS.map.getOverclockPos(mapId); c2.fillStyle='rgba(56,210,255,0.48)'; c2.beginPath(); c2.arc(oc.x*sx,oc.y*sy,5,0,Math.PI*2); c2.fill(); c2.fillStyle='#38d2ff'; c2.fillRect(oc.x*sx-1.5,oc.y*sy-1.5,3,3);
