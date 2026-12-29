@@ -213,17 +213,13 @@ function drawWallBlock(w,dim=1) {
     draw25DBox(w.x,w.y,w.w,w.h,bz,w.heightZ,'#e2aa3e','#b58024','#6e4b14');
     const [wx,wy]=worldToScreen(w.x,w.y,bz+w.heightZ), [,wyF]=worldToScreen(w.x,w.y+w.h,bz+w.heightZ), [,wyB]=worldToScreen(w.x,w.y+w.h,bz);
     const px=Math.round(wx),py=Math.round(wy),pw=Math.round(w.w),ptH=Math.max(1,Math.round(wyF-wy)),pfH=Math.max(1,Math.round(wyB-wyF)),totH=Math.max(2,Math.round(wyB-wy));
-    // Crisp #0f131a outer border
     ctx.strokeStyle='#0f131a'; ctx.lineWidth=1; ctx.strokeRect(px-0.5,py-0.5,pw+1,totH+1);
-    // Roof highlight & twin AC hatches
     ctx.fillStyle='#f5c64f'; ctx.fillRect(px+2,py+2,pw-4,Math.max(2,ptH-4));
     ctx.fillStyle='#c28c2c';
     for(const hx of [px+22,px+56,px+86]){ctx.fillRect(hx,py+4,16,8);ctx.fillStyle='#0f131a';ctx.strokeRect(hx+0.5,py+4.5,15,7);ctx.fillRect(hx+3,py+6,10,1);ctx.fillRect(hx+3,py+9,10,1);ctx.fillStyle='#c28c2c';}
-    // Roof trim line
     ctx.fillStyle='#0f131a'; ctx.fillRect(px,py+ptH-1,pw,1);
-    // Side body: windows, black/yellow hazard stripe, front windshield, rear grille
     const winY=py+ptH+2, winH=Math.max(3,Math.min(6,pfH-6));
-    ctx.fillStyle='#18202c'; ctx.fillRect(px+2,winY,10,winH+2); // Rear engine grille
+    ctx.fillStyle='#18202c'; ctx.fillRect(px+2,winY,10,winH+2);
     ctx.fillStyle='#4a5360'; for(let gy=winY+1;gy<winY+winH+1;gy+=2) ctx.fillRect(px+4,gy,6,1);
     for(let i=0;i<6;i++){
       const vx=px+16+i*14;
@@ -231,14 +227,11 @@ function drawWallBlock(w,dim=1) {
       ctx.fillStyle='#1b2636'; ctx.fillRect(vx,winY,10,winH);
       ctx.fillStyle='#6ba4d9'; ctx.fillRect(vx+1,winY+1,3,1);
     }
-    // Front windshield + amber headlights
     ctx.fillStyle='#0f131a'; ctx.fillRect(px+pw-15,winY-1,13,winH+3);
     ctx.fillStyle='#1b2636'; ctx.fillRect(px+pw-14,winY,11,winH+1);
     ctx.fillStyle='#7fb8e8'; ctx.fillRect(px+pw-12,winY+1,4,2);
     ctx.fillStyle='#fff3a8'; ctx.fillRect(px+pw-2,py+ptH+pfH-5,2,3);
-    // Hazard stripe skirt
     for(let sx=px+2;sx<px+pw-4;sx+=6){ctx.fillStyle=((sx-px)%12===2)?'#14181f':'#f2b705';ctx.fillRect(sx,py+totH-5,4,2);}
-    // Rubber tires + steel hubcaps
     for(const tx of [px+18,px+pw-30]){ctx.fillStyle='#0f131a';ctx.fillRect(tx,py+totH-3,12,5);ctx.fillStyle='#4a5360';ctx.fillRect(tx+3,py+totH-1,6,2);}
     return;
   }
@@ -247,19 +240,15 @@ function drawWallBlock(w,dim=1) {
     const [wx,wy]=worldToScreen(w.x,w.y,bz+w.heightZ), [,wyF]=worldToScreen(w.x,w.y+w.h,bz+w.heightZ), [,wyB]=worldToScreen(w.x,w.y+w.h,bz);
     const px=Math.round(wx),py=Math.round(wy),pw=Math.round(w.w),ptH=Math.max(4,Math.round(wyF-wy)),pfH=Math.max(3,Math.round(wyB-wyF)),totH=ptH+pfH;
     ctx.strokeStyle='#0f131a'; ctx.lineWidth=1; ctx.strokeRect(px-0.5,py-0.5,pw+1,totH+1);
-    // White doors/cabin roof section
     ctx.fillStyle='#dce4f0'; ctx.fillRect(px+Math.round(pw*0.26),py+1,Math.round(pw*0.44),ptH-2);
     ctx.fillStyle='#dce4f0'; ctx.fillRect(px+Math.round(pw*0.26),py+ptH+1,Math.round(pw*0.44),pfH-2);
-    // Windshield & rear glass with glint
     ctx.fillStyle='#0f131a'; ctx.fillRect(px+Math.round(pw*0.20),py+2,6,ptH-4); ctx.fillRect(px+Math.round(pw*0.66),py+2,7,ptH-4);
     ctx.fillStyle='#1d2c3f'; ctx.fillRect(px+Math.round(pw*0.20)+1,py+3,4,ptH-6); ctx.fillRect(px+Math.round(pw*0.66)+1,py+3,5,ptH-6);
     ctx.fillStyle='#7fb8e8'; ctx.fillRect(px+Math.round(pw*0.66)+2,py+4,2,2);
-    // Roof red/blue lightbar
     const lx=px+Math.round(pw*0.46), ly=py+2;
     ctx.fillStyle='#0f131a'; ctx.fillRect(lx-1,ly-1,6,ptH-2);
     ctx.fillStyle='#ff3b30'; ctx.fillRect(lx,ly,4,Math.max(2,Math.floor((ptH-4)*0.5)));
     ctx.fillStyle='#3ca4ff'; ctx.fillRect(lx,ly+Math.max(2,Math.floor((ptH-4)*0.5)),4,Math.max(2,Math.ceil((ptH-4)*0.5)));
-    // Headlights, taillights & wheel wells
     ctx.fillStyle='#fff3a8'; ctx.fillRect(px+pw-2,py+2,2,4); ctx.fillRect(px+pw-2,py+ptH-6,2,4);
     ctx.fillStyle='#ff3b30'; ctx.fillRect(px,py+2,2,4); ctx.fillRect(px,py+ptH-6,2,4);
     ctx.fillStyle='#0f131a'; ctx.fillRect(px+7,py+totH-3,11,4); ctx.fillRect(px+pw-18,py+totH-3,11,4);
@@ -287,16 +276,14 @@ function drawWallBlock(w,dim=1) {
     const [wx,wy]=worldToScreen(w.x,w.y,bz+w.heightZ), [,wyF]=worldToScreen(w.x,w.y+w.h,bz+w.heightZ), [,wyB]=worldToScreen(w.x,w.y+w.h,bz);
     const px=Math.round(wx),py=Math.round(wy),pw=Math.round(w.w),ptH=Math.max(2,Math.round(wyF-wy)),pfH=Math.max(3,Math.round(wyB-wyF)),totH=ptH+pfH;
     ctx.fillStyle='#0f131a'; ctx.fillRect(px-1,py-1,pw+2,totH+2);
-    ctx.fillStyle='#8c95a3'; ctx.fillRect(px,py,pw,ptH); // Concrete top bevel
+    ctx.fillStyle='#8c95a3'; ctx.fillRect(px,py,pw,ptH);
     ctx.fillStyle='#aeb6c4'; ctx.fillRect(px,py,pw,1);
-    ctx.fillStyle='#626b78'; ctx.fillRect(px,py+ptH,pw,pfH); // Sloped face
-    ctx.fillStyle='#434a54'; ctx.fillRect(px,py+totH-2,pw,2); // Base foot
-    // Yellow/black hazard chevrons
+    ctx.fillStyle='#626b78'; ctx.fillRect(px,py+ptH,pw,pfH);
+    ctx.fillStyle='#434a54'; ctx.fillRect(px,py+totH-2,pw,2);
     for(let cx=px+3;cx<px+pw-3;cx+=8){
       ctx.fillStyle='#f2b705'; ctx.fillRect(cx,py+ptH+1,4,Math.max(2,pfH-3));
       ctx.fillStyle='#14181f'; ctx.fillRect(cx+4,py+ptH+1,3,Math.max(2,pfH-3));
     }
-    // Segment seam lines
     for(let sx=px+24;sx<px+pw-4;sx+=24){ctx.fillStyle='#0f131a';ctx.fillRect(sx,py,1,totH);}
     return;
   }
@@ -339,6 +326,109 @@ function drawStairs(st) {
   }
   drawRail(1);
 }
+// ===== PROMPT 8.5: CODE-DRIVEN 1:1 PIXEL-ART VFX HELPERS =====
+function drawPixDisc(c2, cx, cy, r, col) {
+  const ir = Math.max(1, Math.round(r)), ry = Math.max(1, Math.round(ir * C.Y_SQUASH));
+  c2.fillStyle = col;
+  for (let yy = -ry; yy <= ry; yy++) {
+    const f = 1 - (yy * yy) / (ry * ry + 0.01);
+    if (f < 0) continue;
+    const hw = Math.round(ir * Math.sqrt(f));
+    if (hw > 0) c2.fillRect(Math.round(cx - hw), Math.round(cy + yy), hw * 2, 1);
+  }
+}
+function drawPixelExplosion(c2, ex) {
+  const prog = Math.max(0, Math.min(1, 1 - ex.life / ex.maxLife));
+  const [xx, xy] = worldToScreen(ex.x, ex.y, ex.z + 4), ix = Math.round(xx), iy = Math.round(xy);
+  const baseR = Math.max(10, ex.maxR || ex.r || 28);
+  const seed = Math.abs(Math.round(ex.x * 7 + ex.y * 13));
+  const lobeOffs = [];
+  for (let k = 0; k < 5; k++) {
+    const a = ((k / 5) * Math.PI * 2) + ((seed % 17) * 0.19);
+    lobeOffs.push({ cx: Math.cos(a), cy: Math.sin(a) * C.Y_SQUASH, s: 0.42 + ((seed + k * 5) % 4) * 0.08 });
+  }
+  if (prog < 0.20) {
+    // Stage 1: Blinding white-hot pixel core + yellow blast + jagged spikes
+    const f = 0.55 + (prog / 0.20) * 0.45, rad = baseR * 0.58 * f;
+    drawPixDisc(c2, ix, iy, rad * 1.18, '#ffbe3b');
+    drawPixDisc(c2, ix, iy, rad * 0.92, '#fff3a8');
+    drawPixDisc(c2, ix, iy, rad * 0.58, '#ffffff');
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + (seed % 7) * 0.1;
+      for (let d = rad * 0.6; d <= rad * 1.45; d += 2) {
+        const sx = Math.round(ix + Math.cos(a) * d), sy = Math.round(iy + Math.sin(a) * d * C.Y_SQUASH);
+        c2.fillStyle = d < rad * 1.05 ? '#fff3a8' : '#ffbe3b';
+        c2.fillRect(sx - 1, sy - 1, 2, 2);
+      }
+    }
+  } else if (prog < 0.55) {
+    // Stage 2: Clustered pixel fireball lobes (#ffbe3b -> #ff7b1c -> #d9381e) with #0f131a edges
+    const q = (prog - 0.20) / 0.35, spread = baseR * (0.30 + q * 0.28), lobeR = baseR * (0.48 - q * 0.08);
+    for (const lb of lobeOffs) drawPixDisc(c2, ix + lb.cx * spread, iy + lb.cy * spread, lobeR * lb.s + 1, '#0f131a');
+    drawPixDisc(c2, ix, iy, baseR * 0.55 + 1, '#0f131a');
+    for (const lb of lobeOffs) drawPixDisc(c2, ix + lb.cx * spread, iy + lb.cy * spread, lobeR * lb.s, q < 0.5 ? '#d9381e' : '#b82818');
+    drawPixDisc(c2, ix, iy, baseR * 0.50, '#ff7b1c');
+    for (const lb of lobeOffs) drawPixDisc(c2, ix + lb.cx * spread * 0.72, iy + lb.cy * spread * 0.72 - 1, lobeR * lb.s * 0.68, q < 0.45 ? '#ffbe3b' : '#ff7b1c');
+    if (q < 0.5) drawPixDisc(c2, ix, iy - 1, baseR * 0.28 * (1 - q), '#fff3a8');
+  } else {
+    // Stage 3: Rising charcoal-grey pixel smoke clouds + scattering bright embers
+    const q = (prog - 0.55) / 0.45, spread = baseR * (0.46 + q * 0.32), rise = Math.round(q * 14), alpha = Math.max(0.08, (1 - q) * 0.92);
+    c2.save(); c2.globalAlpha *= alpha;
+    for (let k = 0; k < lobeOffs.length; k++) {
+      const lb = lobeOffs[k], sx = Math.round(ix + lb.cx * spread), sy = Math.round(iy + lb.cy * spread - rise - (k % 2) * 3);
+      const sr = Math.max(3, baseR * lb.s * (0.52 + q * 0.14));
+      drawPixDisc(c2, sx, sy + 1, sr, '#2d333d');
+      drawPixDisc(c2, sx, sy, sr * 0.85, '#495261');
+      drawPixDisc(c2, sx - 1, sy - 2, sr * 0.48, '#6c7687');
+    }
+    c2.restore();
+    // Bright pixel embers scattering outward
+    for (let e = 0; e < 7; e++) {
+      const ea = (e / 7) * Math.PI * 2 + (seed % 11) * 0.25, ed = baseR * (0.35 + q * 0.78);
+      const exX = Math.round(ix + Math.cos(ea) * ed), exY = Math.round(iy + Math.sin(ea) * ed * C.Y_SQUASH - q * 8 + (e % 3) * 2);
+      c2.fillStyle = e % 2 === 0 ? '#ff9838' : '#ffe066';
+      c2.fillRect(exX, exY, e % 3 === 0 ? 2 : 1, 1);
+    }
+  }
+}
+function drawPixelMuzzleFlash(c2, mf) {
+  const [fx, fy] = worldToScreen(mf.x, mf.y, mf.z), ix = Math.round(fx), iy = Math.round(fy);
+  const fr = Math.max(0.2, Math.min(1, mf.life / 0.055)), len = Math.max(2, Math.round(2 + fr * 3));
+  const outerCol = mf.color || '#fff3a8';
+  // #0f131a 1px dark border behind cardinal cross
+  c2.fillStyle = '#0f131a';
+  c2.fillRect(ix - len - 1, iy - 1, len * 2 + 3, 3);
+  c2.fillRect(ix - 1, iy - len - 1, 3, len * 2 + 3);
+  // Outer star spikes
+  c2.fillStyle = outerCol;
+  c2.fillRect(ix - len, iy, len * 2 + 1, 1);
+  c2.fillRect(ix, iy - len, 1, len * 2 + 1);
+  c2.fillRect(ix - 2, iy - 2, 1, 1); c2.fillRect(ix + 2, iy - 2, 1, 1);
+  c2.fillRect(ix - 2, iy + 2, 1, 1); c2.fillRect(ix + 2, iy + 2, 1, 1);
+  // Bright yellow inner halo + white hot core
+  c2.fillStyle = '#fff3a8';
+  c2.fillRect(ix - 1, iy - 1, 3, 3);
+  c2.fillStyle = '#ffffff';
+  c2.fillRect(ix, iy, 1, 1);
+}
+function drawPixelSmokePuff(c2, sm) {
+  const [sx, sy] = worldToScreen(sm.x, sm.y, sm.z), ix = Math.round(sx), iy = Math.round(sy);
+  const lifeF = Math.max(0, sm.life / sm.maxLife), expand = 1 - lifeF;
+  const sz = expand < 0.45 ? 4 : 5, half = Math.floor(sz * 0.5);
+  c2.save();
+  c2.globalAlpha = lifeF * 0.78;
+  // Rounded chunky pixel cluster body
+  c2.fillStyle = sm.col || '#556070';
+  c2.fillRect(ix - half + 1, iy - half, sz - 2, sz);
+  c2.fillRect(ix - half, iy - half + 1, sz, sz - 2);
+  // Dark bottom shadow pixel strip
+  c2.fillStyle = '#1e232b';
+  c2.fillRect(ix - half + 1, iy + half - (sz % 2 === 0 ? 1 : 0), sz - 2, 1);
+  // Light top highlight pixel
+  c2.fillStyle = 'rgba(220,232,245,0.55)';
+  c2.fillRect(ix - half + 1, iy - half, Math.max(1, sz - 3), 1);
+  c2.restore();
+}
 function renderFloor(f) {
   const al=DS.fx.floorAlphas[f]; if(al<=0.02) return;
   const lp=DS.state.players.find(pl=>pl.id===DS.net.localPlayerId)||DS.state.players[0], ea=al;
@@ -362,7 +452,15 @@ function renderFloor(f) {
   for(const m of S.mortars){if(m.floor!==f)continue;const[mx,my]=worldToScreen(m.x,m.y,m.floor*C.FLOOR_HEIGHT),fr=1-m.timer/m.maxTimer;ctx.strokeStyle='rgba(255,68,68,0.9)';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(Math.round(mx),Math.round(my),m.radius,m.radius*C.Y_SQUASH,0,0,Math.PI*2);ctx.stroke();ctx.fillStyle='rgba(255,68,68,0.28)';ctx.beginPath();ctx.ellipse(Math.round(mx),Math.round(my),m.radius*fr,m.radius*fr*C.Y_SQUASH,0,0,Math.PI*2);ctx.fill();}
   for(const ms of S.medStations){if(ms.floor!==f)continue;const[mx,my]=worldToScreen(ms.x,ms.y,ms.z);ctx.strokeStyle=`rgba(52,199,104,${(1-ms.pulse)*0.7})`;ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(Math.round(mx),Math.round(my),ms.radius*ms.pulse,ms.radius*ms.pulse*C.Y_SQUASH,0,0,Math.PI*2);ctx.stroke();}
   for(const z of S.zombies) if(z.floor===f&&z.state&&z.state.endsWith('_windup')) drawBossTelegraph(ctx,z);
-  for(const sw of DS.fx.shockwaves){if(sw.floor!==f)continue;const[wx,wy]=worldToScreen(sw.x,sw.y,sw.z+4);ctx.strokeStyle=sw.color;ctx.globalAlpha=ea*sw.alpha;ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(Math.round(wx),Math.round(wy),sw.r,sw.r*C.Y_SQUASH,0,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=ea;}
+  // Prompt 8.5: Crisp 1:1 pixel-stepped shockwave rings (+ inner echo for heavy blasts)
+  for(const sw of DS.fx.shockwaves){
+    if(sw.floor!==f)continue;
+    const[wx,wy]=worldToScreen(sw.x,sw.y,sw.z+4),segs=Math.max(20,Math.min(40,Math.round(sw.r*0.6)));
+    ctx.globalAlpha=ea*sw.alpha;
+    drawPixelRing(ctx,Math.round(wx),Math.round(wy),sw.r,sw.color,segs);
+    if(sw.maxR>=50&&sw.r>12){ctx.globalAlpha=ea*sw.alpha*0.55;drawPixelRing(ctx,Math.round(wx),Math.round(wy),sw.r*0.72,'#fff3a8',Math.max(16,segs-8));}
+    ctx.globalAlpha=ea;
+  }
   for(const fd of footDust){if(fd.floor!==f)continue;const[dx,dy]=worldToScreen(fd.x,fd.y,fd.z);ctx.save();ctx.globalAlpha=ea*Math.max(0,fd.life/fd.maxLife)*0.78;ctx.fillStyle=fd.col;ctx.fillRect(Math.round(dx),Math.round(dy),fd.size,fd.size);ctx.restore();}
   for(const c of DS.fx.casings){if(Math.abs(c.floorZ-f*C.FLOOR_HEIGHT)>2)continue;const[cx,cy]=worldToScreen(c.x,c.y,c.z);ctx.save();ctx.translate(Math.round(cx),Math.round(cy));ctx.rotate(c.rot||0);ctx.fillStyle=c.color||'#d9b45b';ctx.fillRect(-1.5,-0.5,c.kind==='shell'?3:2,c.kind==='energy'?2:1);ctx.restore();}
   for(const mg of DS.fx.magDrops||[]){if(Math.abs(mg.floorZ-f*C.FLOOR_HEIGHT)>2)continue;const[mx,my]=worldToScreen(mg.x,mg.y,mg.z);ctx.save();ctx.translate(Math.round(mx),Math.round(my));ctx.rotate(mg.rot);ctx.fillStyle='#11161d';ctx.fillRect(-2,-3,4,6);ctx.fillStyle=mg.color||'#3c4654';ctx.fillRect(-1,-2,2,4);ctx.restore();}
@@ -431,7 +529,8 @@ function renderFloor(f) {
   }
   dl.sort((a,b)=>a.sortY-b.sortY); for(let i=0;i<dl.length;i++) dl[i].fn();
   for(const sm of mechSummons) if(sm.floor===f) drawMechSummonFX(sm);
-  for(const sm of DS.fx.smokeTrails||[]){const[sx,sy]=worldToScreen(sm.x,sm.y,sm.z);ctx.save();ctx.globalAlpha=Math.max(0,sm.life/sm.maxLife)*0.72;ctx.fillStyle=sm.col;ctx.fillRect(Math.round(sx)-1,Math.round(sy)-1,3,3);ctx.restore();}
+  // Prompt 8.5: Chunky layered 1:1 pixel-art smoke plumes
+  for(const sm of DS.fx.smokeTrails||[]) if(sm.floor===undefined||sm.floor===f) drawPixelSmokePuff(ctx,sm);
   for(const b of S.bullets){
     if(b.kind!=='wasp_missile'&&b.floor!==f) continue; const[x1,y1]=worldToScreen(b.prevX,b.prevY,b.prevZ),[x2,y2]=worldToScreen(b.x,b.y,b.z);
     if(b.kind==='wasp_missile'){ctx.strokeStyle='#ff9838';ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.fillStyle='#38d2ff';ctx.fillRect(Math.round(x2)-2,Math.round(y2)-2,4,4);ctx.fillStyle='#fff';ctx.fillRect(Math.round(x2)-1,Math.round(y2)-1,2,2);}
@@ -444,8 +543,9 @@ function renderFloor(f) {
     else{ctx.strokeStyle=b.color;ctx.lineWidth=(b.pierce>1||(b.tier||0)>=3||b.kind==='sniper')?2:1;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
   }
   for(const ep of S.enemyProjectiles){if(ep.floor!==f)continue;const[ex,ey]=worldToScreen(ep.x,ep.y,ep.z);if(ep.isQueenGlob){ctx.fillStyle='#0f131a';ctx.fillRect(Math.round(ex)-4,Math.round(ey)-4,8,8);ctx.fillStyle='#39ff14';ctx.fillRect(Math.round(ex)-3,Math.round(ey)-3,6,6);ctx.fillStyle='#b8ff9e';ctx.fillRect(Math.round(ex)-1,Math.round(ey)-2,2,2);}else{ctx.fillStyle=ep.color||'#8aff59';ctx.fillRect(Math.round(ex)-2,Math.round(ey)-2,4,4);ctx.fillStyle=ep.color?'#ffd8d0':'#ebffd9';ctx.fillRect(Math.round(ex)-1,Math.round(ey)-1,2,2);}}
-  for(const mf of DS.fx.muzzleFlashes){if(mf.floor!==f)continue;const[fx,fy]=worldToScreen(mf.x,mf.y,mf.z);ctx.fillStyle=mf.color;ctx.fillRect(Math.round(fx)-2,Math.round(fy)-2,4,4);ctx.fillStyle='#fff';ctx.fillRect(Math.round(fx)-1,Math.round(fy)-1,2,2);}
-  for(const ex of DS.fx.explosions){if(ex.floor!==f)continue;const[xx,xy]=worldToScreen(ex.x,ex.y,ex.z+4),fr=ex.life/ex.maxLife;ctx.fillStyle=`rgba(255,130,40,${fr*0.65})`;ctx.beginPath();ctx.ellipse(Math.round(xx),Math.round(xy),ex.r,ex.r*C.Y_SQUASH,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=`rgba(255,240,150,${fr})`;ctx.lineWidth=2;ctx.stroke();}
+  // Prompt 8.5: Shaped pixel-art star/cross muzzle flashes & 4-stage fireball explosions
+  for(const mf of DS.fx.muzzleFlashes) if(mf.floor===f) drawPixelMuzzleFlash(ctx,mf);
+  for(const ex of DS.fx.explosions) if(ex.floor===f) drawPixelExplosion(ctx,ex);
   ctx.restore();
 }
 function carveCircle(lx,ly,r,str=1){const g=lightCtx.createRadialGradient(lx,ly,1,lx,ly,r);g.addColorStop(0,`rgba(255,255,255,${str})`);g.addColorStop(0.6,`rgba(255,255,255,${str*0.55})`);g.addColorStop(1,'rgba(255,255,255,0)');lightCtx.fillStyle=g;lightCtx.beginPath();lightCtx.arc(lx,ly,r,0,Math.PI*2);lightCtx.fill();}
@@ -507,7 +607,17 @@ function renderGame() {
   for(const st of DS.map.stairs) drawStairs(st);
   renderFloor(2);
   for(const bm of DS.fx.beams){const[x1,y1]=worldToScreen(bm.x1,bm.y1,bm.z1),[x2,y2]=worldToScreen(bm.x2,bm.y2,bm.z2);ctx.save();ctx.globalAlpha=bm.life/bm.maxLife;ctx.strokeStyle=bm.color;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
-  for(const pt of DS.fx.particles){if(!pt.active)continue;const[px,py]=worldToScreen(pt.x,pt.y,pt.z);ctx.fillStyle=pt.color;ctx.fillRect(Math.round(px),Math.round(py),pt.size,pt.size);}
+  // Prompt 8.5: Fast-moving particles streak with a crisp 1-pixel velocity trail
+  for(const pt of DS.fx.particles){
+    if(!pt.active)continue;
+    const[px,py]=worldToScreen(pt.x,pt.y,pt.z),ix=Math.round(px),iy=Math.round(py);
+    if(Math.hypot(pt.vx||0,pt.vy||0)>38){
+      ctx.save();ctx.globalAlpha=0.52;ctx.fillStyle=pt.color;
+      ctx.fillRect(Math.round(px-(pt.vx||0)*0.025),Math.round(py-(pt.vy||0)*0.025*C.Y_SQUASH),1,1);
+      ctx.restore();
+    }
+    ctx.fillStyle=pt.color;ctx.fillRect(ix,iy,pt.size,pt.size);
+  }
   renderLighting();
   for(const dn of DS.fx.dmgNums){if(!dn.active)continue;const[dx,dy]=worldToScreen(dn.x,dn.y,dn.z);drawPixelText(ctx,dn.text,dx,dy,dn.color,null);}
   for(const pg of DS.state.pings){const[px,py]=worldToScreen(pg.x,pg.y,pg.z+4),p=1+Math.sin(DS.state.time*10)*0.25;if(px>=6&&px<=C.VIEW_W-6&&py>=6&&py<=C.VIEW_H-6){ctx.strokeStyle='#38d2ff';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(Math.round(px),Math.round(py),8*p,5*p,0,0,Math.PI*2);ctx.stroke();drawPixelText(ctx,`PING:${pg.loc}`,px,py-14,'#9ef5ff');}}
