@@ -99,7 +99,7 @@ canvas.px-canvas {
 /* Toggleable DEV Drawer */
 #dev-drawer {
   position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 44px);
-  z-index: 60; width: min(290px, 92vw); padding: 8px;
+  z-index: 60; width: min(360px, 94vw); max-height: calc(100dvh - 58px); overflow-y: auto; padding: 8px;
   border-color: var(--gold); background: rgba(14, 12, 22, 0.96);
   box-shadow: 0 12px 32px rgba(0,0,0,0.85), 0 0 18px rgba(255,212,71,0.22);
 }
@@ -107,6 +107,17 @@ canvas.px-canvas {
 .dev-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
 .dev-grid .btn { min-height: 30px; font-size: 8.5px; padding: 3px 6px; }
 .dev-span-2 { grid-column: span 2; }
+.dev-arsenal { margin-top: 8px; border-top: 1px solid rgba(255,212,71,0.24); padding-top: 7px; }
+.dev-arsenal-head { display: flex; justify-content: space-between; align-items: center; gap: 5px; margin-bottom: 6px; color: var(--cyan); font-size: 8px; font-weight: 900; letter-spacing: 0.8px; }
+.dev-arsenal-head .btn { flex: 0 0 auto; min-height: 24px; font-size: 7px; padding: 3px 5px; }
+.dev-arsenal-grid { max-height: min(48vh, 420px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding-right: 2px; }
+.dev-arsenal-group { margin: 5px 0 7px; }
+.dev-arsenal-group h4 { margin: 0 0 4px; color: #aab6c4; font-size: 7px; letter-spacing: 0.8px; }
+.dev-arsenal-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.dev-arsenal-btn { min-width: 0; min-height: 32px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding: 4px 5px; text-align: left; border-color: #35414f; font-size: 7px; line-height: 1.1; }
+.dev-arsenal-btn strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 7.5px; }
+.dev-arsenal-btn small { color: #8998a8; font-size: 6px; font-weight: 700; }
+.dev-arsenal-btn.mythic { border-color: rgba(217,107,255,0.6); color: #f0c2ff; background: rgba(118,42,128,0.2); }
 
 .screen {
   position: fixed; inset: 0; z-index: 20;
@@ -406,6 +417,27 @@ canvas.px-canvas {
 .lab-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .lab-bonus { font-size: 8.5px; color: var(--cyan); font-weight: 800; }
 
+/* In-Match Field Armory Terminal */
+.inmatch-shop-panel { max-height: min(88dvh, 720px); display: flex; flex-direction: column; }
+.shop-note { padding: 8px 14px; }
+.match-shop-list { overflow: auto; min-height: 0; padding: 8px 12px 14px; }
+.shop-tier { margin: 0 0 12px; }
+.shop-tier h3 { color: var(--cyan); font-size: 10px; letter-spacing: 1px; border-bottom: 1px solid rgba(56,210,255,0.35); padding: 5px 2px; }
+.shop-weapons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.shop-weapon-card { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px; background: #111821; border: 1px solid #2a3544; border-left: 2px solid #f59e0b; }
+.shop-weapon-card b { display: block; font-size: 9px; color: #e2e8f0; }
+.shop-weapon-card small { display: block; margin-top: 3px; color: #91a0b2; font-size: 8px; line-height: 1.35; }
+.shop-buy-actions { display: flex; gap: 4px; flex: none; }
+.shop-buy-actions .btn { padding: 5px 6px; font-size: 8px; }
+
+/* Damage Type Badges */
+.dmg-badge { font-style: normal; font-weight: 900; padding: 1px 3px; border-radius: 2px; color: #0f131a; font-size: 6px; letter-spacing: 0.35px; line-height: 1.1; flex-shrink: 0; }
+.dmg-badge.physical { background: #cbd5e1; }
+.dmg-badge.fire { background: #fb923c; }
+.dmg-badge.ice { background: #7dd3fc; }
+.dmg-badge.energy { background: #38d2ff; }
+.dmg-badge.chemical { background: #a3e635; }
+
 /* D. FIELD MANUAL VISUAL ENCYCLOPEDIA */
 .evo-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .evo-card { padding: 8px; border: 1px solid rgba(217,107,255,0.55); background: rgba(20, 14, 30, 0.92); display: flex; flex-direction: column; gap: 6px; }
@@ -417,6 +449,7 @@ canvas.px-canvas {
 .evo-slot.out span { color: var(--gold); }
 .evo-sym { font-size: 13px; font-weight: 900; color: var(--amber); }
 .evo-title-row { display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; font-weight: 900; color: #f4d6ff; }
+.evo-desc { font-size: 7.5px; color: var(--muted); line-height: 1.3; }
 .pill-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .trait-pill { font-size: 7px; font-weight: 900; padding: 1px 5px; border: 1px solid var(--cyan); color: #a7ecff; background: rgba(56,210,255,0.12); letter-spacing: 0.4px; }
 .trait-pill.fire { border-color: #ff7b29; color: #ffc299; background: rgba(255,123,41,0.16); }
@@ -441,6 +474,15 @@ canvas.px-canvas {
 .beast-card canvas { width: 64px; height: 64px; background: radial-gradient(circle, #1c2432 0%, #090d12 85%); border: 1px solid rgba(255,255,255,0.08); image-rendering: pixelated; }
 .beast-card b { font-size: 8.5px; color: #fff; line-height: 1.1; }
 .beast-role { font-size: 7px; color: var(--muted); }
+.manual-damage-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#manual-tab-evolutions { display: block; }
+.manual-damage-grid .evo-card { border-color: rgba(56,210,255,0.42); background: rgba(12,20,29,0.94); }
+.manual-damage-grid .evo-title-row { color: var(--cyan); }
+.manual-section-title { margin: 3px 0 0; padding: 5px 7px; border-left: 2px solid var(--amber); background: rgba(242,155,41,0.08); color: var(--gold); font-size: 9px; letter-spacing: 1px; }
+.manual-weapons-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.manual-weapon-card .wep-sprite-box canvas { width: 64px; height: 32px; image-rendering: pixelated; }
+.manual-weapon-card .wep-card-head { align-items: flex-start; }
+.manual-weapon-card .wep-card-head b { white-space: normal; line-height: 1.2; }
 
 .mechanics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .mech-card { padding: 9px; border: 1px solid var(--border); background: var(--panel-soft); display: flex; gap: 9px; align-items: center; }
@@ -501,7 +543,7 @@ canvas.px-canvas {
 #hud {
   position: fixed; inset: 0; pointer-events: none; z-index: 12;
   display: flex; flex-direction: column; justify-content: space-between;
-  padding: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  padding: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
 }
 .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 5px; position: relative; z-index: 14; }
 .hud-vitals { width: clamp(146px, 24vw, 204px); padding: 5px 7px; }
@@ -550,42 +592,82 @@ canvas#radarCanvas {
 .boss-bar-fill { height: 100%; background: linear-gradient(90deg, #b81d2b, #ff5850); width: 100%; transition: width 0.08s linear; }
 .boss-phase-tick { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.55); pointer-events: none; }
 
-.hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; padding-bottom: env(safe-area-inset-bottom); }
-.hud-prompts { display: flex; gap: 5px; align-items: center; pointer-events: none; flex-wrap: wrap; justify-content: center; }
-.prompt-btn { pointer-events: auto; min-height: 28px; padding: 3px 9px; font-family: inherit; font-size: 9px; font-weight: 900; cursor: pointer; touch-action: manipulation; border: 1px solid var(--cyan); background: rgba(14,28,42,0.92); color: #d6f5ff; }
+/* Compact Bottom-Center Tactical Weapon HUD */
+.hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; padding-bottom: env(safe-area-inset-bottom); }
+.hud-prompts { display: flex; gap: 4px; align-items: center; pointer-events: none; flex-wrap: wrap; justify-content: center; }
+.prompt-btn { pointer-events: auto; min-height: 22px; padding: 2px 7px; font-family: inherit; font-size: 8px; font-weight: 900; cursor: pointer; touch-action: manipulation; border: 1px solid var(--cyan); background: rgba(14,28,42,0.92); color: #d6f5ff; }
 .prompt-btn.candle-btn { border-color: #ffaa44; background: rgba(36,22,10,0.92); color: #ffe2b3; }
 .prompt-btn.door-btn { border-color: var(--amber); background: rgba(38,24,10,0.94); color: #ffe2a8; }
 .prompt-btn.oc-btn { border-color: var(--gold); color: var(--gold); background: rgba(30,24,10,0.94); }
 
-.weapon-widget { display: flex; align-items: stretch; gap: 4px; pointer-events: auto; max-width: min(92vw, 370px); }
+.weapon-widget { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: auto; width: min(245px, 92vw); }
+.wep-bar-row { display: flex; align-items: stretch; gap: 3px; width: 100%; }
 .wep-arrow-btn {
-  width: 38px; min-width: 38px; min-height: 44px; padding: 0;
-  border: 1px solid var(--cyan); background: rgba(14, 24, 34, 0.92); color: var(--cyan);
-  font-family: inherit; font-size: 16px; font-weight: 900; cursor: pointer; touch-action: manipulation;
-  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,0.55);
+  width: 20px; min-width: 20px; min-height: 36px; padding: 0;
+  border: 1px solid rgba(56,210,255,0.55); background: rgba(12, 20, 29, 0.90); color: var(--cyan);
+  font-family: inherit; font-size: 13px; font-weight: 900; line-height: 1; cursor: pointer; touch-action: manipulation;
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(0,0,0,0.55);
+  border-radius: 3px; flex-shrink: 0;
 }
-.wep-arrow-btn:active { background: rgba(56, 210, 255, 0.25); color: #fff; }
+.wep-arrow-btn:active { background: rgba(56, 210, 255, 0.28); color: #fff; }
 .weapon-card-btn {
-  position: relative; overflow: hidden; padding: 4px 8px; min-width: clamp(176px, 40vw, 260px); min-height: 44px;
+  position: relative; overflow: hidden; padding: 4px 6px; flex: 1; min-width: 0; min-height: 36px;
   cursor: pointer; touch-action: manipulation; text-align: left; color: var(--text); font-family: inherit;
-  border-color: var(--border);
+  border-color: rgba(112, 132, 156, 0.48); background: rgba(10, 15, 22, 0.92); border-radius: 3px;
 }
+.weapon-card-btn::before, .weapon-card-btn::after { width: 5px; height: 5px; }
 .weapon-card-btn.reloading { border-color: var(--cyan); }
 .reload-fill-bg {
   position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
-  background: linear-gradient(90deg, rgba(56,210,255,0.22), rgba(56,210,255,0.42));
-  border-right: 2px solid var(--cyan); pointer-events: none; transition: width 0.04s linear;
+  background: linear-gradient(90deg, rgba(56,210,255,0.22), rgba(56,210,255,0.45));
+  border-right: 1px solid var(--cyan); pointer-events: none; transition: width 0.04s linear;
 }
-.wep-card-inner { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; }
-.wep-slot-ind { display: flex; flex-direction: column; gap: 1px; font-size: 7.5px; color: var(--muted); flex-shrink: 0; }
-.wep-slot-ind .active { color: var(--cyan); font-weight: 900; }
-#hud-wep-svg { width: 32px; height: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.wep-main-info { flex: 1; min-width: 0; }
-.wep-title-row { display: flex; align-items: center; gap: 4px; font-size: 8.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fire-mode { font-size: 7px; padding: 0 3px; border: 1px solid var(--cyan); color: var(--cyan); flex-shrink: 0; }
-.wep-sub-hint { font-size: 7px; color: var(--cyan); letter-spacing: 0.6px; margin-top: 2px; opacity: 0.85; }
-.ammo-readout { font-size: 14px; font-weight: 900; color: var(--amber); white-space: nowrap; flex-shrink: 0; }
-.ammo-readout span { font-size: 8.5px; color: var(--muted); }
+.wep-card-inner { position: relative; z-index: 1; display: flex; align-items: center; gap: 5px; width: 100%; }
+#hud-wep-svg {
+  width: 34px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: rgba(8,13,20,0.92); border: 1px solid rgba(56,210,255,0.26); border-radius: 2px;
+}
+#hud-wep-svg canvas { width: 32px; height: 16px; image-rendering: pixelated; display: block; }
+.wep-main-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.wep-title-row { display: flex; align-items: center; font-size: 9px; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden; }
+#hud-wep-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #f1f7ff; }
+.wep-sub-row { display: flex; align-items: center; gap: 3px; line-height: 1; overflow: hidden; white-space: nowrap; }
+.fire-mode { font-size: 6px; font-weight: 900; padding: 1px 2.5px; border: 1px solid rgba(56,210,255,0.6); color: var(--cyan); flex-shrink: 0; }
+.wep-sub-hint { font-size: 6px; color: var(--muted); letter-spacing: 0.3px; overflow: hidden; text-overflow: ellipsis; }
+.weapon-card-btn.reloading .wep-sub-hint { color: var(--cyan); font-weight: 900; }
+.ammo-readout {
+  display: flex; align-items: baseline; justify-content: flex-end; gap: 1px;
+  font-size: 13.5px; font-weight: 900; line-height: 1; color: var(--amber);
+  white-space: nowrap; flex-shrink: 0; padding-left: 2px;
+}
+.ammo-readout b { font-size: 13.5px; color: var(--amber); }
+.ammo-readout span { font-size: 8.5px; color: var(--muted); font-weight: 800; }
+
+.wep-slot-pips { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+.wep-slot-pip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 44px; min-height: 18px; padding: 2px 6px;
+  border: 1px solid rgba(125,145,165,0.34); background: rgba(9,13,19,0.92); color: #6e7d8f;
+  font: 900 8px/1 monospace; cursor: pointer; touch-action: manipulation; border-radius: 3px;
+  transition: border-color 0.1s ease, box-shadow 0.1s ease;
+}
+.wep-slot-pip i {
+  display: block; width: 8px; height: 8px;
+  border: 1.5px solid #566170; border-radius: 50%; background: #080b10;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.45);
+}
+.wep-slot-pip.occupied { color: #c7d4e2; border-color: rgba(125,145,165,0.58); }
+.wep-slot-pip.occupied i { background: #647386; border-color: #a6b7ca; }
+.wep-slot-pip.active {
+  color: #fff; border-color: var(--gold); background: rgba(48,33,12,0.96);
+  box-shadow: 0 0 8px rgba(255,212,71,0.32), inset 0 0 8px rgba(242,155,41,0.16);
+}
+.wep-slot-pip.active i {
+  background: var(--cyan); border-color: #e2faff;
+  box-shadow: 0 0 0 1.5px rgba(56,210,255,0.32), 0 0 9px rgba(56,210,255,0.95);
+}
+.wep-slot-pip.empty { opacity: 0.68; }
+.wep-slot-pip:disabled { cursor: default; }
 
 #wave-toast {
   position: fixed; top: 24%; left: 50%; transform: translateX(-50%); z-index: 18;
@@ -634,8 +716,14 @@ canvas#radarCanvas {
   .arsenal-grid { grid-template-columns: repeat(2, 1fr); }
   .evo-grid, .perk-gallery, .mechanics-grid, .lab-grid { grid-template-columns: 1fr; }
   .bestiary-grid { grid-template-columns: repeat(3, 1fr); }
+  .manual-weapons-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .draft-grid { grid-template-columns: 1fr; }
   #boss-hud { top: calc(max(5px, env(safe-area-inset-top)) + 60px); width: min(92vw, 440px); }
+}
+@media (max-width: 700px) {
+  .shop-weapons { grid-template-columns: 1fr; }
+  .shop-weapon-card { align-items: flex-start; }
+  .shop-buy-actions { flex-direction: column; }
 }
 @media (max-width: 560px) {
   .class-card-grid { grid-template-columns: 1fr; }
@@ -643,8 +731,21 @@ canvas#radarCanvas {
   .gadget-pills { grid-template-columns: repeat(2, 1fr); }
   .squad-grid { grid-template-columns: repeat(2, 1fr); }
   .bestiary-grid { grid-template-columns: repeat(2, 1fr); }
+  .manual-damage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .manual-weapons-grid { grid-template-columns: 1fr; }
   .modal-tabs.four { grid-template-columns: repeat(2, 1fr); }
   .arsenal-grid { grid-template-columns: 1fr; }
+  .weapon-widget { width: min(210px, 90vw); gap: 2px; }
+  .wep-arrow-btn { width: 18px; min-width: 18px; min-height: 32px; font-size: 12px; }
+  .weapon-card-btn { min-height: 32px; padding: 3px 5px; }
+  #hud-wep-svg { width: 30px; height: 16px; }
+  #hud-wep-svg canvas { width: 28px; height: 14px; }
+  #hud-wep-name { font-size: 8px; }
+  .ammo-readout b { font-size: 12px; }
+  .ammo-readout span { font-size: 8px; }
+  .wep-slot-pips { gap: 4px; }
+  .wep-slot-pip { min-width: 38px; min-height: 16px; padding: 1px 4px; font-size: 7.5px; }
+  .wep-slot-pip i { width: 7px; height: 7px; }
 }
 @media (max-height: 490px) {
   .deploy-grid { grid-template-columns: 1fr 1.1fr; gap: 8px; }
@@ -658,538 +759,5 @@ canvas#radarCanvas {
   .nav-stack .btn { min-height: 31px; padding: 5px 11px; }
   #play-map-preview { max-height: 92px; }
   #boss-hud { top: calc(max(5px, env(safe-area-inset-top)) + 32px); width: min(44vw, 390px); }
+  .weapon-widget { width: min(210px, 86vw); }
 }
-```
-
----
-
-### 3. `js/config.js`
-```js
-window.DS = window.DS || {};
-
-(() => {
-  'use strict';
-
-  const DS = window.DS;
-
-  DS.DEV_MODE = false;
-
-  DS.CONST = {
-    VIEW_W: 320,
-    VIEW_H: 180,
-    WORLD_W: 2000,
-    WORLD_H: 1500,
-    FLOOR_HEIGHT: 26,
-    Y_SQUASH: 0.78,
-    Z_SCALE: 0.85,
-    ANGLE_STEPS: 36,
-    MAX_WAVES: 20,
-    MAX_ACTIVE_ZOMBIES: 44,
-    GRID_SIZE: 24,
-    DT: 1 / 60,
-    DASH_COOLDOWN: 3.0,
-    DASH_DURATION: 0.16,
-    DASH_IFRAMES: 0.25,
-    DASH_SPEED: 310,
-    MAX_ASSAULT_LEVEL: 60,
-    MECH_FUSE_COST: 400,
-    MECH_SCALE: 2.4,
-    BLAST_DOOR_COST: 75,
-    BLAST_DOOR_HP: 600,
-    DRAFT_AUTO_SECONDS: 15
-  };
-  DS.CONST.GRID_COLS = Math.ceil(DS.CONST.WORLD_W / DS.CONST.GRID_SIZE);
-  DS.CONST.GRID_ROWS = Math.ceil(DS.CONST.WORLD_H / DS.CONST.GRID_SIZE);
-
-  // 4 Swappable Tactical Gadgets (Persisted in localStorage, auto-recharging on cooldown)
-  DS.GADGETS = {
-    cluster_frag: {
-      id:'cluster_frag', name:'CLUSTER FRAG', short:'FRAG', icon:'💣', cd:18, color:'#82c458',
-      desc:'+65% blast radius, stuns elites & spawns 3 mini-bomblets.'
-    },
-    cryo_stasis: {
-      id:'cryo_stasis', name:'CRYO-STASIS', short:'CRYO', icon:'❄', cd:22, color:'#7af7ff',
-      desc:'6s freezing dome: 70% slow & +25% damage taken.'
-    },
-    holo_decoy: {
-      id:'holo_decoy', name:'HOLO-DECOY', short:'DECOY', icon:'👤', cd:24, color:'#38d2ff',
-      desc:'8s 600 HP taunt hologram → EMP stun shockwave.'
-    },
-    med_stim: {
-      id:'med_stim', name:'MED-STIM', short:'STIM', icon:'✚', cd:20, color:'#34c768',
-      desc:'5s healing mist: HP + AR regen & 2x revive speed.'
-    }
-  };
-  DS.GADGET_LIST = Object.values(DS.GADGETS);
-
-  // 3 Difficulty Modes
-  DS.DIFFICULTIES = {
-    normal: { id:'normal', name:'NORMAL', label:'NORMAL (20W)', waves:20,  hpMult:1.00, spdMult:1.00, dmgMult:1.00, armorChance:0.00 },
-    hard:   { id:'hard',   name:'HARD',   label:'HARD (50W)',   waves:50,  hpMult:1.35, spdMult:1.10, dmgMult:1.25, armorChance:0.35 },
-    insane: { id:'insane', name:'INSANE', label:'INSANE (100W)',waves:100, hpMult:1.75, spdMult:1.20, dmgMult:1.50, armorChance:0.55 }
-  };
-
-  DS.COIN_RULES = {
-    normalChance: 0.25,
-    normalValue: 10,
-    tankValue: 40,
-    bossValue: 200,
-    lifetime: 25,
-    maxActive: 36,
-    magnetRadius: 48
-  };
-
-  // Open-floor spawn spots for Mystery Supply Gold Chests (never inside ramps/doors!)
-  DS.GOLD_CHEST_SPOTS = {
-    city: [
-      { x:190,  y:180,  floor:0 },
-      { x:1820, y:180,  floor:0 },
-      { x:190,  y:1330, floor:0 },
-      { x:1820, y:1330, floor:0 },
-      { x:830,  y:990,  floor:0 },
-      { x:620,  y:760,  floor:1 },
-      { x:1585, y:610,  floor:1 },
-      { x:830,  y:760,  floor:2 }
-    ],
-    bunker: [
-      { x:400, y:215, floor:0 },
-      { x:205, y:270, floor:0 },
-      { x:595, y:270, floor:0 },
-      { x:400, y:108, floor:0 },
-      { x:400, y:432, floor:0 }
-    ],
-    outpost: [
-      { x:222, y:270, floor:0 },
-      { x:578, y:270, floor:0 },
-      { x:400, y:132, floor:0 },
-      { x:400, y:412, floor:0 },
-      { x:345, y:228, floor:1 }
-    ]
-  };
-
-  // Global Upgrade Lab (6 account-wide upgrades, Lv. 1–5 each)
-  DS.LAB_COSTS = [500, 1200, 2500, 5000, 10000];
-  DS.GLOBAL_LAB = [
-    { id:'vitality', name:'JUGGERNAUT VITALITY',   desc:'+40 Max HP per level',                  perLv:40,  fmt:lv => `+${lv * 40} MAX HP` },
-    { id:'armor',    name:'COMPOSITE ARMOR RIG',   desc:'+30 Max Armor per level',               perLv:30,  fmt:lv => `+${lv * 30} MAX ARMOR` },
-    { id:'reload',   name:'SPEED-LOADER TRAINING', desc:'+8% Reload Speed per level',            perLv:8,   fmt:lv => `+${lv * 8}% RELOAD SPD` },
-    { id:'speed',    name:'EXOSKELETON SERVOS',    desc:'+6% Move Speed per level',              perLv:6,   fmt:lv => `+${lv * 6}% MOVE SPD` },
-    { id:'warchest', name:'WAR-CHEST DROP',        desc:'+$150 Starting Match Coins per level',  perLv:150, fmt:lv => `+$${lv * 150} START` },
-    { id:'bounty',   name:'INTEL & BOUNTY MAGNET', desc:'+12% Bonus Credits & Match Coins / lv', perLv:12,  fmt:lv => `+${lv * 12}% CR & COINS` }
-  ];
-
-  // Lv. 60 Assault -> SIEGE ENGINEER Skill Tree (Exact 60 Skill Points total!)
-  DS.ASSAULT_SKILL_TREE = [
-    {
-      id:'momentum', tier:'base', name:'COMBAT MOMENTUM', maxRank:3, costs:[3, 2, 2], req:null,
-      desc:'Passive: R1 (+3% SPD & ROF/kill, max +15%), R2 (+4%, max +28%), R3 (+5%, max +45% + +15% Reload).',
-      rankLabels:['+3% SPD/ROF per kill (cap +15%)', '+4% SPD/ROF per kill (cap +28%)', '+5% SPD/ROF (cap +45%) & +15% Reload']
-    },
-    {
-      id:'sentry', tier:'base', name:'AUTO-SENTRY TURRET', maxRank:3, costs:[3, 2, 3], req:null,
-      desc:'Skill 1 (permanent until destroyed): R1 (1 turret, 2 slots), R2 (2 turrets, +40% HP/DMG), R3 (inherits elemental/ammo perks).',
-      rankLabels:['1 Turret (2 slots default)', '2 Turrets, +40% HP & DMG', 'Turrets inherit Fire/Cryo/Chain/Ricochet']
-    },
-    {
-      id:'siege_eng', tier:'promo', name:'SIEGE ENGINEER', maxRank:1, costs:[10], req:{ momentum:1, sentry:2 },
-      desc:'Promotion: +1 Turret Slot (3 total) & unlocks Skill 2 [F / FUSE]. Fuse 2 Normal Turrets (≤90px) into 1 Mk. II Twin-Rail Turret (1 slot).',
-      rankLabels:['3 Slots + Skill 2: Fuse → Mk. II Twin-Rail']
-    },
-    {
-      id:'titan_mech', tier:'promo', name:'TITAN MECH ASSEMBLY', maxRank:1, costs:[12], req:{ siege_eng:1 },
-      desc:'Ultimate: Fuse 2 Mk. II Turrets (≤100px) + $400 into a massive 2.4x Titan Siege Mech (1,400 HP / 700 AR, 2 slots, 3-Zone AI & dual HMGs).',
-      rankLabels:['Fuse 2 Mk. II + $400 → 2.4x Titan Siege Mech']
-    },
-    {
-      id:'mech_missiles', tier:'mech', name:'SKY-ARCING WASP MISSILES', maxRank:1, costs:[7], req:{ titan_mech:1 },
-      desc:'Mech dorsal silo launches 2–3 sky-arcing guided Wasp missiles every 5.5s with smoke trails & target-lock rings.',
-      rankLabels:['2–3 sky-arcing Wasp missiles (5.5s CD)']
-    },
-    {
-      id:'mech_plating', tier:'mech', name:'REINFORCED TITAN PLATING', maxRank:1, costs:[8], req:{ titan_mech:1 },
-      desc:'Increases Mech Max HP by +50%, Max Armor by +60%, and adds out-of-combat armor regeneration.',
-      rankLabels:['+50% HP, +60% AR & OOC Armor Regen']
-    },
-    {
-      id:'mech_pods', tier:'mech', name:'SHOULDER MICRO-PODS', maxRank:1, costs:[8], req:{ titan_mech:1 },
-      desc:'Fires close-defense shoulder micro-rockets (6.0s CD, 3-rocket blast spread) whenever zombies push inside 120px.',
-      rankLabels:['3-rocket close defense (<120px, 6.0s CD)']
-    }
-  ];
-
-  // Every-3-Waves (every 5th after W30) Tactical Perk Draft Pool
-  DS.DRAFT_PERKS = [
-    { id:'ricochet',   name:'RICOCHET ROUNDS',     short:'RICO',    desc:'Bullets bounce off walls & enemies (+1/+2/+3 bounces).',             vals:{ common:1, rare:2, mythic:3 } },
-    { id:'chain',      name:'CHAIN LIGHTNING',     short:'CHAIN',   desc:'Hits arc lightning to nearby zombies (1/2/3 targets).',              vals:{ common:1, rare:2, mythic:3 } },
-    { id:'incendiary', name:'INCENDIARY AMMO',     short:'FIRE',    desc:'Rounds ignite zombies for heavy burn DOT.',                          vals:{ common:8, rare:15, mythic:26 } },
-    { id:'leech',      name:'VAMPIRE ARMOR LEECH', short:'LEECH',   desc:'Every kill restores Armor (+3/+6/+11 AR).',                          vals:{ common:3, rare:6, mythic:11 } },
-    { id:'cryo_nova',  name:'CRYO RELOAD NOVA',    short:'CRYO',    desc:'Reloading blasts a freezing shockwave around you.',                  vals:{ common:52, rare:72, mythic:96 } },
-    { id:'choke',      name:'SLUG CHOKE',          short:'CHOKE',   desc:'Tighter spread & bonus weapon damage (+15%/+28%/+45%).',             vals:{ common:15, rare:28, mythic:45 } },
-    { id:'cluster',    name:'CLUSTER MUNITIONS',   short:'CLUST',   desc:'Gadgets & explosions spawn extra micro-bomblets (2/3/5).',           vals:{ common:2, rare:3, mythic:5 } },
-    { id:'pierce',     name:'OVERCHARGED PIERCE',  short:'AP+',     desc:'Rounds pierce extra targets & deal AP bonus (+1/+2/+4 pierce).',     vals:{ common:1, rare:2, mythic:4 } }
-  ];
-
-  DS.rollDraftChoices = () => {
-    const pool = DS.DRAFT_PERKS.slice();
-    const out = [];
-    for (let i = 0; i < 3 && pool.length > 0; i++) {
-      const idx = Math.floor(Math.random() * pool.length);
-      const perk = pool.splice(idx, 1)[0];
-      const r = Math.random();
-      const rarity = r < 0.14 ? 'mythic' : r < 0.46 ? 'rare' : 'common';
-      out.push({ id:perk.id, name:perk.name, short:perk.short, desc:perk.desc, rarity, power:perk.vals[rarity] });
-    }
-    return out;
-  };
-
-  DS.xpForLevel = lv => 120 + Math.max(0, lv - 1) * 45;
-
-  DS.getAssaultSpent = (skills = {}) => {
-    let total = 0;
-    for (const node of DS.ASSAULT_SKILL_TREE) {
-      const rk = Math.max(0, Math.min(node.maxRank, Number(skills[node.id] || 0)));
-      for (let i = 0; i < rk; i++) total += node.costs[i];
-    }
-    return total;
-  };
-
-  DS.getAssaultSkillBonuses = (skills = {}) => {
-    const r = id => Math.max(0, Number(skills[id] || 0));
-    const mom = r('momentum'), sen = r('sentry');
-    const momPerKill = mom === 3 ? 0.05 : mom === 2 ? 0.04 : mom === 1 ? 0.03 : 0;
-    const momMaxStacks = mom === 3 ? 9 : mom === 2 ? 7 : mom === 1 ? 5 : 0;
-    const momReloadMult = mom >= 3 ? 0.85 : 1.0;
-    const siegeEng = r('siege_eng') >= 1;
-    const titanMech = r('titan_mech') >= 1;
-    return {
-      momRank: mom, momPerKill, momMaxStacks, momReloadMult,
-      sentryRank: sen,
-      turretMaxSlots: siegeEng ? 3 : 2,
-      turretHpDmgMult: sen >= 2 ? 1.40 : 1.0,
-      turretInheritElem: sen >= 3,
-      canFuse: siegeEng,
-      canMech: titanMech,
-      mechMissiles: r('mech_missiles') >= 1,
-      mechPlating: r('mech_plating') >= 1,
-      mechPods: r('mech_pods') >= 1
-    };
-  };
-
-  DS.computeLabBonuses = (lab = {}) => {
-    const lv = id => Math.max(0, Math.min(5, Number(lab[id] || 0)));
-    return {
-      hpBonus: lv('vitality') * 40,
-      armorBonus: lv('armor') * 30,
-      reloadMult: 1 / (1 + lv('reload') * 0.08),
-      speedMult: 1 + lv('speed') * 0.06,
-      startCoins: lv('warchest') * 150,
-      bountyMult: 1 + lv('bounty') * 0.12
-    };
-  };
-  DS.computePerkBonuses = DS.computeLabBonuses;
-
-  DS.OVERCLOCK_TIERS = [
-    null,
-    { tier: 1, cost: 150, dmgMult: 1.25, rofMult: 1.15, magMult: 1.20, tracer: '#ffd84d', label: '+25% DMG • +15% ROF • +20% MAG' },
-    { tier: 2, cost: 350, dmgMult: 1.55, rofMult: 1.30, magMult: 1.40, tracer: '#48e5ff', label: '+55% DMG • +30% ROF • +40% MAG' },
-    { tier: 3, cost: 750, dmgMult: 2.00, rofMult: 1.50, magMult: 1.60, tracer: '#ff4d38', label: '+100% DMG • +50% ROF • +60% MAG' }
-  ];
-
-  DS.WEAPONS = {
-    m4:          { key:'m4',          short:'M4A1',    name:'RIA 20MM CARBINE',     mode:'AUTO',  magSize:30,  fireRate:0.105, reloadTime:1.25, damage:24,  speed:375, spread:0.04,  pellets:1, knockback:22, color:'#ffe07d', kind:'bullet',  sfx:'Gun',          svg:'rifle',   trait:'Balanced Assault Primary' },
-    smg:         { key:'smg',         short:'KR-9',    name:'KR-9 VECTOR SMG',      mode:'AUTO',  magSize:36,  fireRate:0.072, reloadTime:0.95, damage:17,  speed:355, spread:0.055, pellets:1, knockback:14, color:'#ffe89a', kind:'bullet',  sfx:'Gun 2',        svg:'smg',     trait:'High ROF • Fast Reload' },
-    lmg:         { key:'lmg',         short:'M-240',   name:'M-240 VULCAN LMG',     mode:'AUTO',  magSize:80,  fireRate:0.082, reloadTime:1.85, damage:21,  speed:365, spread:0.075, pellets:1, knockback:26, color:'#ffd066', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     trait:'80-Round Suppression Belt' },
-    ebr:         { key:'ebr',         short:'MK-14',   name:'MK-14 EBR MARKSMAN',   mode:'SEMI',  magSize:18,  fireRate:0.20,  reloadTime:1.25, damage:54,  speed:480, spread:0.015, pellets:1, knockback:38, color:'#c9f1ff', kind:'bullet',  sfx:'Gun 4',        svg:'sniper',  trait:'High-Velocity Precision' },
-    pistol:      { key:'pistol',      short:'HVM-9',   name:'HVM-9 TACTICAL',       mode:'SEMI',  magSize:15,  fireRate:0.16,  reloadTime:0.85, damage:20,  speed:340, spread:0.025, pellets:1, knockback:16, color:'#ffdf91', kind:'bullet',  sfx:'Gun 2',        svg:'pistol',  trait:'Quick-Draw Sidearm' },
-
-    flamethrower:{ key:'flamethrower',short:'FLAME',   name:'XM-202 FLAMETHROWER',  mode:'AUTO',  magSize:60,  fireRate:0.052, reloadTime:1.10, damage:11,  speed:180, spread:0.20,  pellets:1, knockback:6,  color:'#ff7b29', kind:'flame',   sfx:'shoot_flame',  svg:'flame',   trait:'Ignites Crowds & Braziers' },
-    shotgun:     { key:'shotgun',     short:'12G',     name:'COMBAT SHOTGUN',       mode:'SEMI',  magSize:8,   fireRate:0.48,  reloadTime:1.25, damage:22,  speed:340, spread:0.24,  pellets:6, knockback:60, color:'#ff9f43', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'6-Pellet Heavy Knockback' },
-    railgun:     { key:'railgun',     short:'RAIL',    name:'ARC RAILGUN',          mode:'SEMI',  magSize:6,   fireRate:0.60,  reloadTime:1.30, damage:120, speed:900, spread:0.0,   pellets:1, knockback:48, color:'#5ce1ff', kind:'rail',    sfx:'Laser Blast 5',svg:'rail',    trait:'Instant Piercing Beam • AP' },
-    rpg:         { key:'rpg',         short:'RPG-7',   name:'RPG ROCKET LAUNCHER',  mode:'SEMI',  magSize:3,   fireRate:0.82,  reloadTime:1.55, damage:150, speed:255, spread:0.02,  pellets:1, knockback:78, color:'#ff5733', kind:'rocket',  sfx:'Explosion1',   svg:'rpg',     trait:'High-Explosive Warhead' },
-    minigun:     { key:'minigun',     short:'VULCAN',  name:'VULCAN MINIGUN',       mode:'AUTO',  magSize:150, fireRate:0.038, reloadTime:1.85, damage:16,  speed:390, spread:0.11,  pellets:1, knockback:16, color:'#ffe57f', kind:'bullet',  sfx:'Gun 3',        svg:'lmg',     trait:'1,500 RPM Lead Storm' },
-    plasma:      { key:'plasma',      short:'PLASMA',  name:'PLASMA REPEATER',      mode:'AUTO',  magSize:45,  fireRate:0.135, reloadTime:1.15, damage:30,  speed:320, spread:0.03,  pellets:1, knockback:24, color:'#42b6ff', kind:'plasma',  sfx:'Laser Blast 5',svg:'plasma',  trait:'Splash Energy Bolts' },
-    cryo:        { key:'cryo',        short:'CRYO',    name:'CRYO FREEZE GUN',      mode:'AUTO',  magSize:60,  fireRate:0.072, reloadTime:1.10, damage:13,  speed:215, spread:0.14,  pellets:1, knockback:8,  color:'#9ef5ff', kind:'cryo',    sfx:'shoot_cryo',   svg:'plasma',  trait:'Slows Mutants by 50%' },
-    grenade:     { key:'grenade',     short:'MGL-6',   name:'GRENADE LAUNCHER',     mode:'SEMI',  magSize:6,   fireRate:0.55,  reloadTime:1.45, damage:115, speed:220, spread:0.04,  pellets:1, knockback:65, color:'#a2ff6b', kind:'grenade', sfx:'Bang 2',       svg:'shotgun', trait:'Bouncing Blast Shells' },
-    barrett:     { key:'barrett',     short:'BARRETT', name:'BARRETT .50 SNIPER',   mode:'SEMI',  magSize:8,   fireRate:0.76,  reloadTime:1.55, damage:195, speed:590, spread:0.005, pellets:1, knockback:65, color:'#ffffff', kind:'sniper',  sfx:'sniper_50',    svg:'sniper',  trait:'6x Pierce • Shield Bypass' },
-    aa12:        { key:'aa12',        short:'AA-12',   name:'AA-12 AUTO-SHOTGUN',   mode:'AUTO',  magSize:16,  fireRate:0.22,  reloadTime:1.45, damage:19,  speed:350, spread:0.24,  pellets:6, knockback:48, color:'#ffaa44', kind:'bullet',  sfx:'Bang 2',       svg:'shotgun', trait:'Full-Auto 12-Gauge Drum' },
-    crossbow:    { key:'crossbow',    short:'XBOW',    name:'EXPLOSIVE CROSSBOW',   mode:'SEMI',  magSize:10,  fireRate:0.46,  reloadTime:1.25, damage:70,  speed:420, spread:0.015, pellets:1, knockback:32, color:'#ffbe55', kind:'xbolt',   sfx:'xbow',         svg:'sniper',  trait:'Pins Sticky Blast Bolts' },
-
-    thermal_cannon:   { key:'thermal_cannon',   short:'THERMAL', name:'THERMAL SHOCK CANNON',     mode:'AUTO', magSize:110, fireRate:0.052, reloadTime:1.05, damage:36,  speed:225, spread:0.16,  pellets:1, knockback:16, color:'#ff88ee', kind:'thermal',       sfx:'shoot_flame',   svg:'plasma', mythic:true, trait:'Freeze + Burn Shatter Nova' },
-    tesla_minigun:    { key:'tesla_minigun',    short:'TESLA',   name:'TESLA STORM MINIGUN',      mode:'AUTO', magSize:190, fireRate:0.042, reloadTime:1.45, damage:38,  speed:410, spread:0.08,  pellets:1, knockback:22, color:'#66f0ff', kind:'tesla',         sfx:'tesla',         svg:'lmg',    mythic:true, trait:'3-Target Chain Lightning' },
-    gauss_flak:       { key:'gauss_flak',       short:'GAUSS',   name:'ORBITAL GAUSS FLAK',       mode:'AUTO', magSize:16,  fireRate:0.28,  reloadTime:1.25, damage:74,  speed:460, spread:0.16,  pellets:5, knockback:55, color:'#7af7ff', kind:'gauss',         sfx:'gauss',         svg:'rail',   mythic:true, trait:'AP Ricochet • Shield Bypass' },
-    hellfire_barrage: { key:'hellfire_barrage', short:'HELLFIRE',name:'HELLFIRE CLUSTER BARRAGE', mode:'AUTO', magSize:10,  fireRate:0.36,  reloadTime:1.35, damage:145, speed:275, spread:0.05,  pellets:2, knockback:72, color:'#ff4b2b', kind:'cluster_rocket',sfx:'Explosion1',    svg:'rpg',    mythic:true, trait:'Twin Rockets + 3 Napalm Bombs' },
-    valkyrie_carbine: { key:'valkyrie_carbine', short:'VALKYRIE',name:'VALKYRIE SMART-CARBINE',   mode:'AUTO', magSize:75,  fireRate:0.066, reloadTime:0.90, damage:48,  speed:420, spread:0.025, pellets:1, knockback:24, color:'#ffd447', kind:'smart',         sfx:'Gun',           svg:'rifle',  mythic:true, trait:'Smart Ricochet • 1.4x Crit' },
-    cryo_impaler:     { key:'cryo_impaler',     short:'GLACIAL', name:'GLACIAL IMPALER',          mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:125, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#a8f8ff', kind:'cryo_bolt',     sfx:'xbow',          svg:'sniper', mythic:true, trait:'6x Pierce • Cryo Blast Bolts' },
-    hellfire_impaler: { key:'hellfire_impaler', short:'IMPALER', name:'HELLFIRE IMPALER',         mode:'SEMI', magSize:14,  fireRate:0.36,  reloadTime:1.10, damage:130, speed:460, spread:0.01,  pellets:1, knockback:36, color:'#ff7b33', kind:'flame_bolt',    sfx:'xbow',          svg:'sniper', mythic:true, trait:'6x Pierce • Napalm Blast Bolts' }
-  };
-
-  DS.CRATE_WEAPONS = ['flamethrower','shotgun','railgun','rpg','minigun','plasma','cryo','grenade','barrett','aa12','crossbow'];
-
-  DS.FUSION_RECIPES = [
-    { a:['flamethrower'],                 b:['cryo'],                     out:'thermal_cannon',   label:'Freezes & shatters crowds',      pairTxt:'Flamethrower + Cryo' },
-    { a:['lmg','minigun'],                b:['plasma'],                   out:'tesla_minigun',    label:'Chain-lightning rotary storm',   pairTxt:'LMG/Minigun + Plasma' },
-    { a:['shotgun','aa12'],               b:['railgun','barrett'],        out:'gauss_flak',       label:'Armor-piercing ricochet flak',   pairTxt:'Shotgun/AA-12 + Rail/Barrett' },
-    { a:['rpg'],                          b:['grenade'],                  out:'hellfire_barrage', label:'Napalm cluster micro-missiles',  pairTxt:'RPG + Grenade Launcher' },
-    { a:['m4','ebr','pistol'],            b:['smg'],                      out:'valkyrie_carbine', label:'Rapid ricochet crit carbine',    pairTxt:'M4/EBR/Pistol + SMG' },
-    { a:['crossbow'],                     b:['cryo'],                     out:'cryo_impaler',     label:'Freezing piercing shatter bolts',pairTxt:'Crossbow + Cryo' },
-    { a:['crossbow'],                     b:['flamethrower'],             out:'hellfire_impaler', label:'Napalm piercing explosive bolts',pairTxt:'Crossbow + Flamethrower' }
-  ];
-
-  DS.findFusionRecipe = (key1, key2) => {
-    for (const r of DS.FUSION_RECIPES) {
-      if ((r.a.includes(key1) && r.b.includes(key2)) || (r.b.includes(key1) && r.a.includes(key2))) return r;
-    }
-    return null;
-  };
-
-  DS.CLASSES = {
-    assault: {
-      id:'assault', name:'ASSAULT', role:'Siege Engineer Tree',
-      skillLabel:'TURRET', skillDesc:'Deploys permanent Auto-Sentry Turrets. Promotes to Siege Engineer & 2.4x Titan Mech!',
-      maxHp:125, maxArmor:80, speed:86, reloadMult:1.0, primaryKey:'m4', secondaryKey:'pistol', skillCooldown:11,
-      stats:{ health:76, speed:80, armor:68, reload:80 }
-    },
-    medic: {
-      id:'medic', name:'MEDIC', role:'Field Corpsman',
-      skillLabel:'MED-DROP', skillDesc:'Drops an 8.5s healing beacon (+HP/s & 2x reload speed).',
-      maxHp:115, maxArmor:70, speed:98, reloadMult:0.86, primaryKey:'smg', secondaryKey:'pistol', skillCooldown:13,
-      stats:{ health:70, speed:92, armor:58, reload:96 }
-    },
-    heavy: {
-      id:'heavy', name:'HEAVY GUNNER', role:'Armored Suppression',
-      skillLabel:'OVERDRIVE', skillDesc:'Shockwave pushback + 6s armor-piercing rounds.',
-      maxHp:170, maxArmor:130, speed:70, reloadMult:1.12, primaryKey:'lmg', secondaryKey:'shotgun', skillCooldown:14,
-      stats:{ health:98, speed:60, armor:98, reload:58 }
-    },
-    recon: {
-      id:'recon', name:'RECON', role:'Marksman & Overwatch',
-      skillLabel:'OVERWATCH', skillDesc:'6s critical precision, piercing rounds & +25% sprint.',
-      maxHp:105, maxArmor:65, speed:102, reloadMult:0.9, primaryKey:'ebr', secondaryKey:'smg', skillCooldown:13,
-      stats:{ health:64, speed:96, armor:54, reload:88 }
-    }
-  };
-
-  DS.MAPS = [
-    { id:'city',    name:'RUINED CITY 3F',             floors:3, desc:'2000×1500 • 4-Lane Loop, Blast Doors, EMPs, Skybridge & Helipad' },
-    { id:'bunker',  name:'BLACKOUT BUNKER',            floors:1, desc:'Pitch-Black Flashlight, Emergency Lamps, Braziers & Candles' },
-    { id:'outpost', name:'OVERGROWN PERIMETER OUTPOST',floors:2, desc:'Wild Grass, Wrecked APC/Truck, Floodlamps & 2F Watchtower' }
-  ];
-
-  DS.ZOMBIE_SCALE = {
-    walker:1.0, walker_kevlar:1.05, runner:1.0, runner_kevlar:1.05, spitter:1.0, tank:1.35,
-    phalanx:1.35, breacher:1.15, commander:1.35, leaper:1.05, spawner:1.50,
-    mini_juggernaut:1.75, mini_weaver:1.75,
-    boss_brute:2.40, boss_queen:2.45, boss_stalker:2.30, boss_overlord:2.70,
-    boss_goliath:2.80, boss_archon:2.80
-  };
-
-  DS.BOSS_INFO = {
-    boss_brute:      { type:'boss_brute',      name:'THE BRUTE',       hp:6000,  speed:42, dmg:34, rad:15, ar:24, isTrueBoss:true },
-    boss_queen:      { type:'boss_queen',      name:'SPITTER QUEEN',   hp:10500, speed:38, dmg:28, rad:15, ar:22, isTrueBoss:true },
-    boss_stalker:    { type:'boss_stalker',    name:'THE STALKER',     hp:16000, speed:60, dmg:36, rad:14, ar:22, isTrueBoss:true },
-    boss_overlord:   { type:'boss_overlord',   name:'THE OVERLORD',    hp:24000, speed:39, dmg:42, rad:17, ar:25, isTrueBoss:true },
-    boss_goliath:    { type:'boss_goliath',    name:'CYBER-GOLIATH',   hp:26000, speed:37, dmg:44, rad:18, ar:26, isTrueBoss:true },
-    boss_archon:     { type:'boss_archon',     name:'NECRO-ARCHON',    hp:32000, speed:45, dmg:48, rad:18, ar:26, isTrueBoss:true },
-    mini_juggernaut: { type:'mini_juggernaut', name:'IRON JUGGERNAUT', hp:3200,  speed:40, dmg:28, rad:12, ar:18, isTrueBoss:false },
-    mini_weaver:     { type:'mini_weaver',     name:'BLIGHT WEAVER',   hp:2800,  speed:38, dmg:22, rad:12, ar:17, isTrueBoss:false }
-  };
-
-  DS.getBossForWave = (wave, diffId = 'normal') => {
-    if (diffId === 'normal') {
-      if (wave === 5)  return { ...DS.BOSS_INFO.boss_brute, apex:false };
-      if (wave === 10) return { ...DS.BOSS_INFO.boss_queen, apex:false };
-      if (wave === 15) return { ...DS.BOSS_INFO.boss_stalker, apex:false };
-      if (wave === 20) return { ...DS.BOSS_INFO.boss_overlord, apex:false };
-      return null;
-    }
-    if (wave === 50 && diffId === 'hard') return { ...DS.BOSS_INFO.boss_goliath, apex:false };
-    if (wave === 100 && diffId === 'insane') return { ...DS.BOSS_INFO.boss_archon, apex:false };
-    if (wave % 10 === 0) {
-      if (wave === 50) return { ...DS.BOSS_INFO.boss_goliath, apex:true };
-      const cycle = ['boss_brute','boss_queen','boss_stalker','boss_overlord'];
-      const key = cycle[((wave / 10) - 1) % cycle.length];
-      return { ...DS.BOSS_INFO[key], apex: wave >= 30 };
-    }
-    if (wave % 5 === 0) {
-      const miniKey = (wave % 10 === 5 && ((wave - 5) / 10) % 2 === 1) ? 'mini_weaver' : 'mini_juggernaut';
-      return { ...DS.BOSS_INFO[miniKey], apex: wave >= 45 };
-    }
-    return null;
-  };
-
-  DS.getEffectiveWeapon = (slot, classId, reloadMultOverride = null) => {
-    const base = DS.WEAPONS[slot.key] || DS.WEAPONS.m4;
-    const tier = base.mythic ? 3 : (slot.tier || 0);
-    const oc = base.mythic ? null : DS.OVERCLOCK_TIERS[tier];
-    const cls = DS.CLASSES[classId];
-    const rm = reloadMultOverride !== null ? reloadMultOverride : (cls ? cls.reloadMult : 1);
-    return {
-      base,
-      tier,
-      magSize: Math.round(base.magSize * (oc ? oc.magMult : 1)),
-      damage: base.damage * (oc ? oc.dmgMult : 1),
-      fireRate: base.fireRate / (oc ? oc.rofMult : 1),
-      reloadTime: base.reloadTime * rm,
-      tracer: oc ? oc.tracer : base.color
-    };
-  };
-
-  DS.calcMatchCredits = (waveCleared, kills, bossesKilled, victory, diffId, bountyMult = 1.0) => {
-    const diffMult = diffId === 'insane' ? 1.5 : diffId === 'hard' ? 1.25 : 1.0;
-    const base = waveCleared * 25 + Math.floor((kills || 0) / 3) * 2 + (bossesKilled || 0) * 90;
-    const clearBonus = victory ? (diffId === 'insane' ? 900 : diffId === 'hard' ? 450 : 200) : 0;
-    return Math.max(10, Math.round((base * diffMult + clearBonus) * bountyMult));
-  };
-
-  const DEFAULT_META = () => ({
-    credits: 0,
-    assaultLevel: 1,
-    assaultXp: 0,
-    skills: { momentum:0, sentry:0, siege_eng:0, titan_mech:0, mech_missiles:0, mech_plating:0, mech_pods:0 },
-    lab: { vitality:0, armor:0, reload:0, speed:0, warchest:0, bounty:0 },
-    bestWaves: {
-      city:    { normal:0, hard:0, insane:0 },
-      bunker:  { normal:0, hard:0, insane:0 },
-      outpost: { normal:0, hard:0, insane:0 }
-    }
-  });
-
-  DS.storage = {
-    loadSettings() {
-      const def = { autoAim:false, autoFire:false, gfxMode:'high', musicVol:55, sfxVol:75, musicTheme:'auto' };
-      try { const raw = localStorage.getItem('ds25d_settings'); if (raw) return { ...def, ...JSON.parse(raw) }; } catch {}
-      return def;
-    },
-    saveSettings(s) { try { localStorage.setItem('ds25d_settings', JSON.stringify(s)); } catch {} },
-    getCallsign() { try { return ((localStorage.getItem('ds25d_callsign') || '').trim().toUpperCase().slice(0, 12)) || 'SOLDIER-1'; } catch { return 'SOLDIER-1'; } },
-    saveCallsign(v) { const c = (v || '').trim().toUpperCase().slice(0, 12) || 'SOLDIER-1'; try { localStorage.setItem('ds25d_callsign', c); } catch {} return c; },
-    getGadget() { try { const g = localStorage.getItem('ds25d_gadget'); return DS.GADGETS[g] ? g : 'cluster_frag'; } catch { return 'cluster_frag'; } },
-    saveGadget(g) { const id = DS.GADGETS[g] ? g : 'cluster_frag'; try { localStorage.setItem('ds25d_gadget', id); } catch {} return id; },
-    getMeta() {
-      const def = DEFAULT_META();
-      try {
-        const raw = localStorage.getItem('ds25d_meta');
-        if (raw) {
-          const p = JSON.parse(raw);
-          return {
-            credits: Math.max(0, Number(p.credits) || 0),
-            assaultLevel: Math.max(1, Math.min(DS.CONST.MAX_ASSAULT_LEVEL, Number(p.assaultLevel) || 1)),
-            assaultXp: Math.max(0, Number(p.assaultXp) || 0),
-            skills: { ...def.skills, ...(p.skills || {}) },
-            lab: { ...def.lab, ...(p.lab || {}) },
-            bestWaves: {
-              city:    { ...def.bestWaves.city,    ...((p.bestWaves && p.bestWaves.city) || {}) },
-              bunker:  { ...def.bestWaves.bunker,  ...((p.bestWaves && p.bestWaves.bunker) || {}) },
-              outpost: { ...def.bestWaves.outpost, ...((p.bestWaves && p.bestWaves.outpost) || {}) }
-            }
-          };
-        }
-      } catch {}
-      return def;
-    },
-    saveMeta(m) { try { localStorage.setItem('ds25d_meta', JSON.stringify(m)); } catch {} },
-    getBestWave(mapId = null, diffId = null) {
-      const m = this.getMeta();
-      if (mapId && diffId && m.bestWaves[mapId]) return Number(m.bestWaves[mapId][diffId] || 0);
-      let best = 0;
-      for (const mk of Object.keys(m.bestWaves)) for (const dk of Object.keys(m.bestWaves[mk])) best = Math.max(best, Number(m.bestWaves[mk][dk] || 0));
-      try { best = Math.max(best, Number(localStorage.getItem('ds25d_bestwave') || 0)); } catch {}
-      return best;
-    },
-    saveBestWave(w, mapId = null, diffId = null) {
-      const m = this.getMeta();
-      if (mapId && diffId && m.bestWaves[mapId]) {
-        if (w > (m.bestWaves[mapId][diffId] || 0)) {
-          m.bestWaves[mapId][diffId] = w;
-          this.saveMeta(m);
-        }
-      }
-      try { if (w > Number(localStorage.getItem('ds25d_bestwave') || 0)) localStorage.setItem('ds25d_bestwave', String(w)); } catch {}
-    },
-    getCredits() { return this.getMeta().credits; },
-    getLab() { return this.getMeta().lab; },
-    getPerks() { return this.getLab(); },
-    getSkills() { return this.getMeta().skills; },
-    addCredits(amount) {
-      const m = this.getMeta();
-      m.credits = Math.max(0, m.credits + Math.round(amount || 0));
-      this.saveMeta(m);
-      return m.credits;
-    },
-    addAssaultXp(amount) {
-      const m = this.getMeta();
-      let leveled = false;
-      if (m.assaultLevel < DS.CONST.MAX_ASSAULT_LEVEL) {
-        m.assaultXp += Math.max(0, Math.round(amount || 0));
-        while (m.assaultLevel < DS.CONST.MAX_ASSAULT_LEVEL && m.assaultXp >= DS.xpForLevel(m.assaultLevel)) {
-          m.assaultXp -= DS.xpForLevel(m.assaultLevel);
-          m.assaultLevel++;
-          leveled = true;
-        }
-        if (m.assaultLevel >= DS.CONST.MAX_ASSAULT_LEVEL) m.assaultXp = 0;
-        this.saveMeta(m);
-      }
-      return { level: m.assaultLevel, xp: m.assaultXp, leveled };
-    },
-    upgradeLab(labId) {
-      const def = DS.GLOBAL_LAB.find(u => u.id === labId);
-      if (!def) return { ok:false };
-      const m = this.getMeta();
-      const cur = m.lab[labId] || 0;
-      if (cur >= 5) return { ok:false };
-      const cost = DS.LAB_COSTS[cur];
-      if (m.credits < cost) return { ok:false };
-      m.credits -= cost;
-      m.lab[labId] = cur + 1;
-      this.saveMeta(m);
-      return { ok:true, credits:m.credits, level:cur + 1 };
-    },
-    upgradePerk(id) { return this.upgradeLab(id); },
-    upgradeSkill(skillId) {
-      const node = DS.ASSAULT_SKILL_TREE.find(n => n.id === skillId);
-      if (!node) return { ok:false };
-      const m = this.getMeta();
-      const cur = m.skills[skillId] || 0;
-      if (cur >= node.maxRank) return { ok:false };
-      if (node.req) {
-        for (const [rk, rv] of Object.entries(node.req)) {
-          if ((m.skills[rk] || 0) < rv) return { ok:false };
-        }
-      }
-      const spent = DS.getAssaultSpent(m.skills);
-      const avail = m.assaultLevel - spent;
-      const cost = node.costs[cur];
-      if (avail < cost) return { ok:false };
-      m.skills[skillId] = cur + 1;
-      this.saveMeta(m);
-      return { ok:true, rank:cur + 1, available:m.assaultLevel - (spent + cost) };
-    },
-    respecSkills() {
-      const m = this.getMeta();
-      m.skills = DEFAULT_META().skills;
-      this.saveMeta(m);
-      return m;
-    },
-    saveSession(data) { try { sessionStorage.setItem('ds25d_session', JSON.stringify(data)); } catch {} },
-    loadSession() { try { const raw = sessionStorage.getItem('ds25d_session'); return raw ? JSON.parse(raw) : null; } catch { return null; } },
-    clearSession() { try { sessionStorage.removeItem('ds25d_session'); } catch {} }
-  };
-  DS.settings = DS.storage.loadSettings();
-
-  DS.weaponSVG = (type, col = '#b2c5da') => {
-    const p = {
-      rifle:   '<rect x="4" y="8" width="28" height="4" rx="1"/><rect x="32" y="9" width="12" height="2"/><rect x="13" y="12" width="4" height="7"/><rect x="22" y="12" width="5" height="6" transform="rotate(10 22 12)"/><rect x="14" y="5" width="9" height="3"/>',
-      smg:     '<rect x="9" y="8" width="21" height="5" rx="1"/><rect x="30" y="9" width="8" height="2"/><rect x="19" y="13" width="4" height="7"/><rect x="11" y="13" width="3" height="5"/>',
-      lmg:     '<rect x="3" y="7" width="30" height="6" rx="1"/><rect x="33" y="9" width="12" height="2"/><rect x="18" y="13" width="8" height="7"/><rect x="9" y="13" width="4" height="6"/>',
-      shotgun: '<rect x="5" y="9" width="34" height="3.5"/><rect x="14" y="12" width="12" height="3"/><rect x="6" y="12" width="6" height="5" transform="rotate(18 6 12)"/>',
-      sniper:  '<rect x="2" y="9" width="31" height="3.5"/><rect x="33" y="9.5" width="14" height="2"/><rect x="14" y="5" width="13" height="2.5"/><rect x="17" y="12.5" width="4" height="6"/>',
-      pistol:  '<rect x="15" y="7" width="16" height="4"/><rect x="16" y="11" width="4" height="8" transform="rotate(-10 16 11)"/>',
-      plasma:  '<rect x="7" y="7" width="25" height="6" rx="2"/><circle cx="35" cy="10" r="3"/><rect x="14" y="13" width="5" height="6"/>',
-      flame:   '<rect x="6" y="8" width="27" height="5"/><rect x="33" y="9" width="10" height="3"/><rect x="13" y="13" width="11" height="6" rx="2"/>',
-      rail:    '<rect x="4" y="7" width="39" height="3"/><rect x="4" y="12" width="32" height="3"/><rect x="13" y="15" width="5" height="5"/>',
-      rpg:     '<rect x="4" y="8" width="34" height="5"/><polygon points="38,6 47,10.5 38,15"/><rect x="15" y="13" width="4" height="6"/>',
-      turret:  '<rect x="15" y="7" width="19" height="5"/><rect x="34" y="8" width="9" height="2.5"/><path d="M24 12 L17 21 M24 12 L31 21 M24 12 L24 21" stroke="currentColor" stroke-width="2"/>'
-    };
-    return `<svg viewBox="0 0 50 22" width="38" height="17" style="color:${col};fill:${col};">${p[type] || p.rifle}</svg>`;
-  };
-})();

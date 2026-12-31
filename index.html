@@ -65,13 +65,17 @@
     <div class="dev-head"><span>⚙ DEV TEST OVERLAY</span><button class="btn sm-btn" id="btn-dev-close">✕</button></div>
     <div class="dev-grid">
       <button class="btn sm-btn primary" id="btn-dev-skip">SKIP WAVE</button>
-      <button class="btn sm-btn" id="btn-dev-coins">+$5,000 COINS</button>
+      <button class="btn sm-btn" id="btn-dev-coins">+$2,000 TEST CASH</button>
       <button class="btn sm-btn cyan-btn" id="btn-dev-mech">SUMMON MECH</button>
       <button class="btn sm-btn" id="btn-dev-draft">PERK DRAFT</button>
       <button class="btn sm-btn" id="btn-dev-god">GOD MODE: OFF</button>
       <button class="btn sm-btn" id="btn-dev-cr">+50,000 CR</button>
       <button class="btn sm-btn cyan-btn dev-span-2" id="btn-dev-lv60">SET ASSAULT LV. 60</button>
     </div>
+    <section class="dev-arsenal">
+      <div class="dev-arsenal-head"><span>ARSENAL TEST GRID</span><button class="btn sm-btn" id="btn-dev-max-overclock">MAX OVERCLOCK: OFF</button></div>
+      <div id="dev-arsenal-grid" class="dev-arsenal-grid"></div>
+    </section>
   </aside>
   <section id="scr-menu" class="screen">
     <div class="menu-top">
@@ -199,15 +203,16 @@
               <div class="rpg-tree-row single" id="rpg-row-2"></div>
               <div class="rpg-tree-row single" id="rpg-row-3"></div>
               <div class="rpg-tree-row tri" id="rpg-row-4"></div>
+              <div class="rpg-tree-row single" id="rpg-row-5"></div>
             </div>
           </div>
         </div>
         <div id="armory-tab-weapons" class="hidden">
           <div class="filter-pills" id="wep-filter-pills">
             <button class="btn sm-btn active" data-wflt="all">ALL</button>
-            <button class="btn sm-btn" data-wflt="std">STANDARD</button>
-            <button class="btn sm-btn" data-wflt="crate">CRATE</button>
-            <button class="btn sm-btn" data-wflt="mythic">MYTHIC</button>
+            <button class="btn sm-btn" data-wflt="tier1">TIER 1</button>
+            <button class="btn sm-btn" data-wflt="tier2">TIER 2</button>
+            <button class="btn sm-btn" data-wflt="tier3">TIER 3</button>
           </div>
           <div class="arsenal-grid" id="arsenal-grid"></div>
         </div>
@@ -222,6 +227,14 @@
       </div>
     </div>
   </section>
+  <section id="scr-match-shop" class="screen hidden">
+    <div class="tac-panel modal-wide inmatch-shop-panel">
+      <div class="sub-header"><div class="sub-title">▣ FIELD ARMORY <span>IN-MATCH TERMINAL</span></div><span class="coins-badge lg-coin" id="match-shop-coins">$0</span></div>
+      <div class="mini-lbl cyan-txt shop-note">PURCHASE WEAPONS INTO SLOT 1 OR 2 • STARTER PISTOL STAYS IN SLOT 3</div>
+      <div id="match-shop-list" class="match-shop-list"></div>
+      <div class="modal-footer pinned-footer"><button class="btn" id="btn-shop-ammo">FULL RESERVE REFILL — $100</button><button class="btn primary" id="btn-shop-close">CLOSE [ESC]</button></div>
+    </div>
+  </section>
   <section id="scr-manual" class="screen hidden">
     <div class="tac-panel modal-wide">
       <div class="sub-header">
@@ -229,7 +242,7 @@
         <span class="mini-lbl cyan-txt">NO-TEXT QUICK REFERENCE</span>
       </div>
       <div class="modal-tabs four" id="manual-tabs-bar">
-        <button class="btn sm-btn active" data-mtab="evolutions">GUN EVOLUTIONS</button>
+        <button class="btn sm-btn active" data-mtab="evolutions">WEAPON TYPES</button>
         <button class="btn sm-btn" data-mtab="perks">PERK CARDS</button>
         <button class="btn sm-btn" data-mtab="bestiary">ZOMBIE &amp; BOSS</button>
         <button class="btn sm-btn" data-mtab="mechanics">MECHANICS</button>
@@ -285,7 +298,6 @@
       <div class="modal-scroll">
         <div class="oc-tiers" id="oc-tiers-grid"></div>
         <div class="oc-mag-preview" id="oc-mag-preview"></div>
-        <button class="btn mythic-btn hidden" id="btn-oc-fuse">✦ FUSE EVOLVED WEAPON</button>
       </div>
       <div class="modal-footer pinned-footer">
         <button class="btn" id="btn-oc-close">CLOSE [ESC]</button>
@@ -352,25 +364,36 @@
     <div class="hud-bottom">
       <div class="hud-prompts">
         <button class="prompt-btn ping-btn" id="btn-ping-hud">📍 PING [P]</button>
+        <button class="prompt-btn oc-btn hidden" id="btn-shop-hud">▣ ARMORY SHOP [E]</button>
         <button class="prompt-btn candle-btn hidden" id="btn-candle-hud">🕯️ CANDLE [C] (0)</button>
         <button class="prompt-btn door-btn hidden" id="btn-door-hud">🔒 SEAL DOOR ($75) [E]</button>
         <button class="prompt-btn oc-btn hidden" id="btn-overclock-hud">⚡ OVERCLOCK (E)</button>
       </div>
       <div class="weapon-widget">
-        <button class="wep-arrow-btn" id="btn-wep-prev" aria-label="Previous Gun">&lt;</button>
-        <button class="tac-panel weapon-card-btn" id="btn-wep-reload" aria-label="Reload Weapon">
-          <div class="reload-fill-bg" id="hud-reload-bar"></div>
-          <div class="wep-card-inner">
-            <div class="wep-slot-ind"><span id="hud-slot-1" class="active">1:M4A1</span><span id="hud-slot-2">2:HVM-9</span></div>
-            <div id="hud-wep-svg"></div>
-            <div class="wep-main-info">
-              <div class="wep-title-row"><span id="hud-wep-name">RIA 20MM CARBINE</span><span class="fire-mode" id="hud-fire-mode">AUTO</span></div>
-              <div class="wep-sub-hint" id="hud-reload-hint">TAP TO RELOAD [R]</div>
+        <div class="wep-bar-row">
+          <button class="wep-arrow-btn" id="btn-wep-prev" aria-label="Previous Gun">&lsaquo;</button>
+          <button class="tac-panel weapon-card-btn" id="btn-wep-reload" aria-label="Reload Weapon">
+            <div class="reload-fill-bg" id="hud-reload-bar"></div>
+            <div class="wep-card-inner">
+              <div id="hud-wep-svg"></div>
+              <div class="wep-main-info">
+                <div class="wep-title-row"><span id="hud-wep-name">M19-A TACTICAL</span></div>
+                <div class="wep-sub-row">
+                  <span class="dmg-badge physical" id="hud-dmg-type">PHYSICAL</span>
+                  <span class="fire-mode" id="hud-fire-mode">SEMI</span>
+                  <span class="wep-sub-hint" id="hud-reload-hint">[R]</span>
+                </div>
+              </div>
+              <div class="ammo-readout"><b id="hud-ammo">15</b><span id="hud-ammo-reserve">/∞</span></div>
             </div>
-            <div class="ammo-readout"><b id="hud-ammo">30</b><span>/ ∞</span></div>
-          </div>
-        </button>
-        <button class="wep-arrow-btn" id="btn-wep-next" aria-label="Next Gun">&gt;</button>
+          </button>
+          <button class="wep-arrow-btn" id="btn-wep-next" aria-label="Next Gun">&rsaquo;</button>
+        </div>
+        <div class="wep-slot-pips" role="group" aria-label="Weapon slots">
+          <button type="button" class="wep-slot-pip empty" id="hud-slot-1" data-slot="0" aria-label="Empty weapon slot 1"><i></i><b>[1]</b></button>
+          <button type="button" class="wep-slot-pip empty" id="hud-slot-2" data-slot="1" aria-label="Empty weapon slot 2"><i></i><b>[2]</b></button>
+          <button type="button" class="wep-slot-pip active occupied" id="hud-slot-3" data-slot="2" aria-label="Weapon slot 3"><i></i><b>[3]</b></button>
+        </div>
       </div>
     </div>
   </div>
@@ -379,7 +402,7 @@
     <div class="joy-zone hidden" id="joy-left"><div class="joy-base"><div class="joy-stick" id="stick-left"></div></div></div>
     <div class="joy-zone hidden" id="joy-right"><div class="joy-base"><div class="joy-stick" id="stick-right"></div></div></div>
     <div class="action-btns desktop-row" id="action-btns">
-      <button class="act-btn fuse-btn hidden" id="btn-fuse-hud"><span>FUSE</span><small id="fuse-btn-txt">[F]</small></button>
+      <button class="act-btn fuse-btn hidden" id="btn-fuse-hud"><span>ASSEMBLE</span><small id="fuse-btn-txt">[F]</small></button>
       <button class="act-btn dash-btn ready" id="btn-dash-hud"><div class="cd-overlay" id="dash-cd-overlay"></div><span>DASH</span><small id="dash-cd-txt">[SPC]</small></button>
       <button class="act-btn nade-btn ready" id="btn-nade-hud"><div class="cd-overlay" id="nade-cd-overlay"></div><span id="gadget-btn-name">FRAG</span><small id="gadget-cd-txt">[G]</small></button>
       <button class="act-btn shoot-btn hidden" id="btn-shoot-hud"><span>FIRE</span><small>HOLD</small></button>
@@ -395,5 +418,6 @@
   <script src="js/sprites_core.js"></script>
   <script src="js/sprites_bosses.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/fx.js"></script>
 </body>
 </html>
