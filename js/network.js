@@ -333,6 +333,8 @@ window.DS = window.DS || {};
           else if (msg.a === 'nade') DS.sim.throwGrenade(pl);
           else if (msg.a === 'ping') DS.sim.triggerPing(pl);
           else if (msg.a === 'candle') DS.sim.placeCandle(pl);
+          else if (msg.a === 'shop_buy' && msg.arg) DS.sim.buyArmoryWeapon(pl, msg.arg.key, Number(msg.arg.slot));
+          else if (msg.a === 'shop_ammo') DS.sim.refillArmoryAmmo(pl);
         }
       }
     } else if (msg.type === 'in' && cd.playerId) {
@@ -711,6 +713,7 @@ window.DS = window.DS || {};
         sendToHostReliable({ type:'rel_act', a:'swap', arg:slotIdx });
         return;
       }
+      if (type === 'shop_buy' || type === 'shop_ammo') { sendToHostReliable({ type:'rel_act', a:type, arg:slotIdx }); return; }
       if (type === 'overclock' || type === 'skill' || type === 'ping' || type === 'candle') {
         sendToHostReliable({ type:'rel_act', a:type });
         return;
@@ -731,6 +734,8 @@ window.DS = window.DS || {};
       else if (type === 'candle') DS.sim.placeCandle(p);
       else if (type === 'ping') DS.sim.triggerPing(p);
       else if (type === 'nade') DS.sim.throwGrenade(p);
+      else if (type === 'shop_buy' && slotIdx) DS.sim.buyArmoryWeapon(p, slotIdx.key, Number(slotIdx.slot));
+      else if (type === 'shop_ammo') DS.sim.refillArmoryAmmo(p);
     }
   }
 
@@ -768,7 +773,7 @@ window.DS = window.DS || {};
       })),
       tu:S.turrets.map(t => ({ i:t.id, o:t.ownerId, k:t.kind || 'normal', x:Math.round(t.x), y:Math.round(t.y), z:Math.round(t.z), f:t.floor, a:r2(t.angle), hp:Math.ceil(t.hp), mh:t.maxHp, ar:Math.ceil(t.armor || 0), ma:t.maxArmor || 0, vx:Math.round(t.vx || 0), vy:Math.round(t.vy || 0), hf:t.hitFlash > 0 ? 1 : 0 })),
       ms:S.medStations.map(m => ({ i:m.id, x:Math.round(m.x), y:Math.round(m.y), z:Math.round(m.z), f:m.floor, r:Math.round(m.radius) })),
-      z:S.zombies.map(z => ({ i:z.id, t:z.type, x:Math.round(z.x), y:Math.round(z.y), z:Math.round(z.z), f:z.floor, r:z.radius, a:r2(z.angle), ua:r2(z.upperAngle), hp:Math.ceil(z.hp), mh:z.maxHp, s:z.state, en:z.enraged ? 1 : 0, apx:z.apex ? 1 : 0, bf:z.buffed ? 1 : 0, sw:z.slowTimer > 0 ? 1 : 0, hf:z.hitFlash > 0 ? 1 : 0, lx:r2(z.lungeDirX), ly:r2(z.lungeDirY) })),
+      z:S.zombies.map(z => ({ i:z.id, t:z.type, x:Math.round(z.x), y:Math.round(z.y), z:Math.round(z.z), f:z.floor, r:Math.round(z.radius), a:r2(z.angle), ua:r2(z.upperAngle), hp:Math.ceil(z.hp), mh:z.maxHp, s:z.state, en:z.enraged ? 1 : 0, apx:z.apex ? 1 : 0, bf:z.buffed ? 1 : 0, sw:z.slowTimer > 0 ? 1 : 0, hf:z.hitFlash > 0 ? 1 : 0, lx:r2(z.lungeDirX), ly:r2(z.lungeDirY) })),
       b:S.bullets.map(b => ({ i:b.id, k:b.kind, tr:b.tier, x:Math.round(b.x), y:Math.round(b.y), z:Math.round(b.z), vx:Math.round(b.vx), vy:Math.round(b.vy), f:b.floor, c:b.color, pr:b.pierce, l:r2(b.life), ml:b.maxLife })),
       g:S.grenades.map(g => ({ i:g.id, x:Math.round(g.x), y:Math.round(g.y), z:Math.round(g.z), f:g.floor, fs:r2(g.fuse) })),
       ep:S.enemyProjectiles.map(e => ({ x:Math.round(e.x), y:Math.round(e.y), z:Math.round(e.z), f:e.floor, c:e.color || '' })),
@@ -795,11 +800,16 @@ window.DS = window.DS || {};
     if (relEvs.length) broadcastReliable({ type:'rel_ev', ev: relEvs });
 
     for (const cd of net.conns.values()) {
-      safeSendFast(cd.fastConn || cd.relConn, snap);
+      // each guest only receives the horde around its own survivor (bosses always)
+      const g = S.players.find(p => p.id === cd.playerId);
+      const near = g ? { ...snap, z: snap.z.filter(z => z.t.startsWith('boss_') || Math.hypot(z.x - g.x, z.y - g.y) <= 480) } : snap;
+      safeSendFast(cd.fastConn || cd.relConn, near);
     }
   }
 
   function applySnapshot(s) {
+    const t0 = performance.now();
+    queueMicrotask(() => { DS.fx.netMs = (DS.fx.netMs || 0) + performance.now() - t0; });
     const S = DS.state;
     S.mapId = s.m;
     if (s.d) S.difficulty = s.d;

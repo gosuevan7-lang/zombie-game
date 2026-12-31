@@ -6,6 +6,22 @@ const CITY_HOTEL_BLDG  = { x:90,  y:70,  w:330, h:220 }; // NW 2F Ruined Metro H
 const CITY_ARMORY_BLDG = { x:800, y:570, w:330, h:220 }; // SE 2F Police Armory
 const CITY_NE_PLAZA    = { x:790, y:60,  w:360, h:230 }; // NE Open Transit Plaza
 const CITY_SW_SQUARE   = { x:70,  y:570, w:360, h:230 }; // SW Open Ruined City Square
+// Visual-only story dressing. These records never enter wall, navigation, or collision data.
+const CITY_STORY_PROPS = [
+  {kind:'checkpoint_arc',x:1028,y:224,floor:0,w:52,h:30},
+  {kind:'warning_sign',x:1068,y:197,floor:0,w:14,h:9},
+  {kind:'ammo_crate',x:1092,y:226,floor:0,w:18,h:14},
+  {kind:'suitcase',x:482,y:245,floor:0,w:14,h:9,rot:-0.25},
+  {kind:'burned_hulk',x:526,y:212,floor:0,w:38,h:17,rot:0.08},
+  {kind:'burning_barrel',x:576,y:252,floor:0,w:10,h:8},
+  {kind:'traffic_cone',x:706,y:241,floor:0,w:7,h:6,rot:0.2},
+  {kind:'suitcase',x:724,y:270,floor:0,w:12,h:8,rot:0.35},
+  {kind:'streetlamp',x:458,y:304,floor:0,w:8,h:8},
+  {kind:'streetlamp',x:760,y:536,floor:0,w:8,h:8},
+  {kind:'medical_crate',x:828,y:740,floor:0,w:16,h:12},
+  {kind:'stretcher',x:862,y:742,floor:0,w:24,h:10,rot:0.08},
+  {kind:'medical_crate',x:888,y:756,floor:0,w:14,h:11}
+];
 // Safe legacy aliases
 const CITY_MAIN_BLDG = CITY_HOTEL_BLDG, CITY_OUTPOST_BLDG = CITY_ARMORY_BLDG;
 const CITY_SKYBRIDGE = { x:0, y:0, w:0, h:0 }, CITY_ATRIUM_HOLE = { x:220, y:190, w:170, h:90 };
@@ -13,8 +29,8 @@ const WATCHTOWER = { x:320, y:190, w:160, h:120 };
 
 // "This War of Mine"-style Diagonal Staircases (1F <-> 2F)
 const CITY_STAIRS = [
-  { id:'hotel_stair',  label:'HOTEL STAIR',  style:'wood', diagonal:true, floorLow:0, floorHigh:1, x:125, y:120, w:165, h:88, x0:135, y0:196, x1:280, y1:132, entryLowX:135, entryLowY:196, entryHighX:280, entryHighY:132 },
-  { id:'armory_stair', label:'ARMORY STAIR', style:'iron', diagonal:true, floorLow:0, floorHigh:1, x:930, y:630, w:165, h:88, x0:1085, y0:706, x1:940, y1:642, entryLowX:1085, entryLowY:706, entryHighX:940, entryHighY:642 }
+  { id:'hotel_stair',  label:'HOTEL STAIR',  style:'wood', diagonal:true, x:114, y:94, w:120, h:62, x0:120, y0:142, x1:222, y1:102, floorLow:0, floorHigh:1, entryLowX:120, entryLowY:142, entryHighX:222, entryHighY:102 },
+  { id:'armory_stair', label:'ARMORY STAIR', style:'iron', diagonal:true, x:1004, y:710, w:108, h:58, x0:1010, y0:760, x1:1102, y1:720, floorLow:0, floorHigh:1, entryLowX:1010, entryLowY:760, entryHighX:1102, entryHighY:720 }
 ];
 const TOWER_STAIRS = [
   { id:'stairW', label:'TOWER STAIR', style:'wood', diagonal:false, floorLow:0, floorHigh:1, x:380, y:232, w:40, h:70, x0:400, y0:302, x1:400, y1:232, entryLowX:400, entryLowY:302, entryHighX:400, entryHighY:232 }
@@ -43,6 +59,11 @@ function getOverclockPos(mapId = currentMapId) {
   if (mapId === 'bunker') return { x:400, y:270, floor:0 };
   if (mapId === 'outpost') return { x:400, y:212, floor:0 };
   return { x:885, y:705, floor:0 }; // Inside SE Police Armory 1F
+}
+function getArmoryTerminal(mapId = currentMapId) {
+  if (mapId === 'bunker') return { x:545, y:270, floor:0 };
+  if (mapId === 'outpost') return { x:400, y:340, floor:0 };
+  return { x:610, y:430, floor:0 };
 }
 function getSpawnBase(mapId = currentMapId) {
   if (mapId === 'bunker') return { x:400, y:302 };
@@ -140,9 +161,13 @@ function getMapLamps(mapId = currentMapId) {
     {x:885,y:705,floor:0,color:'rgba(56,210,255,0.22)',rad:64,phase:1.0,speed:4.2},
     {x:985,y:635,floor:1,color:'rgba(255,212,71,0.20)',rad:56,phase:2.4,speed:5.0},
     {x:815,y:265,floor:0,color:'rgba(56,210,255,0.20)',rad:48,phase:3.3,speed:7.0},
-    {x:410,y:765,floor:0,color:'rgba(56,210,255,0.20)',rad:48,phase:0.7,speed:7.2}
+    {x:410,y:765,floor:0,color:'rgba(56,210,255,0.20)',rad:48,phase:0.7,speed:7.2},
+    {x:1036,y:205,floor:0,color:'rgba(255,176,77,0.24)',rad:52,phase:1.2,speed:5.8},
+    {x:540,y:224,floor:0,color:'rgba(255,169,75,0.20)',rad:42,phase:2.6,speed:6.7},
+    {x:846,y:728,floor:0,color:'rgba(255,169,75,0.18)',rad:36,phase:4.3,speed:5.2}
   ];
 }
+function getCityStoryProps(mapId = currentMapId) { return mapId === 'city' ? CITY_STORY_PROPS : []; }
 
 function getStairT(st, x, y) {
   if (st.diagonal) {
@@ -189,6 +214,7 @@ function getStairEntranceWaypoint(zx, zy, zFloor, tFloor) {
 
 function bakeGroundLayers(mapId) {
   const bw = worldW, bh = Math.ceil(worldH * C.Y_SQUASH), maxF = getFloorCount(mapId);
+  const pixelOval = (g,x,y,rx,ry,color) => { g.fillStyle=color; for(let dy=-ry;dy<=ry;dy++){const span=Math.round(rx*Math.sqrt(Math.max(0,1-(dy*dy)/(ry*ry||1))));if(span>0)g.fillRect(Math.round(x)-span,Math.round(y)+dy,span*2,1);} };
   for (let f = 0; f < 3; f++) {
     if (f >= maxF) { groundCaches[f] = null; continue; }
     const cv = document.createElement('canvas'); cv.width = bw; cv.height = bh;
@@ -204,11 +230,16 @@ function bakeGroundLayers(mapId) {
         for (let x = 80; x < 740; x += 36) g.fillRect(x, ys(40), 1, ys(460));
         for (let y = 76; y < 488; y += 36) g.fillRect(40, ys(y), 720, 1);
         g.fillStyle = 'rgba(56,210,255,0.24)'; g.fillRect(156, ys(269), 488, 2); g.fillRect(399, ys(92), 2, ys(356));
+        // Cached worn concrete flecks, seams, and soft wall footing shadows.
+        for (let i = 0; i < 420; i++) { const x=(i*173+31)%bw,y=(i*97+19)%bh; g.fillStyle=i%3?'#303641':'#181c23'; g.fillRect(x,y,1+(i%3),1); }
+        g.fillStyle='rgba(0,0,0,0.28)'; g.fillRect(52,ys(62),696,3); g.fillRect(52,ys(482),696,3); g.fillRect(62,ys(52),3,436); g.fillRect(738,ys(52),3,436);
       } else if (mapId === 'outpost') {
         g.fillStyle = '#2b3d24'; g.fillRect(0, 0, bw, bh);
         for (let i = 0; i < 720; i++) { g.fillStyle = i%3===0?'#354b2c':i%3===1?'#22321c':'#3f5732'; g.fillRect((i*197+13)%bw,(i*113+29)%bh,i%4===0?6:3,2); }
         g.fillStyle = '#574b38'; g.fillRect(50, ys(250), 700, ys(40)); g.fillRect(380, ys(44), 40, ys(452));
         g.fillStyle = '#393f4a'; g.fillRect(WATCHTOWER.x, ys(WATCHTOWER.y), WATCHTOWER.w, ys(WATCHTOWER.h));
+        // Fine dirt and worn concrete grit, kept deterministic for the cached layer.
+        for (let i = 0; i < 900; i++) { const x=(i*197+17)%bw,y=(i*113+23)%bh; g.fillStyle=i%4===0?'#596148':i%3===0?'#1d2b1b':'#304027'; g.fillRect(x,y,1+(i%3),1); }
       } else {
         // ===== COMPACT SAS 4-SCALE RUINED CITY (1220 x 860px) =====
         // Base dark concrete/curb ground for quadrants
@@ -238,23 +269,27 @@ function bakeGroundLayers(mapId) {
         g.fillRect(0, ys(530), 470, 2); g.fillRect(750, ys(530), 470, 2);
 
         // Dashed white lane dividers
-        g.fillStyle = '#cfd8e4';
-        for (let y = 16; y < 270; y += 34) g.fillRect(608, ys(y), 4, ys(18));
-        for (let y = 595; y < 845; y += 34) g.fillRect(608, ys(y), 4, ys(18));
-        for (let x = 16; x < 410; x += 38) g.fillRect(x, ys(428), 22, 3);
-        for (let x = 815; x < 1200; x += 38) g.fillRect(x, ys(428), 22, 3);
+        // Double-yellow dashed center lines, with dark pixel edging for contrast.
+        g.fillStyle='#0f131a';for(let y=8;y<270;y+=30){g.fillRect(600,ys(y),3,ys(17));g.fillRect(615,ys(y),3,ys(17));}for(let y=590;y<852;y+=30){g.fillRect(600,ys(y),3,ys(17));g.fillRect(615,ys(y),3,ys(17));}
+        g.fillStyle='#f0c52e';for(let y=8;y<270;y+=30){g.fillRect(601,ys(y),1,ys(16));g.fillRect(616,ys(y),1,ys(16));}for(let y=590;y<852;y+=30){g.fillRect(601,ys(y),1,ys(16));g.fillRect(616,ys(y),1,ys(16));}
+        for(let x=16;x<410;x+=38){g.fillRect(x,ys(425),22,1);g.fillRect(x,ys(431),22,1);}for(let x=815;x<1200;x+=38){g.fillRect(x,ys(425),22,1);g.fillRect(x,ys(431),22,1);}
 
         // Zebra Crosswalks on all 4 intersection approaches
-        g.fillStyle = '#b9c4d4';
-        for (let x = 490; x <= 715; x += 26) { g.fillRect(x, ys(292), 14, ys(30)); g.fillRect(x, ys(538), 14, ys(30)); }
-        for (let y = 346; y <= 506; y += 22) { g.fillRect(426, ys(y), 34, ys(12)); g.fillRect(760, ys(y), 34, ys(12)); }
+        g.fillStyle='#12161d';for(let x=486;x<=715;x+=25){g.fillRect(x,ys(291),15,ys(32));g.fillRect(x,ys(537),15,ys(32));}for(let y=344;y<=506;y+=21){g.fillRect(425,ys(y),36,ys(13));g.fillRect(759,ys(y),36,ys(13));}
+        g.fillStyle='#e2e5e8';for(let x=488;x<=715;x+=25){g.fillRect(x,ys(292),13,ys(30));g.fillRect(x,ys(538),13,ys(30));}for(let y=346;y<=506;y+=21){g.fillRect(426,ys(y),34,ys(11));g.fillRect(760,ys(y),34,ys(11));}
+        // Uneven wear breaks the clean paint without hiding the crosswalk rhythm.
+        g.fillStyle='#747a80';for(const [x,y,w] of [[512,297,5],[587,297,3],[664,297,7],[536,543,4],[637,543,6],[451,368,4],[451,455,6],[785,389,5],[785,477,3]])g.fillRect(x,ys(y),w,1);
 
         // NW Ruined Metro Hotel 1F Interior (warm hardwood floor + crimson lobby carpet)
         g.fillStyle = '#4e3528'; g.fillRect(CITY_HOTEL_BLDG.x, ys(CITY_HOTEL_BLDG.y), CITY_HOTEL_BLDG.w, ys(CITY_HOTEL_BLDG.h));
         g.fillStyle = '#3f291e';
         for (let y = CITY_HOTEL_BLDG.y; y < CITY_HOTEL_BLDG.y + CITY_HOTEL_BLDG.h; y += 12) g.fillRect(CITY_HOTEL_BLDG.x, ys(y), CITY_HOTEL_BLDG.w, 1);
         g.fillStyle = '#78262e'; g.fillRect(218, ys(140), 120, ys(90));
-        g.strokeStyle = '#c48f3e'; g.lineWidth = 2; g.strokeRect(222, ys(144), 112, ys(82));
+        g.strokeStyle = '#e1b957'; g.lineWidth = 2; g.strokeRect(222, ys(144), 112, ys(82));g.strokeStyle='#42201f';g.lineWidth=1;g.strokeRect(228,ys(150),100,ys(70));
+        // Pixel-stepped gold diamond medallion in the crimson lobby rug.
+        g.fillStyle='#e1b957';for(let d=0;d<=18;d++){const span=Math.floor(d*1.55);g.fillRect(278-span,ys(184+d),span*2+1,1);g.fillRect(278-span,ys(184-d),span*2+1,1);}g.fillStyle='#ae7a35';for(let d=0;d<=10;d++){const span=d*2;g.fillRect(278-span,ys(184+d),span*2+1,1);g.fillRect(278-span,ys(184-d),span*2+1,1);}g.fillStyle='#f0d080';g.fillRect(276,ys(182),5,5);
+        // Small glass and plaster chips glint across the damaged timber floor.
+        for(const [sx,sy] of [[155,112],[183,245],[355,125],[378,247],[238,254],[348,102],[202,110],[369,213]]){const py=ys(sy);g.fillStyle='#0f131a';g.fillRect(sx,py,5,3);g.fillStyle='#dce5e8';g.fillRect(sx+1,py,3,1);g.fillStyle='#8fa8b7';g.fillRect(sx+2,py+1,2,1);}
 
         // SE Police Armory 1F Interior (cool slate precinct tile + blue police emblem mat + cyan overclock glow)
         g.fillStyle = '#2d3542'; g.fillRect(CITY_ARMORY_BLDG.x, ys(CITY_ARMORY_BLDG.y), CITY_ARMORY_BLDG.w, ys(CITY_ARMORY_BLDG.h));
@@ -265,6 +300,11 @@ function bakeGroundLayers(mapId) {
         g.strokeStyle = '#e2aa3e'; g.lineWidth = 2; g.strokeRect(944, ys(709), 102, ys(48));
         g.fillStyle = '#e2aa3e'; g.fillRect(991, ys(725), 8, ys(14)); g.fillRect(986, ys(730), 18, ys(6));
         g.fillStyle = 'rgba(56,210,255,0.22)'; g.fillRect(850, ys(672), 70, ys(64));
+        // Yellow-and-black pixel hazard frame around the Overclock floor zone.
+        g.fillStyle='#0f131a';g.fillRect(846,ys(668),78,3);g.fillRect(846,ys(737),78,3);g.fillRect(846,ys(668),3,ys(72));g.fillRect(921,ys(668),3,ys(72));
+        for(let x=848;x<922;x+=12){g.fillStyle='#f0bd42';g.fillRect(x,ys(669),6,2);g.fillRect(x,ys(738),6,2);}for(let y=674;y<737;y+=12){g.fillStyle='#f0bd42';g.fillRect(847,ys(y),2,6);g.fillRect(922,ys(y),2,6);}
+        // Five steel lockers and console floor inlays are baked; raised furniture renders above them.
+        g.fillStyle='#111820';for(let i=0;i<5;i++){const lx=1010+i*21;g.fillRect(lx,ys(587),18,ys(3));g.fillStyle='#323d49';g.fillRect(lx+1,ys(588),16,ys(2));g.fillStyle='#111820';}
 
         // NE Open Transit Plaza & SW Open City Square subtle grit & debris
         g.fillStyle = '#474c54'; g.fillRect(CITY_NE_PLAZA.x, ys(CITY_NE_PLAZA.y), CITY_NE_PLAZA.w, ys(CITY_NE_PLAZA.h));
@@ -275,6 +315,43 @@ function bakeGroundLayers(mapId) {
           g.fillStyle = i % 3 === 0 ? '#696256' : '#14171c';
           g.fillRect(dx, dy, 3 + (i % 5), 2);
         }
+        // Asphalt wear, tar fractures and concrete expansion joints.
+        for (let i = 0; i < 2100; i++) {
+          const x=(i*197+43)%bw, wy=(i*113+71)%worldH, y=ys(wy);
+          const road=(x>=470&&x<750)||(wy>=330&&wy<530);
+          if (road) { g.fillStyle=i%5===0?'#343943':i%3===0?'#20242b':'#252a32'; g.fillRect(x,y,1+(i%3===0),1); }
+        }
+        // Fine, branching dark tar cracks are broken into snapped pixel runs.
+        g.fillStyle='#11151b';
+        for (const crack of [[492,354,37,15],[540,485,53,-17],[676,347,-28,21],[714,505,-44,-16],[502,411,26,-13],[735,458,-21,19],[584,328,11,27],[643,530,-12,-24]]) {
+          let [x,y,dx,dy]=crack; for(let n=0;n<8;n++){const px=Math.round(x+n*dx/7),py=ys(Math.round(y+n*dy/7));g.fillRect(px,py,2,1);if(n===3)g.fillRect(px+1,py+1,1,2);}
+        }
+        // Parallel broken tire skids through the central four-way crossing.
+        g.fillStyle='rgba(10,13,18,0.50)';
+        for(let k=0;k<4;k++){for(let n=0;n<13;n++){const x=487+n*17,y=ys(369+k*8);g.fillRect(x,y+(n%3),10+(n%4),1);}}
+        for(let k=0;k<3;k++)for(let n=0;n<13;n++){const x=538+k*8,y=ys(341+n*14);g.fillRect(x+(n%2),y,1,8+(n%3));}
+        // Iron manholes with segmented rims and storm grates.
+        for(const [mx,my] of [[530,380],[700,500],[520,500],[700,360]]){const x=mx,y=ys(my);g.fillStyle='#11151b';g.fillRect(x-8,y-5,17,11);g.fillStyle='#68717b';g.fillRect(x-7,y-4,15,9);g.fillStyle='#303741';g.fillRect(x-5,y-3,11,7);g.fillStyle='#818b96';g.fillRect(x-4,y-2,1,5);g.fillRect(x-1,y-2,1,5);g.fillRect(x+2,y-2,1,5);}
+        // Glossy, irregular oil patches with hard one-pixel specular glints.
+        for(const [ox,oy,rx,ry] of [[580,468,14,5],[690,391,10,4],[500,509,8,3],[749,438,12,4],[640,339,7,3]]){pixelOval(g,ox,ys(oy),rx,ry,'#0e1219');pixelOval(g,ox-1,ys(oy)-1,Math.max(2,rx-3),Math.max(1,ry-1),'#171c25');g.fillStyle='#8291a0';g.fillRect(ox-rx+3,ys(oy)-1,Math.max(2,Math.floor(rx*0.45)),1);g.fillStyle='#5b6880';g.fillRect(ox+2,ys(oy)+1,3,1);}
+        // Rain pools collect in the street gutters and plaza low spots.
+        for(const [ox,oy,rx,ry] of [[554,347,11,4],[717,518,15,5],[475,501,9,4],[739,318,12,4],[1030,271,17,6],[178,551,13,5],[390,580,10,4],[774,548,11,4]]){
+          const py=ys(oy);pixelOval(g,ox,py,rx,ry,'#111820');pixelOval(g,ox-1,py-1,Math.max(2,rx-3),Math.max(1,ry-1),'#202a35');
+          g.fillStyle='#8394a2';g.fillRect(ox-rx+3,py-1,Math.max(2,Math.floor(rx*0.35)),1);g.fillStyle='#566a7c';g.fillRect(ox+Math.floor(rx*0.35),py+1,Math.max(1,Math.floor(rx*0.28)),1);
+        }
+        g.fillStyle='#11151b'; for(const [gx,gy] of [[478,350],[724,350],[478,509],[724,509]]){const y=ys(gy);g.fillRect(gx,y,16,7);g.fillStyle='#77818d';for(let q=0;q<4;q++)g.fillRect(gx+2+q*4,y+1,1,5);g.fillStyle='#11151b';}
+        // Sidewalk slabs with inset joints and chipped corners.
+        g.fillStyle='#626973'; for(let x=18;x<460;x+=56){g.fillRect(x,ys(18),1,ys(286));g.fillRect(x,ys(556),1,ys(286));}
+        for(let y=18;y<310;y+=52){g.fillRect(18,ys(y),440,1);g.fillRect(762,ys(y),440,1);}
+        g.fillStyle='#3a4049';for(let x=24;x<450;x+=56){g.fillRect(x,ys(19),1,ys(286));g.fillRect(x,ys(557),1,ys(286));}
+        // Soft pixel-step ambient shadows sit under the fixed building footprints.
+        g.fillStyle='rgba(5,7,10,0.28)';
+        for(const b of [CITY_HOTEL_BLDG,CITY_ARMORY_BLDG]){g.fillRect(b.x-5,ys(b.y+b.h),b.w+10,4);g.fillRect(b.x+b.w,ys(b.y+4),5,ys(b.h));g.fillRect(b.x-4,ys(b.y-3),b.w+8,3);}
+        // Rubble clusters along the building edges, not over walkable interiors.
+        for(const [rx,ry] of [[78,303],[108,298],[390,302],[82,544],[397,548],[788,302],[1110,302],[786,544],[1112,548],[444,286],[760,578],[455,320],[762,525],[452,540],[768,315]]){const y=ys(ry);g.fillStyle='#10141a';g.fillRect(rx,y,13,6);g.fillStyle='#5c261b';g.fillRect(rx+1,y-1,4,3);g.fillStyle='#8a3e2c';g.fillRect(rx+5,y,4,3);g.fillStyle='#b3543d';g.fillRect(rx+2,y+2,3,2);g.fillStyle='#7b8490';g.fillRect(rx+9,y-1,3,3);g.fillStyle='#a29378';g.fillRect(rx+8,y+2,4,2);}
+        // Armory tactical checkers and yellow overclock caution ticks.
+        g.fillStyle='#394657';for(let x=806;x<1124;x+=16)for(let y=576;y<786;y+=16)if(((x-806)/16+(y-576)/16)%2===0)g.fillRect(x,ys(y),16,ys(16));
+        g.fillStyle='#f0bd42';for(let x=804;x<1125;x+=12){g.fillRect(x,ys(574),6,2);g.fillRect(x,ys(785),6,2);}for(let y=580;y<782;y+=12){g.fillRect(802,ys(y),2,6);g.fillRect(1125,ys(y),2,6);}
       }
     } else if (mapId === 'outpost' && f === 1) {
       g.fillStyle = '#4c463c'; g.fillRect(WATCHTOWER.x, ys(WATCHTOWER.y), WATCHTOWER.w, ys(WATCHTOWER.h));
@@ -286,7 +363,7 @@ function bakeGroundLayers(mapId) {
       for (let y = CITY_HOTEL_BLDG.y; y < CITY_HOTEL_BLDG.y + CITY_HOTEL_BLDG.h; y += 10) g.fillRect(CITY_HOTEL_BLDG.x, ys(y), CITY_HOTEL_BLDG.w, 1);
       g.fillStyle = '#7e2a32'; g.fillRect(218, ys(94), 108, ys(46));
       g.clearRect(235, ys(188), 171, ys(90)); // Cutaway opening to 1F!
-      g.clearRect(128, ys(125), 110, ys(72)); // Diagonal stair well opening
+      g.clearRect(106, ys(130), 58, ys(26)); // Stairwell opening on the hotel west wall side
 
       // 2F SE Police Armory Balcony (iron slate floor overlooking SW 1F Overclock)
       g.fillStyle = '#4a5568'; g.fillRect(CITY_ARMORY_BLDG.x, ys(CITY_ARMORY_BLDG.y), CITY_ARMORY_BLDG.w, ys(CITY_ARMORY_BLDG.h));
@@ -294,7 +371,24 @@ function bakeGroundLayers(mapId) {
       for (let x = CITY_ARMORY_BLDG.x; x < CITY_ARMORY_BLDG.x + CITY_ARMORY_BLDG.w; x += 20) g.fillRect(x, ys(CITY_ARMORY_BLDG.y), 1, ys(CITY_ARMORY_BLDG.h));
       g.fillStyle = '#7e2a32'; g.fillRect(940, ys(600), 90, ys(44));
       g.clearRect(814, ys(672), 161, ys(104)); // Cutaway opening overlooking 1F Overclock!
-      g.clearRect(980, ys(638), 110, ys(72)); // Diagonal stair well opening
+      g.clearRect(1000, ys(706), 88, ys(68)); // Lower stair approach opening; high landing stays on solid balcony
+      // Floor-specific finish detail: hotel plank grain and armory slate tiles.
+      g.fillStyle='#745038';for(let y=78;y<286;y+=18)for(let x=95;x<413;x+=36){const cut=(x<406&&x+36>235&&y>188&&y<278)||(x<164&&x+36>106&&y>130&&y<156);if(!cut){g.fillRect(x,ys(y),34,1);g.fillRect(x+12+(y%3)*2,ys(y+1),1,ys(16));}}
+      g.fillStyle='#9a7048';for(let x=102;x<410;x+=38){const y=82+(x%5)*11;if(!((x<406&&x+15>235&&y>188&&y<278)||(x<164&&x+15>106&&y>130&&y<156)))g.fillRect(x,ys(y),15,1);}
+      g.fillStyle='#526071';for(let x=808;x<1123;x+=24)for(let y=575;y<787;y+=24){const cx=x+12,cy=y+12,cut=(cx>814&&cx<975&&cy>672&&cy<776)||(cx>1000&&cx<1088&&cy>706&&cy<774);if(!cut){g.fillRect(x,ys(y),24,1);g.fillRect(x,ys(y),1,ys(24));}}
+      g.fillStyle='#e0ad3b';for(let x=812;x<1120;x+=16){g.fillRect(x,ys(572),7,2);g.fillRect(x,ys(787),7,2);}
+      // Roof vents and pipe runs are baked into 2F floor art; they add scale without blocking paths.
+      for(const [vx,vy,vw,vh] of [[338,94,22,12],[360,156,24,13],[824,592,26,13],[1090,748,22,12]]){
+        g.fillStyle='#0f131a';g.fillRect(vx-1,ys(vy-1),vw+2,ys(vh+2));g.fillStyle='#36414d';g.fillRect(vx,ys(vy),vw,ys(vh));g.fillStyle='#8794a2';g.fillRect(vx+2,ys(vy+1),vw-4,1);g.fillStyle='#202833';
+        for(let sl=vx+4;sl<vx+vw-2;sl+=4)g.fillRect(sl,ys(vy+3),1,ys(vh-5));
+        g.fillStyle='#b0bac3';g.fillRect(vx+vw-5,ys(vy+2),2,1);
+      }
+      g.fillStyle='#272f3a';for(const [px,py,pw] of [[142,168,46],[842,623,54],[1058,605,36]]){g.fillRect(px,ys(py),pw,2);g.fillRect(px+pw-2,ys(py),2,18);}
+    }
+    // Grounded shadows for authored barriers and walls, baked once with the floor.
+    if (mapId === 'city' && walls[f]) {
+      g.fillStyle='rgba(4,6,9,0.24)';
+      for(const w of walls[f]){const x=Math.round(w.x), y=ys(Math.round(w.y+w.h));g.fillRect(x-1,y,Math.max(2,Math.round(w.w)+2),2);g.fillRect(Math.round(w.x+w.w),ys(Math.round(w.y))+1,2,Math.max(2,ys(Math.round(w.h))-1));}
     }
     groundCaches[f] = cv;
   }
@@ -551,9 +645,9 @@ DS.map = {
   get width() { return worldW; }, get height() { return worldH; },
   get walls() { return walls; }, get stairs() { return stairs; }, get groundCaches() { return groundCaches; },
   load, getMapSize, getFloorCount, getOverclockPos, getSpawnBase, getMaxFloors,
-  getBlastDoorDefs, getEmpDefs, getChopperDropSpots, getGoldChestSpots,
+  getBlastDoorDefs, getEmpDefs, getChopperDropSpots, getGoldChestSpots, getArmoryTerminal,
   isOnSlab, isPassThroughWall, isNearStair, isOnDiagonalStair, getStairT, getStairEntranceWaypoint,
-  getZombieSpawns, getBarrelSpots, getCrateSpots, getDestructibleCrateSpots, getMapLamps,
+  getZombieSpawns, getBarrelSpots, getCrateSpots, getDestructibleCrateSpots, getMapLamps, getCityStoryProps,
   rebuildFlowField, getFlowDir, resolveCollisions, findSafeTeleportSpot, hasLOS
 };
 })();

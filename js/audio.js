@@ -14,6 +14,10 @@ window.DS = window.DS || {};
   let sfxGain = null;
   let compressor = null;
   let noiseBuf = null;
+  let duck = null;
+  let drone = null;
+  let droneGain = null;
+  let nextBeat = 0;
   const customBuffers = Object.create(null);
   let loadedAttempted = false;
 
@@ -36,7 +40,6 @@ window.DS = window.DS || {};
       filterQ: 1.5,
       bassWave: 'sine',
       leadWave: 'triangle',
-      // D minor moody ambient pads + deep sub pulse + sonar clicks
       bass:   [73.42,0,0,0, 73.42,0,0,0, 87.31,0,0,0, 65.41,0,0,0],
       pad:    [293.66,0,0,0, 0,0,0,0, 349.23,0,0,0, 261.63,0,0,0],
       pad5:   [440.00,0,0,0, 0,0,0,0, 523.25,0,0,0, 392.00,0,0,0],
@@ -101,7 +104,6 @@ window.DS = window.DS || {};
       filterQ: 4.5,
       bassWave: 'sawtooth',
       leadWave: 'square',
-      // Aggressive Phrygian/minor bass + urgent arpeggios
       bass:   [55.00,55.00,110.00,55.00, 58.27,55.00,110.00,55.00, 65.41,65.41,130.81,65.41, 61.74,58.27,55.00,49.00],
       pad:    [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
       pad5:   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
@@ -116,7 +118,7 @@ window.DS = window.DS || {};
 
   async function tryLoadCustomFile(baseName) {
     for (const ext of EXTS) {
-      const url = `./audio/${encodeURIComponent(baseName)}${ext}`;
+      const url = './audio/' + encodeURIComponent(baseName) + ext;
       try {
         const res = await fetch(url);
         if (!res.ok) continue;
@@ -155,7 +157,6 @@ window.DS = window.DS || {};
       if (!AC) return;
       ctx = new AC();
 
-      // Master limiter / compressor prevents mobile speaker clipping & distortion
       compressor = ctx.createDynamicsCompressor();
       compressor.threshold.setValueAtTime(-10, ctx.currentTime);
       compressor.knee.setValueAtTime(16, ctx.currentTime);
@@ -172,9 +173,13 @@ window.DS = window.DS || {};
       musicFade = ctx.createGain();
       musicFade.gain.setValueAtTime(1.0, ctx.currentTime);
 
+      duck = ctx.createGain();
+      duck.gain.setValueAtTime(1.0, ctx.currentTime);
+
       musicBus = ctx.createGain();
       musicFilter.connect(musicFade);
-      musicFade.connect(musicBus);
+      musicFade.connect(duck);
+      duck.connect(musicBus);
       musicBus.connect(compressor);
 
       sfxGain = ctx.createGain();
@@ -209,7 +214,6 @@ window.DS = window.DS || {};
     }
   }
 
-  // 1.2s Tactical Warning Siren + Sub-Bass Drop on Boss Spawn
   function playBossSiren() {
     ensure();
     if (!ctx || ctx.state !== 'running') return;
@@ -220,7 +224,6 @@ window.DS = window.DS || {};
 
     sirenActiveUntil = t + 1.22;
 
-    // Twin sweeping warning klaxon tones
     for (let k = 0; k < 2; k++) {
       const start = t + k * 0.56;
       const osc = ctx.createOscillator();
@@ -240,7 +243,6 @@ window.DS = window.DS || {};
       osc.start(start); osc.stop(start + 0.56);
     }
 
-    // Sub-bass cinematic impact drop at t + 0.90s
     const sub = ctx.createOscillator();
     const sg = ctx.createGain();
     sub.type = 'sine';
@@ -253,13 +255,12 @@ window.DS = window.DS || {};
     sub.start(t + 0.80); sub.stop(t + 1.44);
   }
 
-  // Triumphant Brass-Synth Boss Slain Fanfare
   function playBossSlainFanfare() {
     ensure();
     if (!ctx || ctx.state !== 'running') return;
     if ((DS.settings.musicVol || 0) <= 0 && (DS.settings.sfxVol || 0) <= 0) return;
     const t = ctx.currentTime;
-    const chord = [293.66, 369.99, 440.00, 587.33]; // D major heroic brass chord
+    const chord = [293.66, 369.99, 440.00, 587.33];
     chord.forEach((freq, i) => {
       const start = t + i * 0.07;
       for (const det of [-6, 6]) {
@@ -282,7 +283,6 @@ window.DS = window.DS || {};
     });
   }
 
-  // Somber Dark Synth Resolve / Victory Stinger
   function playStinger(kind) {
     ensure();
     if (!ctx || ctx.state !== 'running' || (DS.settings.musicVol || 0) <= 0) return;
@@ -291,7 +291,6 @@ window.DS = window.DS || {};
       playBossSlainFanfare();
       return;
     }
-    // Somber D minor descending resolve
     const notes = [293.66, 261.63, 220.00, 146.83];
     notes.forEach((f, i) => {
       const start = t + i * 0.24;
@@ -324,7 +323,6 @@ window.DS = window.DS || {};
     });
   }
 
-  // Smooth Crossfading Music State Switcher
   function setMusicState(nextState) {
     if (!nextState) return;
     if (nextState === 'victory') {
@@ -358,7 +356,7 @@ window.DS = window.DS || {};
       activeState = 'boss';
       pendingState = null;
       musicStep = 0;
-      musicNextTime = ctx.currentTime + 1.15; // Drop right after siren & sub drop!
+      musicNextTime = ctx.currentTime + 1.15;
       if (musicFade) {
         musicFade.gain.cancelScheduledValues(ctx.currentTime);
         musicFade.gain.setTargetAtTime(0.08, ctx.currentTime, 0.12);
@@ -369,7 +367,6 @@ window.DS = window.DS || {};
       return;
     }
 
-    // Smooth crossfade out -> swap -> fade in
     pendingState = valid;
     crossfadeTimer = 0.28;
     if (musicFade) {
@@ -387,10 +384,34 @@ window.DS = window.DS || {};
     return TRACKS[activeState] || TRACKS.menu;
   }
 
+  /* Dread: the music thins, a low drone swells and a heartbeat quickens */
+  function thump(t, vol) {
+    const o = ctx.createOscillator(), gn = ctx.createGain();
+    o.frequency.setValueAtTime(78, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.14);
+    gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(gn); gn.connect(sfxGain); o.start(t); o.stop(t + 0.2);
+  }
+
+  function setDread(p) {
+    if (!ctx || ctx.state !== 'running' || !duck || !sfxGain) return;
+    const t = ctx.currentTime;
+    const val = Math.max(0, Math.min(1, p || 0));
+    if (!drone) {
+      drone = ctx.createOscillator(); drone.type = 'triangle'; drone.frequency.value = 43;
+      droneGain = ctx.createGain(); droneGain.gain.value = 0;
+      drone.connect(droneGain); droneGain.connect(sfxGain); drone.start();
+    }
+    duck.gain.setTargetAtTime(1 - 0.65 * val, t, 0.3);
+    droneGain.gain.setTargetAtTime(0.16 * val * val, t, 0.3);
+    if (val > 0.25 && t >= nextBeat) {
+      thump(t, 0.5 * val); thump(t + 0.16, 0.32 * val);
+      nextBeat = t + 1.15 - 0.65 * val;
+    }
+  }
+
   function tickMusic() {
     if (!ctx || ctx.state !== 'running') return;
 
-    // Handle smooth pending crossfade swap
     if (pendingState) {
       crossfadeTimer -= 0.016;
       if (crossfadeTimer <= 0) {
@@ -414,7 +435,7 @@ window.DS = window.DS || {};
     const tr = resolveEffectiveTrack();
     updateTrackLabel(tr.title);
     const isRetro = DS.settings.musicTheme === 'retro';
-    const stepDur = 60 / tr.bpm / 4; // 16th-note resolution
+    const stepDur = 60 / tr.bpm / 4;
 
     if (musicNextTime < ctx.currentTime - 0.25) musicNextTime = ctx.currentTime + 0.02;
 
@@ -422,7 +443,6 @@ window.DS = window.DS || {};
       const t = musicNextTime;
       const i = musicStep % 16;
 
-      // Sub / Synth Bass
       const bf = tr.bass[i];
       if (bf > 0) {
         const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -439,7 +459,6 @@ window.DS = window.DS || {};
         o.start(t); o.stop(t + stepDur * 0.95);
       }
 
-      // Moody Ambient Pad (Menu & Breather)
       const pf = tr.pad && tr.pad[i];
       if (pf > 0) {
         const freqs = tr.pad5 && tr.pad5[i] > 0 ? [pf, tr.pad5[i]] : [pf];
@@ -455,7 +474,6 @@ window.DS = window.DS || {};
         }
       }
 
-      // Lead / Arpeggio
       const lf = tr.lead[i];
       if (lf > 0) {
         const o = ctx.createOscillator(), g = ctx.createGain();
@@ -468,7 +486,6 @@ window.DS = window.DS || {};
         o.start(t); o.stop(t + stepDur * 0.90);
       }
 
-      // Subtle Sonar / Radio Click (Menu & Breather)
       if (tr.sonar && tr.sonar[i]) {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine';
@@ -479,7 +496,6 @@ window.DS = window.DS || {};
         o.start(t); o.stop(t + 0.065);
       }
 
-      // Boss Downbeat Brass Accent
       if (tr.accent && tr.accent[i]) {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sawtooth';
@@ -490,7 +506,6 @@ window.DS = window.DS || {};
         o.start(t); o.stop(t + stepDur * 2.3);
       }
 
-      // Kick Drum
       if (tr.kicks[i]) {
         const k = ctx.createOscillator(), kg = ctx.createGain();
         k.type = 'sine';
@@ -502,7 +517,6 @@ window.DS = window.DS || {};
         k.start(t); k.stop(t + 0.11);
       }
 
-      // Snare Drum
       if (tr.snares[i] && noiseBuf) {
         const s = ctx.createBufferSource(), sf = ctx.createBiquadFilter(), sg = ctx.createGain();
         s.buffer = noiseBuf;
@@ -513,7 +527,6 @@ window.DS = window.DS || {};
         s.start(t); s.stop(t + 0.095);
       }
 
-      // Hi-Hat
       if (tr.hats[i] && noiseBuf) {
         const h = ctx.createBufferSource(), hf = ctx.createBiquadFilter(), hg = ctx.createGain();
         h.buffer = noiseBuf;
@@ -644,6 +657,7 @@ window.DS = window.DS || {};
   }
 
   const api = {
+    setDread,
     ensure,
     applyVolumes,
     setMusicState,
