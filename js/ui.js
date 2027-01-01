@@ -26,6 +26,9 @@ window.DS = window.DS || {};
   let lastHudWepKey = '';
   let streakEl = null, streakHideTimer = null;
   let lastWheelTs = 0;
+  let selectedDraftElemIdx = -1;
+  let currentDraftChoices = [];
+  let currentDraftWave = 1;
 
   const ALL_SCREENS = [
     'scr-menu','scr-play','scr-armory','scr-manual','scr-match-shop',
@@ -33,14 +36,32 @@ window.DS = window.DS || {};
   ];
 
   const PERK_META = {
-    ricochet:   { icon:'⤮', tag:'WALL BOUNCE',    unit:v => '+' + v + ' BOUNCE' },
-    chain:      { icon:'⚡', tag:'ARC LIGHTNING',  unit:v => v + ' TARGETS' },
-    incendiary: { icon:'🔥', tag:'BURN DOT',       unit:v => '+' + v + ' DPS' },
-    leech:      { icon:'🛡', tag:'ARMOR ON KILL',  unit:v => '+' + v + ' AR' },
-    cryo_nova:  { icon:'❄', tag:'RELOAD FREEZE',  unit:v => v + 'px NOVA' },
-    choke:      { icon:'◎', tag:'TIGHT SPREAD',   unit:v => '+' + v + '% DMG' },
-    cluster:    { icon:'💥', tag:'BOMBLETS',       unit:v => '+' + v + ' BOMBS' },
-    pierce:     { icon:'➤', tag:'ARMOR PIERCE',   unit:v => '+' + v + ' PIERCE' }
+    ricochet:        { icon:'⤮', tag:'WALL BOUNCE',    unit:v => '+' + v + ' BOUNCE' },
+    chain:           { icon:'⚡', tag:'ARC LIGHTNING',  unit:v => v + ' TARGETS' },
+    incendiary:      { icon:'🔥', tag:'BURN DOT',       unit:v => '+' + v + ' DPS' },
+    leech:           { icon:'🛡', tag:'ARMOR ON KILL',  unit:v => '+' + v + ' AR' },
+    cryo_nova:       { icon:'❄', tag:'RELOAD FREEZE',  unit:v => v + 'px NOVA' },
+    choke:           { icon:'◎', tag:'TIGHT SPREAD',   unit:v => '+' + v + '% DMG' },
+    cluster:         { icon:'💥', tag:'BOMBLETS',       unit:v => '+' + v + ' BOMBS' },
+    pierce:          { icon:'➤', tag:'ARMOR PIERCE',   unit:v => '+' + v + ' PIERCE' },
+    vitality:        { icon:'❤', tag:'MAX HP' },
+    armor_cap:       { icon:'🛡', tag:'MAX ARMOR' },
+    damage:          { icon:'⚔', tag:'WEAPON DMG' },
+    ap_core:         { icon:'◆', tag:'ARMOR PIERCE' },
+    mag_size:        { icon:'▤', tag:'MAGAZINE' },
+    reload_spd:      { icon:'↻', tag:'RELOAD SPD' },
+    mobility:        { icon:'➤', tag:'MOBILITY' },
+    wall_ricochet:   { icon:'⤮', tag:'WALL BOUNCE' },
+    chain_bounce:    { icon:'⤴', tag:'ZOMBIE BOUNCE' },
+    multishot:       { icon:'⋮', tag:'EXTRA SHOT' },
+    shrapnel:        { icon:'✺', tag:'KILL BURST' },
+    explosive_rounds:{ icon:'💥', tag:'BLAST SHOT' },
+    leech_plating:   { icon:'🛡', tag:'KILL ARMOR' },
+    elem_physical:   { icon:'◈', tag:'PHYSICAL' },
+    elem_fire:       { icon:'🔥', tag:'FIRE' },
+    elem_ice:        { icon:'❄', tag:'ICE' },
+    elem_energy:     { icon:'⚡', tag:'ENERGY' },
+    elem_chemical:   { icon:'☣', tag:'CHEMICAL' }
   };
 
   const BESTIARY_LIST = [
@@ -374,7 +395,7 @@ window.DS = window.DS || {};
       const pierceVal = w.kind === 'rail' ? 10 : (w.kind === 'sniper' || w.kind === 'cryo_bolt' || w.kind === 'flame_bolt') ? 6 : w.kind === 'gauss' ? 5 : (w.kind === 'flame' || w.kind === 'cryo' || w.kind === 'thermal' || w.kind === 'acid_spray') ? 6 : 1;
       const fClass = isCrate ? 'amber' : '';
       return '<div class="wep-card ' + (isCrate ? 'crate' : '') + '">' +
-        '<div class="wep-card-head"><b>' + w.name + '</b><span class="wep-tier-tag">TIER ' + w.tier + ' • $' + w.price + '</span></div>' +
+        '<div class="wep-card-head"><b>' + w.name + '</b><span class="wep-tier-tag">TIER ' + w.tier + ' • ' + w.price + ' PTS</span></div>' +
         '<div class="wep-sprite-box"><canvas class="px-canvas" width="64" height="32" data-wep-cv="' + w.key + '"></canvas></div>' +
         '<div class="stat-row"><span>DMG</span><div class="stat-bar"><div class="stat-fill ' + fClass + '" style="width:' + Math.min(100, Math.round((totalDmg / 220) * 100)) + '%"></div></div><span>' + totalDmg + '</span></div>' +
         '<div class="stat-row"><span>ROF</span><div class="stat-bar"><div class="stat-fill ' + fClass + '" style="width:' + Math.min(100, Math.round((rpm / 1400) * 100)) + '%"></div></div><span>' + rpm + '</span></div>' +
@@ -409,7 +430,7 @@ window.DS = window.DS || {};
       const weapons = Object.values(DS.WEAPONS || {});
       const typeCards = damageTypes.map(type => '<div class="evo-card"><div class="evo-title-row"><span>' + type.toUpperCase() + '</span></div><div class="evo-desc">Dedicated resistance, armor piercing, and target matchup rules.</div></div>').join('');
       const weaponCards = weapons.map(w =>
-        '<article class="wep-card manual-weapon-card"><div class="wep-card-head"><b>' + w.name + '</b><span class="wep-tier-tag">' + (w.starter ? 'CLASS SIDEARM' : ('TIER ' + w.tier + ' • $' + w.price)) + '</span></div><div class="wep-sprite-box"><canvas class="px-canvas" width="64" height="32" data-wep-cv="' + w.key + '"></canvas></div><div class="wep-oc-max">' + String(w.dmgType || 'physical').toUpperCase() + ' • AP ' + Math.round((w.ap || 0) * 100) + '% • ' + w.magSize + ' RD • ' + (w.trait || 'TACTICAL WEAPON') + '</div></article>'
+        '<article class="wep-card manual-weapon-card"><div class="wep-card-head"><b>' + w.name + '</b><span class="wep-tier-tag">' + (w.starter ? 'CLASS SIDEARM' : ('TIER ' + w.tier + ' • ' + w.price + ' PTS')) + '</span></div><div class="wep-sprite-box"><canvas class="px-canvas" width="64" height="32" data-wep-cv="' + w.key + '"></canvas></div><div class="wep-oc-max">' + String(w.dmgType || 'physical').toUpperCase() + ' • AP ' + Math.round((w.ap || 0) * 100) + '% • ' + w.magSize + ' RD • ' + (w.trait || 'TACTICAL WEAPON') + '</div></article>'
       ).join('');
       box.innerHTML = '<div class="manual-damage-grid">' + typeCards + '</div><h3 class="manual-section-title">FIELD ARSENAL</h3><div class="manual-weapons-grid">' + weaponCards + '</div>';
       box.querySelectorAll('canvas[data-wep-cv]').forEach(cv => blitWeaponToCanvas(cv, cv.dataset.wepCv));
@@ -428,22 +449,110 @@ window.DS = window.DS || {};
         '<div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><path d="M22 4 L9 22 H20 L18 36 L31 18 H20 Z" fill="#ffd447" stroke="#38d2ff" stroke-width="1.5"/></svg></div><div><h4>OVERCLOCK TIERS</h4><p>Upgrade an equipped weapon at the cyan station. Each tier increases damage, fire rate, magazine capacity and armor penetration.</p></div></div>' +
         '<div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><rect x="6" y="24" width="28" height="8" fill="#4f5b6b"/><rect x="12" y="12" width="16" height="8" fill="#38d2ff"/><path d="M20 4 L25 10 H15 Z" fill="#ffd447"/></svg></div><div><h4>HIGH GROUND &amp; 150PX RAMPS</h4><p>Wide 150px ramps connect 1F, Skybridge 2F &amp; Helipad 3F. Elevated shots deal <b>+20% Crit/Range</b> and bypass shields!</p></div></div>' +
         '<div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><circle cx="20" cy="20" r="14" fill="none" stroke="#34c768" stroke-width="3"/><path d="M20 12 V28 M12 20 H28" stroke="#34c768" stroke-width="4"/></svg></div><div><h4>MYSTERY CHESTS &amp; DBNO</h4><p>Gold chests spawn rarely between waves and roll Jackpot, Overdrive Surge, Aegis Restore, or Orbital Air-Strikes! Downed allies get a 30s bleed-out paused while reviving.</p></div></div>' +
-        '<div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><rect x="11" y="10" width="18" height="22" rx="2" fill="#c62c2c"/><rect x="11" y="17" width="18" height="6" fill="#ffd447"/><circle cx="30" cy="11" r="4" fill="#ff9838"/></svg></div><div><h4>AMMO CRATES &amp; EMPs</h4><p>Zombie kills rarely drop Universal Full-Arsenal Ammo Crates (100% reserve refill). Seal doors for $75 (600 HP shutter) or shoot blue EMPs for a 2.5s stun arc.</p></div></div>';
+        '<div class="mech-card"><div class="mech-ico"><svg viewBox="0 0 40 40" width="38" height="38"><rect x="11" y="10" width="18" height="22" rx="2" fill="#c62c2c"/><rect x="11" y="17" width="18" height="6" fill="#ffd447"/><circle cx="30" cy="11" r="4" fill="#ff9838"/></svg></div><div><h4>AMMO CRATES &amp; EMPs</h4><p>Zombie kills rarely drop Universal Full-Arsenal Ammo Crates (100% reserve refill). Seal doors for 75 PTS (600 HP shutter) or shoot blue EMPs for a 2.5s stun arc.</p></div></div>';
     }
   }
 
-  function showDraft(choices, wave) {
-    const modal = document.getElementById('scr-draft'); if (!modal) return;
-    document.getElementById('draft-wave-lbl').textContent = 'WAVE ' + wave + ' CLEAR';
-    const grid = document.getElementById('draft-cards-grid');
-    grid.innerHTML = (choices || []).map((c, idx) =>
-      '<button class="draft-card ' + c.rarity + '" data-draft="' + idx + '"><div><span class="draft-rarity">' + c.rarity.toUpperCase() + '</span><div class="draft-name">' + (PERK_META[c.id] || { icon:'◆' }).icon + ' ' + c.name + '</div><div class="draft-desc">' + c.desc + '</div></div><div class="draft-pick-cta">TAP TO SELECT</div></button>'
-    ).join('');
-    grid.querySelectorAll('.draft-card').forEach(btn => { btn.onclick = () => DS.net.queueAction('swap', 100 + Number(btn.dataset.draft)); });
-    updateDraftTimer(C.DRAFT_AUTO_SECONDS || 15); modal.classList.remove('hidden'); DS.audio.play('overclock', false);
+  function renderDraftBody(player) {
+    const p = player || DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
+    const grid = document.getElementById('draft-cards-grid'); if (!grid) return;
+    const maxElems = C.MAX_GUN_ELEMENTS || 2;
+
+    grid.innerHTML = (currentDraftChoices || []).map((c, idx) => {
+      const tier = c.tier || 'core';
+      const tierLabel = tier === 'element' ? 'ELEMENT' : tier === 'special' ? 'SPECIAL' : 'CORE';
+      const rarityCls = tier === 'element' ? 'mythic' : tier === 'special' ? 'rare' : 'common';
+      const isSelectedElem = (tier === 'element' && selectedDraftElemIdx === idx);
+      const curR = tier === 'element' ? Math.max(0, (c.nextRank || 1) - 1) : ((p && p.cards && Number(p.cards[c.id])) || 0);
+      const nextR = c.nextRank || Math.min(c.maxRank || 5, curR + 1);
+      const rankBadge = curR > 0 ? ('LV. ' + curR + ' → LV. ' + nextR) : ('LV. 0 → LV. ' + nextR);
+      const icon = (PERK_META[c.id] || { icon:'◆' }).icon;
+
+      let slotBtnsHtml = '';
+      if (isSelectedElem) {
+        const btns = [0, 1, 2].map(si => {
+          const sl = p && p.slots && p.slots[si];
+          if (!sl || !sl.key) return '<button class="btn sm-btn" disabled>[SLOT ' + (si + 1) + ': EMPTY]</button>';
+          const wDef = DS.WEAPONS[sl.key] || { short: sl.key.toUpperCase() };
+          const elems = sl.elements || {};
+          const existingRk = Number(elems[c.id] || 0);
+          let elemCount = 0; for (const ek of Object.keys(elems)) if ((Number(elems[ek]) || 0) > 0) elemCount++;
+          const canInfuse = existingRk > 0 ? existingRk < (c.maxRank || 5) : elemCount < maxElems;
+          const label = existingRk > 0
+            ? ('[SLOT ' + (si + 1) + ': ' + wDef.short + ' (' + c.short + ' LV.' + existingRk + '→' + (existingRk + 1) + ')]')
+            : ('[SLOT ' + (si + 1) + ': ' + wDef.short + ' (' + elemCount + '/' + maxElems + ')]');
+          return '<button class="btn sm-btn ' + (canInfuse ? 'primary' : '') + '" data-draft-slot="' + si + '" data-draft-card="' + idx + '" ' + (canInfuse ? '' : 'disabled') + '>' + label + '</button>';
+        }).join('');
+        slotBtnsHtml = '<div class="draft-slot-picker" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;justify-content:center;">' + btns + '</div>';
+      }
+
+      return '<div class="draft-card-wrap" style="display:flex;flex-direction:column;align-items:stretch;">' +
+        '<button class="draft-card ' + rarityCls + (isSelectedElem ? ' selected' : '') + '" data-draft="' + idx + '" style="' + (isSelectedElem ? 'outline:2px solid #38d2ff;box-shadow:0 0 14px rgba(56,210,255,0.55);' : '') + '">' +
+          '<div><span class="draft-rarity">' + tierLabel + ' • ' + rankBadge + '</span>' +
+          '<div class="draft-name">' + icon + ' ' + c.name + '</div>' +
+          '<div class="draft-desc">' + c.desc + '</div></div>' +
+          '<div class="draft-pick-cta">' + (tier === 'element' ? (isSelectedElem ? 'CHOOSE GUN SLOT BELOW' : 'TAP TO INFUSE GUN') : 'TAP TO SELECT') + '</div>' +
+        '</button>' + slotBtnsHtml +
+      '</div>';
+    }).join('');
+
+    grid.querySelectorAll('.draft-card').forEach(btn => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.draft);
+        const ch = currentDraftChoices[idx];
+        if (!ch) return;
+        if (ch.tier === 'element') {
+          selectedDraftElemIdx = (selectedDraftElemIdx === idx) ? -1 : idx;
+          DS.audio.play('ui', false);
+          renderDraftBody(p);
+        } else {
+          selectedDraftElemIdx = -1;
+          DS.net.queueAction('swap', 100 + idx);
+        }
+      };
+    });
+
+    grid.querySelectorAll('[data-draft-slot]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const cardIdx = Number(btn.dataset.draftCard);
+        const slotIdx = Number(btn.dataset.draftSlot);
+        selectedDraftElemIdx = -1;
+        DS.net.queueAction('swap', 200 + cardIdx * 10 + slotIdx);
+      };
+    });
+
+    let actionsBar = document.getElementById('draft-actions-bar');
+    if (!actionsBar) {
+      actionsBar = document.createElement('div');
+      actionsBar.id = 'draft-actions-bar';
+      actionsBar.style.cssText = 'display:flex;gap:8px;justify-content:center;align-items:center;margin-top:10px;flex-wrap:wrap;';
+      grid.parentElement.appendChild(actionsBar);
+    }
+    const rerollCost = C.DRAFT_REROLL_COST || 50;
+    const pts = (p && p.coins) || 0;
+    actionsBar.innerHTML =
+      '<button class="btn sm-btn" id="btn-draft-reroll" ' + (pts < rerollCost ? 'disabled' : '') + '>↻ REROLL (' + rerollCost + ' PTS)</button>' +
+      '<button class="btn sm-btn primary" id="btn-draft-salvage">♻ SALVAGE (+100 PTS &amp; +25% HP)</button>';
+    const rBtn = document.getElementById('btn-draft-reroll');
+    if (rBtn) rBtn.onclick = () => { selectedDraftElemIdx = -1; DS.net.queueAction('swap', 120); };
+    const sBtn = document.getElementById('btn-draft-salvage');
+    if (sBtn) sBtn.onclick = () => { selectedDraftElemIdx = -1; DS.net.queueAction('swap', 121); };
   }
-  function hideDraft() { const el = document.getElementById('scr-draft'); if (el) el.classList.add('hidden'); }
-  function updateDraftTimer(secLeft) { document.getElementById('draft-timer-lbl').textContent = Math.ceil(secLeft) + 's'; document.getElementById('draft-timer-fill').style.width = Math.max(0, Math.min(100, (secLeft / (C.DRAFT_AUTO_SECONDS || 15)) * 100)) + '%'; }
+
+  function showDraft(choices, wave, player = null) {
+    const modal = document.getElementById('scr-draft'); if (!modal) return;
+    currentDraftChoices = Array.isArray(choices) ? choices : [];
+    currentDraftWave = wave || DS.state.wave || 1;
+    selectedDraftElemIdx = -1;
+    document.getElementById('draft-wave-lbl').textContent = 'SURVIVOR DRAFT • WAVE ' + currentDraftWave;
+    renderDraftBody(player);
+    updateDraftTimer((player && player.draftTimer) || 12);
+    modal.classList.remove('hidden');
+    DS.audio.play('overclock', false);
+  }
+  function hideDraft() { selectedDraftElemIdx = -1; const el = document.getElementById('scr-draft'); if (el) el.classList.add('hidden'); }
+  function updateDraftTimer(secLeft) { document.getElementById('draft-timer-lbl').textContent = Math.ceil(secLeft) + 's'; document.getElementById('draft-timer-fill').style.width = Math.max(0, Math.min(100, (secLeft / 12) * 100)) + '%'; }
 
   function syncSettingsUI() {
     const s = DS.settings;
@@ -468,17 +577,17 @@ window.DS = window.DS || {};
 
   function renderOverclock() {
     const p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0]; if (!p) return;
-    const sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null); if (!sl || !eff) return;
+    const sl = DS.sim.getActiveSlot(p), eff = DS.sim.getSlotEff ? DS.sim.getSlotEff(p, sl) : DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null); if (!sl || !eff) return;
     const curT = eff.tier;
     document.getElementById('oc-gun-lbl').textContent = eff.base.name + ' • ' + (eff.base.mythic ? 'MYTHIC EVOLVED' : ('TIER ' + curT + (curT === 3 ? ' (MAX)' : '')));
-    document.getElementById('oc-wallet-lbl').textContent = '$' + (p.coins || 0);
+    document.getElementById('oc-wallet-lbl').textContent = (p.coins || 0) + ' PTS';
     document.getElementById('oc-tiers-grid').innerHTML = [1,2,3].map(t => {
       const td = DS.OVERCLOCK_TIERS[t];
-      return '<div class="oc-tier ' + (curT >= t ? 'done' : (curT + 1 === t ? 'next' : '')) + '"><b>TIER ' + t + '</b><br/>$' + td.cost + '<br/><span style="color:var(--muted);font-size:8px">' + td.label + '</span><br/><b style="color:var(--cyan)">MAG: ' + Math.round(eff.base.magSize * td.magMult) + '</b></div>';
+      return '<div class="oc-tier ' + (curT >= t ? 'done' : (curT + 1 === t ? 'next' : '')) + '"><b>TIER ' + t + '</b><br/>' + td.cost + ' PTS<br/><span style="color:var(--muted);font-size:8px">' + td.label + '</span><br/><b style="color:var(--cyan)">MAG: ' + Math.round(eff.base.magSize * td.magMult) + '</b></div>';
     }).join('');
     const buyBtn = document.getElementById('btn-oc-buy'), prev = document.getElementById('oc-mag-preview');
     if (curT >= 3) { prev.textContent = 'CURRENT MAG: ' + eff.magSize + ' ROUNDS (MAX OVERCLOCK)'; buyBtn.textContent = 'MAX TIER REACHED'; buyBtn.disabled = true; }
-    else { const nx = DS.OVERCLOCK_TIERS[curT + 1]; prev.textContent = 'MAGAZINE: ' + eff.magSize + ' → ' + Math.round(eff.base.magSize * nx.magMult) + ' (+INSTANT REFILL)'; buyBtn.textContent = 'UPGRADE TIER ' + (curT + 1) + ' ($' + nx.cost + ')'; buyBtn.disabled = (p.coins || 0) < nx.cost; }
+    else { const nx = DS.OVERCLOCK_TIERS[curT + 1]; prev.textContent = 'MAGAZINE: ' + eff.magSize + ' → ' + Math.round(eff.base.magSize * nx.magMult) + ' (+INSTANT REFILL)'; buyBtn.textContent = 'UPGRADE TIER ' + (curT + 1) + ' (' + nx.cost + ' PTS)'; buyBtn.disabled = (p.coins || 0) < nx.cost; }
   }
   function refreshOverclockIfOpen() { if (!document.getElementById('scr-overclock').classList.contains('hidden')) renderOverclock(); }
   function toggleOverclock(force = null) {
@@ -592,7 +701,8 @@ window.DS = window.DS || {};
 
   function updateHUD() {
     const S = DS.state, p = S.players.find(pl => pl.id === DS.net.localPlayerId) || S.players[0]; if (!p) return;
-    const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault, sl = DS.sim.getActiveSlot(p), eff = DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
+    const cls = DS.CLASSES[p.classId] || DS.CLASSES.assault, sl = DS.sim.getActiveSlot(p);
+    const eff = DS.sim.getSlotEff ? DS.sim.getSlotEff(p, sl) : DS.getEffectiveWeapon(sl, p.classId, p.reloadMult || null);
     if (!sl || !eff) return;
 
     const vig = document.getElementById('low-hp-vignette'); if (vig) vig.classList.toggle('hidden', !(DS.fx.running && !p.dead && !p.downed && (p.hp / Math.max(1, p.maxHp)) < 0.25));
@@ -602,7 +712,7 @@ window.DS = window.DS || {};
     document.getElementById('hud-ar-bar').style.width = Math.max(0, (p.armor / p.maxArmor) * 100) + '%';
     document.getElementById('hud-hp-txt').textContent = p.dead ? 'SPECTATING' : p.downed ? (p.isBeingRevived ? 'REVIVING — PAUSED' : ('DOWN ' + Math.ceil(p.bleedTimer) + 's')) : ('HP ' + Math.ceil(p.hp));
     document.getElementById('hud-ar-txt').textContent = 'AR ' + Math.ceil(p.armor);
-    document.getElementById('hud-coins').textContent = '$' + (p.coins || 0);
+    document.getElementById('hud-coins').textContent = (p.coins || 0) + ' PTS';
     const turrLbl = document.getElementById('hud-turrets-lbl'); if (turrLbl) turrLbl.textContent = p.classId === 'assault' ? ('TURRETS: ' + DS.sim.getTurretSlotsUsed(p.id) + '/' + ((p.skillBonus && p.skillBonus.turretMaxSlots) || 2)) : '';
     const momLbl = document.getElementById('hud-momentum-lbl'); if (momLbl) { if (p.momentumStacks > 0) { momLbl.classList.remove('hidden'); momLbl.textContent = '+' + Math.round(p.momentumStacks * (p.skillBonus ? p.skillBonus.momPerKill : 0.03) * 100) + '% MOM'; } else momLbl.classList.add('hidden'); }
     const odLbl = document.getElementById('hud-overdrive-lbl'); if (odLbl) { if (p.overdriveTimer > 0) { odLbl.classList.remove('hidden'); odLbl.textContent = '⚡ OD ' + p.overdriveTimer.toFixed(1) + 's'; } else odLbl.classList.add('hidden'); }
@@ -614,7 +724,26 @@ window.DS = window.DS || {};
 
     document.getElementById('hud-wave').textContent = 'WAVE ' + S.wave + '/' + S.maxWaves; document.getElementById('hud-zrem').textContent = 'Z:' + (S.zombies.length + S.zombiesToSpawn);
     const cEl = document.getElementById('hud-combo'); cEl.classList.toggle('hidden', (p.combo || 0) < 2); cEl.textContent = 'x' + (p.combo || 0);
-    const ps = document.getElementById('hud-perks-strip'); if (ps) { const arr = []; for (const [k, v] of Object.entries(p.draftPerks || {})) if (v > 0) { const d = (DS.DRAFT_PERKS || []).find(x => x.id === k); if (d) arr.push('<span class="hud-perk-tag">' + d.short + ' +' + v + '</span>'); } ps.innerHTML = arr.join(''); }
+    const ps = document.getElementById('hud-perks-strip');
+    if (ps) {
+      const arr = ['<span class="hud-perk-tag" style="border-color:var(--cyan);color:var(--cyan);">DRAFT: ' + (S.draftKills || 0) + '/' + (S.draftKillsNeeded || 25) + '</span>'];
+      const cardMap = DS.SURVIVOR_CARD_MAP || {};
+      for (const [k, v] of Object.entries(p.cards || {})) if (v > 0) {
+        const d = cardMap[k];
+        if (d) arr.push('<span class="hud-perk-tag">' + d.short + ' LV.' + v + '</span>');
+      }
+      if (sl && sl.elements) {
+        for (const [ek, ev] of Object.entries(sl.elements)) if (ev > 0) {
+          const ed = cardMap[ek];
+          if (ed) arr.push('<span class="hud-perk-tag" style="border-color:' + ((DS.RESIST_COLORS && DS.RESIST_COLORS[ed.elemType]) || '#ffd447') + ';">' + ed.short + ' LV.' + ev + '</span>');
+        }
+      }
+      for (const [k, v] of Object.entries(p.draftPerks || {})) if (v > 0) {
+        const d = (DS.DRAFT_PERKS || []).find(x => x.id === k);
+        if (d) arr.push('<span class="hud-perk-tag">' + d.short + ' +' + v + '</span>');
+      }
+      ps.innerHTML = arr.join('');
+    }
 
     const boss = S.zombies.find(z => (z.type.startsWith('boss_') || z.type.startsWith('mini_')) && z.hp > 0), bHud = document.getElementById('boss-hud');
     if (boss) { bHud.classList.remove('hidden'); const def = DS.BOSS_INFO[boss.type]; document.getElementById('boss-name').textContent = (boss.type.startsWith('mini_') ? 'MINI: ' : '') + (def ? def.name : 'MUTANT'); document.getElementById('boss-apex-badge').classList.toggle('hidden', !boss.apex); document.getElementById('boss-phase').textContent = boss.enraged ? 'ENRAGED' : 'P1'; document.getElementById('boss-hp-txt').textContent = Math.ceil(boss.hp) + '/' + boss.maxHp; document.getElementById('boss-hp-fill').style.width = Math.max(0, (boss.hp / boss.maxHp) * 100) + '%'; } else bHud.classList.add('hidden');
@@ -645,7 +774,7 @@ window.DS = window.DS || {};
     const dmgBadge = document.getElementById('hud-dmg-type'); if (dmgBadge) { const dmgType = eff.base.dmgType || 'physical'; dmgBadge.textContent = dmgType.toUpperCase(); dmgBadge.className = 'dmg-badge ' + dmgType; }
     document.getElementById('hud-ammo').textContent = p.overdriveTimer > 0 ? '∞' : sl.ammo;
     const ammoRes = document.getElementById('hud-ammo-reserve');
-    if (ammoRes) ammoRes.textContent = sl.infiniteReserve ? '/∞' : ('/' + (sl.reserve || 0));
+    if (ammoRes) ammoRes.textContent = '/∞';
 
     const cardBtn = document.getElementById('btn-wep-reload'); if (cardBtn) cardBtn.classList.toggle('reloading', !!p.reloading);
     document.getElementById('hud-reload-bar').style.width = (p.reloading ? Math.max(0, Math.min(100, (1 - p.reloadTimer / eff.reloadTime) * 100)) : 0) + '%';
@@ -655,7 +784,7 @@ window.DS = window.DS || {};
     const fuseBtn = document.getElementById('btn-fuse-hud');
     if (fuseBtn) {
       if (!(p.classId === 'assault' && p.skillBonus && p.skillBonus.canFuse) || p.dead || p.downed || p.reconnecting) fuseBtn.classList.add('hidden');
-      else { fuseBtn.classList.remove('hidden'); const cand = DS.sim.getFuseCandidate ? DS.sim.getFuseCandidate(p) : null; fuseBtn.classList.toggle('ready', !!(cand && cand.affordable)); const txt = document.getElementById('fuse-btn-txt'); if (txt) txt.textContent = cand ? (cand.type === 'mech' ? (cand.affordable ? 'MECH' : '$400') : 'MK II') : (DS.fx.isTouch ? 'ASSEMBLE' : '[F]'); }
+      else { fuseBtn.classList.remove('hidden'); const cand = DS.sim.getFuseCandidate ? DS.sim.getFuseCandidate(p) : null; fuseBtn.classList.toggle('ready', !!(cand && cand.affordable)); const txt = document.getElementById('fuse-btn-txt'); if (txt) txt.textContent = cand ? (cand.type === 'mech' ? (cand.affordable ? 'MECH' : '400 PTS') : 'MK II') : (DS.fx.isTouch ? 'ASSEMBLE' : '[F]'); }
     }
     const dBtn = document.getElementById('btn-dash-hud'), dCd = p.dashCd || 0;
     if (dBtn) { if (dCd <= 0) { dBtn.classList.add('ready'); document.getElementById('dash-cd-overlay').style.height = '0%'; document.getElementById('dash-cd-txt').textContent = DS.fx.isTouch ? 'RDY' : '[SPC]'; } else { dBtn.classList.remove('ready'); document.getElementById('dash-cd-overlay').style.height = Math.min(100, (dCd / (C.DASH_COOLDOWN || 3.0)) * 100) + '%'; document.getElementById('dash-cd-txt').textContent = dCd.toFixed(1) + 's'; } }
@@ -666,7 +795,7 @@ window.DS = window.DS || {};
 
     document.getElementById('btn-overclock-hud').classList.toggle('hidden', !DS.sim.isNearOverclock(p));
     const door = DS.sim.getNearestBlastDoor ? DS.sim.getNearestBlastDoor(p) : null, doorBtn = document.getElementById('btn-door-hud');
-    if (doorBtn) { doorBtn.classList.toggle('hidden', !door); if (door) doorBtn.textContent = '🔒 ' + (door.hp > 0 ? 'REPAIR' : 'SEAL') + ' ' + door.label.split(' ')[0] + ' ($' + (C.BLAST_DOOR_COST || 75) + ') [E]'; }
+    if (doorBtn) { doorBtn.classList.toggle('hidden', !door); if (door) doorBtn.textContent = '🔒 ' + (door.hp > 0 ? 'REPAIR' : 'SEAL') + ' ' + door.label.split(' ')[0] + ' (' + (C.BLAST_DOOR_COST || 75) + ' PTS) [E]'; }
     const cb = document.getElementById('btn-candle-hud'); if (S.mapId === 'bunker' && (p.candles || 0) > 0) { cb.classList.remove('hidden'); cb.textContent = '🕯️ CANDLE [C] (' + p.candles + ')'; } else cb.classList.add('hidden');
     const shopBtn = document.getElementById('btn-shop-hud'); if (shopBtn) { const near = DS.sim.isNearArmory && DS.sim.isNearArmory(p); shopBtn.classList.toggle('hidden', !near); }
     document.getElementById('skill-btn-name').textContent = cls.skillLabel;
@@ -677,13 +806,13 @@ window.DS = window.DS || {};
 
   function renderMatchShop() {
     const p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId); if (!p) return;
-    document.getElementById('match-shop-coins').textContent = '$' + (p.coins || 0);
+    document.getElementById('match-shop-coins').textContent = (p.coins || 0) + ' PTS';
     const root = document.getElementById('match-shop-list');
     const groups = [['TIER 1 • TACTICAL PRIMARIES',1],['TIER 2 • ELEMENTAL & SPECIALIST',2],['TIER 3 • HEAVY SIEGE',3]];
     root.innerHTML = groups.map(([title, tier]) =>
       '<section class="shop-tier"><h3>' + title + '</h3><div class="shop-weapons">' +
       Object.values(DS.WEAPONS).filter(w => w.tier === tier).map(w =>
-        '<article class="shop-weapon-card"><div><b>' + w.name + '</b><small><i class="dmg-badge ' + w.dmgType + '">' + w.dmgType.toUpperCase() + '</i> · AP ' + Math.round(w.ap * 100) + '% · $' + w.price + '</small><small>' + w.trait + '</small></div><div class="shop-buy-actions"><button class="btn sm-btn" data-shop-key="' + w.key + '" data-shop-slot="0" ' + (p.coins < w.price ? 'disabled' : '') + '>SLOT 1</button><button class="btn sm-btn" data-shop-key="' + w.key + '" data-shop-slot="1" ' + (p.coins < w.price ? 'disabled' : '') + '>SLOT 2</button></div></article>'
+        '<article class="shop-weapon-card"><div><b>' + w.name + '</b><small><i class="dmg-badge ' + w.dmgType + '">' + w.dmgType.toUpperCase() + '</i> · AP ' + Math.round(w.ap * 100) + '% · ' + w.price + ' PTS</small><small>' + w.trait + '</small></div><div class="shop-buy-actions"><button class="btn sm-btn" data-shop-key="' + w.key + '" data-shop-slot="0" ' + (p.coins < w.price ? 'disabled' : '') + '>SLOT 1</button><button class="btn sm-btn" data-shop-key="' + w.key + '" data-shop-slot="1" ' + (p.coins < w.price ? 'disabled' : '') + '>SLOT 2</button></div></article>'
       ).join('') +
       '</div></section>'
     ).join('');
@@ -725,8 +854,8 @@ window.DS = window.DS || {};
     const weapon = DS.WEAPONS[key], p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
     if (!weapon) return;
     if (!DS.fx.running || !p || DS.net.mode === 'client') { showToast('START A SOLO/HOST MATCH TO EQUIP TEST WEAPONS'); return; }
-    const slotIndex = weapon.starter ? 2 : (p.activeSlot < 2 && p.slots[p.activeSlot] ? p.activeSlot : 0), tier = DS.fx.devMaxOverclock ? 3 : 0, slot = { key:weapon.key, ammo:weapon.magSize, tier, infiniteReserve:!!weapon.starter, reserve:weapon.starter ? 0 : (weapon.reserveSize || weapon.magSize * 3), maxReserve:weapon.reserveSize || weapon.magSize * 3 };
-    const eff = DS.getEffectiveWeapon ? DS.getEffectiveWeapon(slot, p.classId, p.reloadMult || null) : weapon; slot.ammo = eff.magSize;
+    const slotIndex = weapon.starter ? 2 : (p.activeSlot < 2 && p.slots[p.activeSlot] ? p.activeSlot : 0), tier = DS.fx.devMaxOverclock ? 3 : 0, slot = { key:weapon.key, ammo:weapon.magSize, tier, elements:{} };
+    const eff = DS.sim.getSlotEff ? DS.sim.getSlotEff(p, slot) : (DS.getEffectiveWeapon ? DS.getEffectiveWeapon(slot, p.classId, p.reloadMult || null) : weapon); slot.ammo = eff.magSize;
     p.slots[slotIndex] = slot; p.activeSlot = slotIndex; p.reloading = false; p.reloadTimer = 0; p.recoilKick = 0;
     DS.audio.ensure(); DS.audio.play('swap', false); updateHUD();
     showToast('DEV EQUIPPED: ' + weapon.name + (tier > 0 && !weapon.mythic ? ' • T3' : ''));
@@ -746,9 +875,13 @@ window.DS = window.DS || {};
     document.getElementById('btn-hud-dev').onclick = () => { DS.audio.ensure(); drawer.classList.toggle('hidden'); };
     document.getElementById('btn-dev-close').onclick = () => drawer.classList.add('hidden');
     document.getElementById('btn-dev-skip').onclick = () => { if (DS.fx.running && DS.net.mode !== 'client') { DS.state.zombies = []; DS.state.zombiesToSpawn = 0; DS.state.waveState = 'active'; DS.audio.play('overclock', false); showToast('WAVE SKIPPED (DEV)'); } else showToast('START SOLO/HOST MATCH TO SKIP'); };
-    document.getElementById('btn-dev-coins').onclick = () => { const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0]; if (lp) { lp.coins += 2000; DS.audio.play('coin', false); updateHUD(); refreshOverclockIfOpen(); showToast('+$2,000 TEST CASH'); } };
+    document.getElementById('btn-dev-coins').onclick = () => { const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0]; if (lp) { lp.coins += 2000; DS.audio.play('coin', false); updateHUD(); refreshOverclockIfOpen(); showToast('+2,000 PTS TEST'); } };
     document.getElementById('btn-dev-mech').onclick = () => { if (DS.fx.running && DS.net.mode !== 'client' && DS.sim.summonTestMech) DS.sim.summonTestMech(DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0]); else showToast('START SOLO/HOST MATCH TO SUMMON'); };
-    document.getElementById('btn-dev-draft').onclick = () => { const choices = DS.rollDraftChoices ? DS.rollDraftChoices() : []; DS.state.draftActive = true; DS.state.draftWave = DS.state.wave; DS.state.draftTimer = C.DRAFT_AUTO_SECONDS || 15; DS.state.draftChoices = choices; showDraft(choices, DS.state.wave); };
+    document.getElementById('btn-dev-draft').onclick = () => {
+      const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId) || DS.state.players[0];
+      if (lp && DS.sim.openPlayerDraft) { lp.isDrafting = false; DS.sim.openPlayerDraft(lp); }
+      else { const choices = DS.rollSurvivorCards ? DS.rollSurvivorCards((lp && lp.cards) || {}, (lp && lp.slots) || []) : []; showDraft(choices, DS.state.wave, lp); }
+    };
     document.getElementById('btn-dev-god').onclick = () => { DS.fx.godMode = !DS.fx.godMode; const b = document.getElementById('btn-dev-god'); b.textContent = 'GOD MODE: ' + (DS.fx.godMode ? 'ON' : 'OFF'); b.classList.toggle('primary', DS.fx.godMode); DS.audio.play('ui', false); showToast('GOD MODE ' + (DS.fx.godMode ? 'ENABLED' : 'DISABLED')); };
     document.getElementById('btn-dev-cr').onclick = () => { DS.storage.addCredits(50000); DS.audio.play('coin', false); refreshMenuMeta(); if (!document.getElementById('scr-armory').classList.contains('hidden')) renderArmory(); showToast('+50,000 CR ADDED (DEV)'); };
     document.getElementById('btn-dev-lv60').onclick = () => { const m = DS.storage.getMeta(); m.assaultLevel = C.MAX_ASSAULT_LEVEL; m.assaultXp = 0; DS.storage.saveMeta(m); DS.audio.play('perk_buy', false); refreshMenuMeta(); if (!document.getElementById('scr-armory').classList.contains('hidden')) renderArmory(); if (!document.getElementById('scr-play').classList.contains('hidden')) renderPlayLobby(); showToast('ASSAULT SET TO LV. 60 (DEV)'); };
@@ -815,7 +948,6 @@ window.DS = window.DS || {};
     document.getElementById('btn-overclock-hud').onclick = () => { if (DS.fx.running) toggleOverclock(true); };
     document.getElementById('btn-shop-hud').onclick = () => { if (DS.fx.running) openArmoryShop(); };
     document.getElementById('btn-shop-close').onclick = closeArmoryShop;
-    document.getElementById('btn-shop-ammo').onclick = () => { DS.net.queueAction('shop_ammo'); setTimeout(renderMatchShop, 50); };
     document.getElementById('btn-wep-prev').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(-1); });
     document.getElementById('btn-wep-next').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); DS.audio.ensure(); if (DS.fx.running && !DS.fx.paused) cycleSlot(1); });
     document.querySelectorAll('.wep-slot-pip').forEach(btn => btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); const idx = Number(btn.dataset.slot), p = DS.state.players.find(pl => pl.id === DS.net.localPlayerId); if (DS.fx.running && !DS.fx.paused && p && p.slots[idx] && p.activeSlot !== idx) { DS.audio.ensure(); DS.net.queueAction('swap', idx); } }));
@@ -865,10 +997,10 @@ window.DS = window.DS || {};
     window.addEventListener('keydown', e => {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       const k = e.key.toLowerCase(); input.keys[k] = true;
-      if (k === 'escape' && !document.getElementById('scr-match-shop').classList.contains('hidden')) { closeArmoryShop(); return; }
-      if (k === 'escape') { if (!document.getElementById('scr-overclock').classList.contains('hidden')) { toggleOverclock(false); return; } if (DS.fx.running && !DS.state.draftActive) { toggleSettings(); return; } }
-      if (!DS.fx.running || DS.fx.paused) return;
       const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId);
+      if (k === 'escape' && !document.getElementById('scr-match-shop').classList.contains('hidden')) { closeArmoryShop(); return; }
+      if (k === 'escape') { if (!document.getElementById('scr-overclock').classList.contains('hidden')) { toggleOverclock(false); return; } if (DS.fx.running && !DS.state.draftActive && !(lp && lp.isDrafting)) { toggleSettings(); return; } }
+      if (!DS.fx.running || DS.fx.paused || (lp && lp.isDrafting)) return;
       if (k === 'r') DS.net.queueAction('reload');
       if (k === 'e') { if (DS.sim.isNearArmory && DS.sim.isNearArmory(lp)) openArmoryShop(); else if (DS.sim.isNearOverclock(lp)) toggleOverclock(true); else if (DS.sim.getNearestBlastDoor && DS.sim.getNearestBlastDoor(lp)) DS.net.queueAction('swap', 97); else DS.net.queueAction('skill'); }
       if (k === 'f') DS.net.queueAction('swap', 98);
@@ -880,7 +1012,8 @@ window.DS = window.DS || {};
     });
     window.addEventListener('keyup', e => { input.keys[e.key.toLowerCase()] = false; });
     window.addEventListener('wheel', e => {
-      if (!DS.fx.running || DS.fx.paused || DS.state.draftActive || isAnyModalOpen()) return;
+      const lp = DS.state.players.find(pl => pl.id === DS.net.localPlayerId);
+      if (!DS.fx.running || DS.fx.paused || DS.state.draftActive || (lp && lp.isDrafting) || isAnyModalOpen()) return;
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
       const now = performance.now();

@@ -34,20 +34,23 @@ window.DS = window.DS || {};
     MECH_SCALE: 2.4,
     BLAST_DOOR_COST: 75,
     BLAST_DOOR_HP: 600,
-    DRAFT_AUTO_SECONDS: 15
+    DRAFT_AUTO_SECONDS: 15,
+    MAX_SURVIVOR_CARDS: 6,
+    MAX_GUN_ELEMENTS: 2,
+    DRAFT_REROLL_COST: 50
   };
   DS.CONST.GRID_COLS = Math.ceil(DS.CONST.WORLD_W / DS.CONST.GRID_SIZE);
   DS.CONST.GRID_ROWS = Math.ceil(DS.CONST.WORLD_H / DS.CONST.GRID_SIZE);
 
   // Linear Per-Wave Scaling (Counted From Wave 1: waveIdx = wave - 1)
   DS.WAVE_SCALING = {
-    zombieHpPerWave: 0.16,
-    zombieDmgPerWave: 0.08,
-    zombieSpdPerWave: 0.02,
-    zombieSpdCap: 0.20,
-    bossHpPerWave: 0.22,
-    bossDmgPerWave: 0.10,
-    bossCdSpeedPerWave: 0.03
+    zombieHpPerWave: 0.03,
+    zombieDmgPerWave: 0.04,
+    zombieSpdPerWave: 0.015,
+    zombieSpdCap: 0.25,
+    bossHpPerWave: 0.06,
+    bossDmgPerWave: 0.06,
+    bossCdSpeedPerWave: 0.025
   };
 
   // Rapid Kill-Streak Callouts (bonus CR credits!)
@@ -85,24 +88,18 @@ window.DS = window.DS || {};
     insane: { id:'insane', name:'INSANE', label:'INSANE (100W)',waves:100, hpMult:1.75, spdMult:1.20, dmgMult:1.50, armorChance:0.55 }
   };
 
-  DS.COIN_RULES = {
-    normalChance: 0.25,
+  // Instant Kill Points (PTS) — awarded immediately on kill to all active players (no ground coin drops)
+  DS.POINT_RULES = {
     normalValue: 10,
-    tankValue: 40,
-    bossValue: 200,
-    lifetime: 25,
-    maxActive: 36,
-    magnetRadius: 48
+    heavyValue: 40,
+    bossValue: 200
   };
 
-  // Separate Drop & Wave Spawn Rules:
-  // - Zombie kill drops = Universal Full-Arsenal Ammo Crate ONLY (1.2% normal, 6% Tanks/Bosses)
-  // - Mystery Weapon Crates = Rarer Map/Wave RNG (~1.44 avg per 3 waves: 62% 0, 28% 1, 10% 2)
-  // - Golden Chests = Map/Wave RNG (~3.0 avg per 10 waves: 30% chance per wave)
+  // Map/Wave RNG Spawn Rules:
+  // - All weapons have infinite reserve ammo (no ammo crate drops)
+  // - Mystery Weapon Crates: ~1.44 avg per 3 waves (62% 0, 28% 1, 10% 2)
+  // - Golden Chests: ~3.0 avg per 10 waves (30% chance per wave)
   DS.DROP_RULES = {
-    ammoKillChanceNormal: 0.012,
-    ammoKillChanceElite: 0.06,
-    ammoCrateTtl: 45,
     weaponCrateZeroCutoff: 0.62,
     weaponCrateOneCutoff: 0.90,
     maxActiveWeaponCrates: 2,
@@ -131,12 +128,12 @@ window.DS = window.DS || {};
 
   DS.LAB_COSTS = [500, 1200, 2500, 5000, 10000];
   DS.GLOBAL_LAB = [
-    { id:'vitality', name:'JUGGERNAUT VITALITY',   desc:'+40 Max HP per level',                  perLv:40,  fmt:lv => '+' + (lv * 40) + ' MAX HP' },
-    { id:'armor',    name:'COMPOSITE ARMOR RIG',   desc:'+30 Max Armor per level',               perLv:30,  fmt:lv => '+' + (lv * 30) + ' MAX ARMOR' },
-    { id:'reload',   name:'SPEED-LOADER TRAINING', desc:'+8% Reload Speed per level',            perLv:8,   fmt:lv => '+' + (lv * 8) + '% RELOAD SPD' },
-    { id:'speed',    name:'EXOSKELETON SERVOS',    desc:'+6% Move Speed per level',              perLv:6,   fmt:lv => '+' + (lv * 6) + '% MOVE SPD' },
-    { id:'warchest', name:'WAR-CHEST DROP',        desc:'+$150 Starting Match Coins per level',  perLv:150, fmt:lv => '+$' + (lv * 150) + ' START' },
-    { id:'bounty',   name:'INTEL & BOUNTY MAGNET', desc:'+12% Bonus Credits & Match Coins / lv', perLv:12,  fmt:lv => '+' + (lv * 12) + '% CR & COINS' }
+    { id:'vitality', name:'JUGGERNAUT VITALITY',   desc:'+40 Max HP per level',               perLv:40,  fmt:lv => '+' + (lv * 40) + ' MAX HP' },
+    { id:'armor',    name:'COMPOSITE ARMOR RIG',   desc:'+30 Max Armor per level',            perLv:30,  fmt:lv => '+' + (lv * 30) + ' MAX ARMOR' },
+    { id:'reload',   name:'SPEED-LOADER TRAINING', desc:'+8% Reload Speed per level',         perLv:8,   fmt:lv => '+' + (lv * 8) + '% RELOAD SPD' },
+    { id:'speed',    name:'EXOSKELETON SERVOS',    desc:'+6% Move Speed per level',           perLv:6,   fmt:lv => '+' + (lv * 6) + '% MOVE SPD' },
+    { id:'warchest', name:'WAR-CHEST DROP',        desc:'+150 Starting Match PTS per level',  perLv:150, fmt:lv => '+' + (lv * 150) + ' PTS START' },
+    { id:'bounty',   name:'INTEL & BOUNTY MAGNET', desc:'+12% Bonus Credits & Match PTS / lv',perLv:12,  fmt:lv => '+' + (lv * 12) + '% CR & PTS' }
   ];
 
   DS.ASSAULT_SKILL_TREE = [
@@ -157,8 +154,8 @@ window.DS = window.DS || {};
     },
     {
       id:'titan_mech', tier:'promo', name:'TITAN MECH ASSEMBLY', maxRank:1, costs:[12], req:{ siege_eng:1 },
-      desc:'Ultimate: Fuse 2 Mk. II Turrets (<=100px) + $400 into a massive 2.4x Titan Siege Mech (1,400 HP / 700 AR, 2 slots, 3-Zone AI & dual HMGs).',
-      rankLabels:['Fuse 2 Mk. II + $400 -> 2.4x Titan Siege Mech']
+      desc:'Ultimate: Fuse 2 Mk. II Turrets (<=100px) + 400 PTS into a massive 2.4x Titan Siege Mech (1,400 HP / 700 AR, 2 slots, 3-Zone AI & dual HMGs).',
+      rankLabels:['Fuse 2 Mk. II + 400 PTS -> 2.4x Titan Siege Mech']
     },
     {
       id:'mech_missiles', tier:'mech', name:'SKY-ARCING WASP MISSILES', maxRank:1, costs:[7], req:{ titan_mech:1 },
@@ -181,6 +178,130 @@ window.DS = window.DS || {};
       rankLabels:['Two hovering cannons engage threats #2 and #3']
     }
   ];
+
+  // 19-Card Lv. 1 -> Lv. 5 Survivor Deck
+  // - 8 Core Stat Cards (tier: 'core', max 6 total with 'special')
+  // - 6 Special Gun-Mod Cards (tier: 'special', max 6 total with 'core')
+  // - 5 Per-Gun Elemental Infusion Cards (tier: 'element', max 2 per weapon slot)
+  DS.SURVIVOR_CARDS = [
+    // --- 8 Core Stat Cards ---
+    { id:'vitality',   name:'TITAN VITALITY',      short:'HP+',   tier:'core', elemType:null, maxRank:5, vals:[15,30,45,60,75],
+      rankDesc:r => '+' + (r * 15) + '% Max HP (+20% HP healed on pick).' },
+    { id:'armor_cap',  name:'COMPOSITE ARMOR',     short:'AR+',   tier:'core', elemType:null, maxRank:5, vals:[15,30,45,60,75],
+      rankDesc:r => '+' + (r * 15) + '% Max Armor (+25% AR restored on pick).' },
+    { id:'damage',     name:'HIGH-CALIBER ROUNDS', short:'DMG+',  tier:'core', elemType:null, maxRank:5, vals:[12,24,36,48,60],
+      rankDesc:r => '+' + (r * 12) + '% Weapon Damage.' },
+    { id:'ap_core',    name:'TUNGSTEN CORE',       short:'AP+',   tier:'core', elemType:null, maxRank:5, vals:[10,20,30,40,50],
+      rankDesc:r => '+' + (r * 10) + '% Armor Pierce.' },
+    { id:'pierce',     name:'OVER-PENETRATION',    short:'PRC+',  tier:'core', elemType:null, maxRank:5, vals:[1,2,3,4,5],
+      rankDesc:r => '+' + r + ' Enemy Pierce.' },
+    { id:'mag_size',   name:'EXTENDED DRUM MAG',   short:'MAG+',  tier:'core', elemType:null, maxRank:5, vals:[18,36,54,72,90],
+      rankDesc:r => '+' + (r * 18) + '% Magazine Size.' },
+    { id:'reload_spd', name:'QUICK-HANDS LOADER',  short:'RLD+',  tier:'core', elemType:null, maxRank:5, vals:[12,24,36,48,60],
+      rankDesc:r => '+' + (r * 12) + '% Reload Speed.' },
+    { id:'mobility',   name:'KINETIC SERVOS',      short:'SPD+',  tier:'core', elemType:null, maxRank:5, vals:[8,16,24,32,40],
+      rankDesc:r => '+' + (r * 8) + '% Move Speed & -' + (r * 8) + '% Dash Cooldown.' },
+
+    // --- 6 Special Gun-Mod Cards ---
+    { id:'wall_ricochet',    name:'WALL RICOCHET',       short:'WALL',  tier:'special', elemType:null, maxRank:5, vals:[1,2,2,3,4],
+      rankDesc:r => 'Bullets bounce off walls (' + [1,2,2,3,4][r-1] + ' bounces).' },
+    { id:'chain_bounce',     name:'CHAIN RICOCHET',      short:'BNCE',  tier:'special', elemType:null, maxRank:5, vals:[1,1,2,3,4],
+      rankDesc:r => 'Bullets bounce to nearest zombie within 95px (' + [1,1,2,3,4][r-1] + ' bounces).' },
+    { id:'multishot',        name:'SPLIT-BARREL VOLLEY', short:'MULTI', tier:'special', elemType:null, maxRank:5, vals:[1,1,2,2,3],
+      rankDesc:r => 'Fires +' + [1,1,2,2,3][r-1] + ' extra spread projectile' + ([1,1,2,2,3][r-1] > 1 ? 's' : '') + '.' },
+    { id:'shrapnel',         name:'SHRAPNEL BURST',      short:'SHRP',  tier:'special', elemType:null, maxRank:5, vals:[4,5,6,7,8],
+      rankDesc:r => 'Kills burst ' + [4,5,6,7,8][r-1] + ' razor shrapnel needles outward.' },
+    { id:'explosive_rounds', name:'VOLATILE PAYLOAD',    short:'BOOM',  tier:'special', elemType:null, maxRank:5, vals:[5,4,3,3,2],
+      rankDesc:r => { const n = [5,4,3,3,2][r-1]; return 'Every ' + n + (n === 2 ? 'nd' : n === 3 ? 'rd' : 'th') + ' shot triggers a 45px mini-explosion.'; } },
+    { id:'leech_plating',    name:'SIPHON PLATING',      short:'LEECH', tier:'special', elemType:null, maxRank:5, vals:[3,5,7,10,14],
+      rankDesc:r => 'Every kill restores +' + [3,5,7,10,14][r-1] + ' Armor.' },
+
+    // --- 5 Per-Gun Elemental Infusion Cards ---
+    { id:'elem_physical', name:'KINETIC TRAUMA',    short:'PHYS', tier:'element', elemType:'physical', maxRank:5, vals:[20,28,35,42,50],
+      rankDesc:r => '+' + [20,28,35,42,50][r-1] + '% bonus Physical damage + heavy stagger.' },
+    { id:'elem_fire',     name:'THERMITE IGNITION', short:'FIRE', tier:'element', elemType:'fire',     maxRank:5, vals:[15,21,28,34,40],
+      rankDesc:r => '+' + [15,21,28,34,40][r-1] + '% Fire damage + burn DOT (boosts Fire guns).' },
+    { id:'elem_ice',      name:'CRYO SHATTER',      short:'ICE',  tier:'element', elemType:'ice',      maxRank:5, vals:[15,21,28,34,40],
+      rankDesc:r => '+' + [15,21,28,34,40][r-1] + '% Ice damage + chill & shatter nova.' },
+    { id:'elem_energy',   name:'ARC ENERGY',        short:'ARC',  tier:'element', elemType:'energy',   maxRank:5, vals:[15,21,28,34,40], apVals:[10,15,20,25,30], chainVals:[1,1,2,2,3],
+      rankDesc:r => '+' + [15,21,28,34,40][r-1] + '% Energy dmg, +' + [10,15,20,25,30][r-1] + '% AP & ' + [1,1,2,2,3][r-1] + ' chain arc' + ([1,1,2,2,3][r-1] > 1 ? 's' : '') + '.' },
+    { id:'elem_chemical', name:'CORROSIVE ACID',    short:'ACID', tier:'element', elemType:'chemical', maxRank:5, vals:[15,21,28,34,40],
+      rankDesc:r => '+' + [15,21,28,34,40][r-1] + '% Chemical damage + acid pools on kill.' }
+  ];
+  DS.SURVIVOR_CARD_MAP = Object.create(null);
+  for (const c of DS.SURVIVOR_CARDS) DS.SURVIVOR_CARD_MAP[c.id] = c;
+
+  DS.rollSurvivorCards = (ownedCards = {}, slots = []) => {
+    const owned = ownedCards || {};
+    const slotList = Array.isArray(slots) ? slots : [];
+    const maxOwned = DS.CONST.MAX_SURVIVOR_CARDS || 6;
+    const maxElems = DS.CONST.MAX_GUN_ELEMENTS || 2;
+
+    let ownedCount = 0;
+    for (const [cid, rk] of Object.entries(owned)) {
+      const def = DS.SURVIVOR_CARD_MAP[cid];
+      if (def && def.tier !== 'element' && (Number(rk) || 0) > 0) ownedCount++;
+    }
+
+    const occupiedSlots = slotList.filter(s => s && s.key);
+    const eligible = [];
+
+    for (const card of DS.SURVIVOR_CARDS) {
+      if (card.tier === 'element') {
+        let canOffer = false;
+        let minUpgradeRank = Infinity;
+        for (const sl of occupiedSlots) {
+          const elems = sl.elements || {};
+          const rk = Number(elems[card.id] || 0);
+          if (rk > 0) {
+            if (rk < card.maxRank) {
+              canOffer = true;
+              if (rk < minUpgradeRank) minUpgradeRank = rk;
+            }
+          } else {
+            let elemCount = 0;
+            for (const ek of Object.keys(elems)) if ((Number(elems[ek]) || 0) > 0) elemCount++;
+            if (elemCount < maxElems) canOffer = true;
+          }
+        }
+        if (!canOffer) continue;
+        const nextRank = minUpgradeRank < Infinity ? minUpgradeRank + 1 : 1;
+        eligible.push({
+          id: card.id,
+          name: card.name,
+          short: card.short,
+          tier: card.tier,
+          elemType: card.elemType || null,
+          nextRank,
+          maxRank: card.maxRank,
+          desc: card.rankDesc(nextRank)
+        });
+      } else {
+        const curRank = Number(owned[card.id] || 0);
+        if (curRank >= card.maxRank) continue;
+        if (curRank === 0 && ownedCount >= maxOwned) continue;
+        const nextRank = curRank + 1;
+        eligible.push({
+          id: card.id,
+          name: card.name,
+          short: card.short,
+          tier: card.tier,
+          elemType: null,
+          nextRank,
+          maxRank: card.maxRank,
+          desc: card.rankDesc(nextRank)
+        });
+      }
+    }
+
+    const pool = eligible.slice();
+    const out = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      const idx = Math.floor(Math.random() * pool.length);
+      out.push(pool.splice(idx, 1)[0]);
+    }
+    return out;
+  };
 
   DS.DRAFT_PERKS = [
     { id:'ricochet',   name:'RICOCHET ROUNDS',     short:'RICO',    desc:'Bullets bounce off walls & enemies (+1/+2/+3 bounces).',             vals:{ common:1, rare:2, mythic:3 } },
@@ -654,18 +775,20 @@ window.DS = window.DS || {};
     return '<svg viewBox="0 0 50 22" width="38" height="17" style="color:' + col + ';fill:' + col + ';">' + (p[type] || p.rifle) + '</svg>';
   };
 })();
-/* Stackable resistances from wave 3. Seeded by enemy id and wave, so co-op guests agree with no extra sync data */
+/* Stackable resistances from wave 5. Seeded by enemy id and wave, so co-op guests agree with no extra sync data */
 (() => {
-  const DS = window.DS, TYPES = ['physical', 'fire', 'ice', 'energy', 'chemical'], PCT = [0.5, 0.65, 0.75], NONE = {};
+  const DS = window.DS, TYPES = ['physical', 'fire', 'ice', 'energy', 'chemical'], PCT = [0.50, 0.65], NONE = {};
   DS.RESIST_COLORS = { physical: '#d5dbe4', fire: '#ff7b29', ice: '#7dd3fc', energy: '#c084fc', chemical: '#7dff3a' };
   DS.resistOf = (z, w) => {
     if (z._rw === w) return z._res;
     z._rw = w;
-    if (w < 3 || z.type === 'brood_guardian' || z.type === 'acid_spiderling' || z.type.startsWith('mini_')) return z._res = NONE;
+    if (w < 5 || z.type === 'brood_guardian' || z.type === 'acid_spiderling' || z.type.startsWith('mini_')) return z._res = NONE;
     let h = (z.id * 2654435761 + w * 40503) >>> 0;
     const next = n => { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 374761393) >>> 0; return (h >>> 7) % n; };
-    const pool = TYPES.slice(), res = {}, count = 1 + next(w >= 10 ? 3 : w >= 6 ? 2 : 1);
-    for (let i = 0; i < count; i++) res[pool.splice(next(pool.length), 1)[0]] = PCT[next(3)];
+    const isBoss = z._isBoss || (z.type && z.type.startsWith('boss_'));
+    const maxCount = (isBoss || w >= 12) ? 3 : w >= 8 ? 2 : 1;
+    const pool = TYPES.slice(), res = {}, count = 1 + next(maxCount);
+    for (let i = 0; i < count; i++) res[pool.splice(next(pool.length), 1)[0]] = PCT[next(PCT.length)];
     return z._res = res;
   };
 })();
